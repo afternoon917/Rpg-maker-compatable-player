@@ -4,7 +4,8 @@
 use std::io::{self, BufWriter, Read, Write};
 
 use super::{Failure, Outcome};
-use crate::text::{self, Encoding, Ini};
+use crate::lcf::Database;
+use crate::text::{self, Encoding, Ini, detect};
 
 pub fn run(args: &[String]) -> Outcome {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -34,6 +35,23 @@ pub fn run(args: &[String]) -> Outcome {
             Ok(writeln!(out, "end")?)
         }),
         ["placeholders"] => each_line(placeholders),
+        ["detect"] => each_line(|line, out| {
+            let bytes = from_hex(line)?;
+            for (name, confidence) in detect::detect_all(&bytes) {
+                write!(out, "{name}={confidence} ")?;
+            }
+            Ok(writeln!(
+                out,
+                "> {}",
+                detect::detect_encodings(&bytes).join(" ")
+            )?)
+        }),
+        ["detect-database"] => each_line(|line, out| {
+            let db = Database::read(&from_hex(line)?, Encoding::BYTES);
+            let db = db.map_err(|error| refused(&error.to_string()))?;
+            let names = detect::detect_database_encodings(&db);
+            Ok(writeln!(out, "{}", names.join(" "))?)
+        }),
         ["ini", file] => {
             let ini = Ini::parse(&std::fs::read(file)?);
             each_line(|line, out| query(&ini, line, out))
@@ -50,6 +68,7 @@ pub fn run(args: &[String]) -> Outcome {
         _ => Err(Failure::Usage(
             "usage: headless text decode|encode ENC\n       \
              headless text normalize|characters|lines|placeholders\n       \
+             headless text detect|detect-database\n       \
              headless text ini|encoding FILE"
                 .to_owned(),
         )),

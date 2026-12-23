@@ -50,6 +50,8 @@ pub struct WindowMessage {
     line_char_counter: i32,
     prev_char_printable: bool,
     prev_char_waited: bool,
+    /// The font of the page, which stays when the system graphic changes meanwhile
+    page_font: font::Font,
 }
 
 impl Default for WindowMessage {
@@ -75,6 +77,7 @@ impl Default for WindowMessage {
             line_char_counter: 0,
             prev_char_printable: false,
             prev_char_waited: true,
+            page_font: font::Font::default(),
         }
     }
 }
@@ -147,6 +150,7 @@ impl WindowMessage {
         self.instant_speed = false;
         self.prev_char_printable = false;
         self.prev_char_waited = true;
+        self.page_font = font::Font::current(&game.env, &game.system.data);
         if self.pending_message.num_input_digits > 0 && self.pending_message.texts.is_empty() {
             self.start_number_input(game);
         }
@@ -270,7 +274,7 @@ impl WindowMessage {
                 }
                 Token::Char(character) if character.is_ascii_control() => {}
                 Token::Char(character) => {
-                    if !self.show_character(font::char_width(&game.env, character)) {
+                    if !self.show_character(self.page_font.width(character.into())) {
                         self.text_index = start;
                     }
                 }

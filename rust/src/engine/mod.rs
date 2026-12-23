@@ -1,9 +1,5 @@
 //! Game state and rules. `rust/ARCHITECTURE.md` explains how the parts work together.
 
-// While the parts of M2 are ported: functions that are not written yet do not use their
-// parameters, and nobody calls some of them. Goes away with the last `todo!()`.
-#![allow(unused_variables, dead_code)]
-
 pub mod env;
 pub mod game;
 pub mod output;
@@ -43,6 +39,7 @@ pub mod message;
 pub mod pending_message;
 pub mod pictures;
 pub mod screen;
+pub mod shake;
 pub mod terms;
 pub mod transition;
 pub mod window_message;
@@ -61,6 +58,6 @@ pub mod scene_map;
 pub mod scene_title;
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

@@ -22,6 +22,29 @@ pub struct ConstantOverrides {
     pub max_save_files: Option<i32>,
 }
 
+impl ConstantOverrides {
+    /// Names and values of the limits that were found
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, i32)> {
+        let limits = [
+            ("MinVarLimit", self.min_var_limit),
+            ("MaxVarLimit", self.max_var_limit),
+            ("MaxActorHP", self.max_actor_hp),
+            ("MaxActorSP", self.max_actor_sp),
+            ("MaxStatBaseValue", self.max_stat_base_value),
+            ("MaxStatBattleValue", self.max_stat_battle_value),
+            ("MaxDamageValue", self.max_damage_value),
+            ("MaxExpValue", self.max_exp_value),
+            ("MaxLevel", self.max_level),
+            ("MaxGoldValue", self.max_gold_value),
+            ("MaxItemCount", self.max_item_count),
+            ("MaxSaveFiles", self.max_save_files),
+        ];
+        limits
+            .into_iter()
+            .filter_map(|(name, value)| Some((name, value?)))
+    }
+}
+
 /// The value from the program or the database unless it is `unset`.
 fn limit(from_program: Option<i32>, from_database: i32, unset: i32, default: i32) -> i32 {
     match from_program.unwrap_or(from_database) {

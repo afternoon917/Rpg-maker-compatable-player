@@ -54,19 +54,22 @@ reference/scenarios.py compare WORK_DIR/run-a WORK_DIR/run-b
 
 시나리오는 시험용 게임을 정해진 입력으로 자동 실행하는 것입니다. 프레임마다 난수, 위치, 스위치, 변수, 파티,
 화면 상태 등을 한 줄로 기록하고 두 실행을 비교합니다. 다르면 처음 달라진 프레임과 항목을 알려 줍니다.
-지금은 원본 엔진만 이렇게 실행할 수 있습니다.
+Rust 엔진은 메뉴, 전투, 저장과 패치가 아직 없어서 기본 시나리오는 처음 메뉴나 전투가 나올 때까지만 실행합니다.
 
 ### 원본과 Rust 결과 비교
 
-Rust로 옮긴 부분은 검사 스크립트 네 개로 비교합니다. 같은 입력을 원본과 Rust의 `headless`에 주고 결과가 같은지 봅니다.
+Rust로 옮긴 부분은 검사 스크립트 일곱 개로 비교합니다. 같은 입력을 원본과 Rust의 `headless`에 주고 결과가 같은지 봅니다.
 위의 `reference/build.sh`와 `cargo build --release`를 먼저 실행해 주세요.
 
 ```sh
 set -- --cpp WORK_DIR/build/player/headless --rust rust/target/release/headless --data WORK_DIR/testgame
 python3 reference/check_text.py "$@"   # 글자 인코딩, 파일 이름 비교 규칙, INI 파일
+python3 reference/check_detect.py "$@" # 게임의 글자 인코딩 알아내기
 python3 reference/check_files.py "$@"  # 폴더와 압축 파일에서 찾기
 python3 reference/check_ops.py "$@"    # 변수, 스위치, 난수, 그리기
 python3 reference/check_lcf.py "$@"    # 게임 데이터 파일 읽기와 쓰기
+python3 reference/check_exe.py "$@"    # RPG_RT.exe에서 버전과 패치 알아내기
+python3 reference/check_setup.py "$@"  # 게임을 시작할 때 정하는 것: 엔진, 패치, 폴더, 옵션, 오류
 ```
 
 마지막 줄이 `0 different`로 끝나면 통과입니다. 그 위의 숫자는 참고용입니다. 일부러 망가뜨린 파일에서는

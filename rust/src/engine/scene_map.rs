@@ -10,7 +10,7 @@ use super::player::{TeleportTarget, TeleportType};
 use super::scene::{self, Continuation, SceneKind, async_next};
 use super::system::{self, Bgm, SystemTransition};
 use super::transition::{self, Type};
-use super::{map, message, player, screen, window_message};
+use super::{map, message, parallax, pictures, player, screen, window_message};
 use crate::lcf::Music;
 
 /// How a teleport goes on (`TeleportParams`)
@@ -56,6 +56,7 @@ fn hidden_teleport(kind: TeleportType) -> TeleportParams {
 }
 
 pub fn start(game: &mut Game) {
+    parallax::create_spriteset(game);
     window_message::create(game);
     if game.scenes.map.from_save_id > 0 {
         let music = game.system.data.current_music.clone();
@@ -65,6 +66,7 @@ pub fn start(game: &mut Game) {
         map::play_bgm(game);
     }
     screen::init_graphics(game);
+    pictures::init_graphics(game);
     start2(game, None);
 }
 

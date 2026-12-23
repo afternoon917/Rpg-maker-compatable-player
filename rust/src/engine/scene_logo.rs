@@ -14,9 +14,13 @@ pub struct SceneLogo {
 
 pub fn start(game: &mut Game) {
     // The first logo has two pictures
-    if !game.env.debug_flag && game.scenes.logo.index == 0 {
+    if !is_skipped(game) && game.scenes.logo.index == 0 {
         game.rand.chance_of(1, 32);
     }
+}
+
+fn is_skipped(game: &Game) -> bool {
+    game.env.debug_flag || game.start.battle_test.is_some()
 }
 
 pub fn update(game: &mut Game) {
@@ -36,7 +40,7 @@ pub fn update(game: &mut Game) {
     if index > 0 && game.input.is_triggered(Button::SettingsMenu) {
         scene::push(game, SceneKind::Settings);
     }
-    let skips = game.env.debug_flag;
+    let skips = is_skipped(game);
     if !(skips
         || is_over
         || game.input.is_triggered(Button::Decision)

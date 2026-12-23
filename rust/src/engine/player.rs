@@ -285,7 +285,7 @@ pub fn reset_graphic(game: &mut Game) {
         return;
     };
     character.set_sprite_graphic(actor.sprite_name(env), actor.sprite_index(env));
-    character.set_transparency(actor.sprite_transparency());
+    character.set_transparency(actor.sprite_transparency(env));
 }
 
 pub fn update(game: &mut Game) {
@@ -357,7 +357,7 @@ pub fn update_next_movement_action(game: &mut Game) {
         game.player.data.menu_calling = false;
         game.player.data.encounter_calling = false;
         if map::prepare_encounter(game) {
-            scene::set_requested_scene(game, SceneRequest::new(SceneKind::Battle));
+            commands_scene::request_battle(game);
             return;
         }
     }
@@ -820,6 +820,6 @@ fn update_encounter_steps(game: &mut Game) {
 }
 
 /// `SetSaveData`
-pub fn set_save_data(game: &mut Game, save: SavePartyLocation) {
+pub fn set_save_data(_game: &mut Game, _save: SavePartyLocation) {
     todo!("M4: game_player.cpp SetSaveData")
 }

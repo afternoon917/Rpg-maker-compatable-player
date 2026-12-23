@@ -11,9 +11,9 @@ const USAGE: &str = "usage: headless files list|find|read|project PATH [--encodi
 pub fn run(args: &[String]) -> Outcome {
     let usage = || Failure::Usage(USAGE.to_owned());
     let (command, path, encoding) = match args {
-        [command, path] => (command, path, "UTF-8"),
+        [command, path] => (command, path, None),
         [command, path, option, encoding] if option == "--encoding" => {
-            (command, path, encoding.as_str())
+            (command, path, Some(encoding))
         }
         _ => return Err(usage()),
     };
@@ -24,10 +24,8 @@ pub fn run(args: &[String]) -> Outcome {
         "project" => project,
         _ => return Err(usage()),
     };
-    let encoding = match encoding {
-        "UTF-8" => None,
-        name => Some(Encoding::for_name(name).ok_or_else(usage)?),
-    };
+    let encoding = encoding.map(|name| Encoding::for_name(name).ok_or_else(usage));
+    let encoding = encoding.transpose()?;
     let view = View::disk(encoding)
         .enter(&path::canonical(path))
         .ok_or_else(|| Failure::Refused(format!("cannot open {path}")))?;

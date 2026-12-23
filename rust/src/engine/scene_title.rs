@@ -33,10 +33,12 @@ pub enum TitleItem {
     Exit,
 }
 
-/// `Check2k3ShowTitle` and `new_game`: else the game starts at once.
+/// `Check2k3ShowTitle`, `new_game` and `battle_test`: else the game starts at once.
 fn is_shown(game: &Game) -> bool {
     let env = &game.env;
-    (!env.is_rpg2k3_e() || env.db.system.show_title) && !env.config.new_game
+    (!env.is_rpg2k3_e() || env.db.system.show_title)
+        && !env.config.new_game
+        && game.start.battle_test.is_none()
 }
 
 pub fn start(game: &mut Game) {
@@ -79,6 +81,11 @@ pub fn transition_in(game: &mut Game, previous: SceneKind) {
 }
 
 pub fn update(game: &mut Game) {
+    if let Some(test) = game.start.battle_test.clone() {
+        program::setup_battle_test(game, &test);
+        game.scenes.title.game_was_started = true;
+        return;
+    }
     if !is_shown(game) {
         program::setup_new_game(game);
         if game.env.debug_flag && game.start.hide_title {

@@ -17,6 +17,14 @@ pub enum Bgm {
     GameOver,
 }
 
+impl Bgm {
+    pub fn from_number(number: i32) -> Option<Self> {
+        use Bgm::*;
+        let all = [Battle, Victory, Inn, Boat, Ship, Airship, GameOver];
+        all.get(usize::try_from(number).ok()?).copied()
+    }
+}
+
 /// `sys_sfx`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sfx {
@@ -34,6 +42,27 @@ pub enum Sfx {
     UseItem,
 }
 
+impl Sfx {
+    pub fn from_number(number: i32) -> Option<Self> {
+        use Sfx::*;
+        let all = [
+            Cursor,
+            Decision,
+            Cancel,
+            Buzzer,
+            BeginBattle,
+            Escape,
+            EnemyAttacks,
+            EnemyDamage,
+            AllyDamage,
+            Evasion,
+            EnemyKill,
+            UseItem,
+        ];
+        all.get(usize::try_from(number).ok()?).copied()
+    }
+}
+
 /// `sys_transition`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SystemTransition {
@@ -43,6 +72,21 @@ pub enum SystemTransition {
     BeginBattleShow,
     EndBattleErase,
     EndBattleShow,
+}
+
+impl SystemTransition {
+    pub fn from_number(number: i32) -> Option<Self> {
+        use SystemTransition::*;
+        let all = [
+            TeleportErase,
+            TeleportShow,
+            BeginBattleErase,
+            BeginBattleShow,
+            EndBattleErase,
+            EndBattleShow,
+        ];
+        all.get(usize::try_from(number).ok()?).copied()
+    }
 }
 
 #[derive(Default)]
@@ -259,8 +303,31 @@ pub fn bgm_fade(game: &mut Game, _duration: i32, clear_current_music: bool) {
     data.music_stopping = true;
 }
 
+pub fn memorize_bgm(game: &mut Game) {
+    let data = &mut game.system.data;
+    data.stored_music.clone_from(&data.current_music);
+}
+
+pub fn play_memorized_bgm(game: &mut Game) {
+    let music = game.system.data.stored_music.clone();
+    bgm_play(game, &music);
+}
+
+/// `ToggleAtbMode`
+pub fn toggle_atb_mode(game: &mut Game) {
+    const ACTIVE: i32 = 0;
+    const WAIT: i32 = 1;
+    let mode = match game.system.data.atb_mode {
+        // Unspecified: the English engine waits
+        -1 if game.env.is_english() => WAIT,
+        -1 => ACTIVE,
+        mode => mode,
+    };
+    game.system.data.atb_mode = if mode == ACTIVE { WAIT } else { ACTIVE };
+}
+
 /// `SePlay`. Sounds leave no trace in the state; M4 gives them to the audio.
-pub fn se_play(game: &mut Game, sound: &Sound, stop_sounds: bool) {}
+pub fn se_play(_game: &mut Game, _sound: &Sound, _stop_sounds: bool) {}
 
 /// `SePlay(GetSystemSE(which))`
 pub fn se_play_system(game: &mut Game, which: Sfx) {
@@ -295,6 +362,6 @@ pub fn clear_message_face(game: &mut Game) {
     data.face_id = 0;
 }
 
-pub fn setup_from_save(game: &mut Game, save: SaveSystem) {
+pub fn setup_from_save(_game: &mut Game, _save: SaveSystem) {
     todo!("M4: game_system.cpp SetupFromSave")
 }

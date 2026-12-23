@@ -43,12 +43,18 @@ const MAP_TREE_HEADER: &str = "LcfMapTree";
 const DATABASE_HEADER: &str = "LcfDataBase";
 const SAVE_HEADER: &str = "LcfSaveData";
 
-/// Reads the header. Only its length has to be right, as in the original.
-fn open<'a>(data: &'a [u8], encoding: Encoding, header: &str) -> Result<Reader<'a>> {
+/// Reads the header. Only its length has to be right, as in the original; `error` is its text
+/// for another one.
+fn open<'a>(
+    data: &'a [u8],
+    encoding: Encoding,
+    header: &str,
+    error: &'static str,
+) -> Result<Reader<'a>> {
     let mut reader = Reader::new(data, encoding);
     let size = reader.int();
     if reader.text_over(&mut Vec::new(), size.into())?.len() != header.len() {
-        return Err(Error("This is not a file of the expected kind"));
+        return Err(Error(error));
     }
     Ok(reader)
 }
@@ -69,7 +75,12 @@ fn to_xml(name: &str, value: &dyn Value, engine: Engine) -> String {
 impl Map {
     /// Reads the content of a file. Texts are in `encoding`.
     pub fn read(data: &[u8], encoding: Encoding) -> Result<Self> {
-        let mut reader = open(data, encoding, MAP_HEADER)?;
+        let mut reader = open(
+            data,
+            encoding,
+            MAP_HEADER,
+            "This is not a valid RPG2000 map.",
+        )?;
         let mut map = Self::default();
         map.read(&mut reader, 0)?;
         Ok(map)
@@ -97,7 +108,12 @@ impl Map {
 impl TreeMap {
     /// Reads the content of a file. Texts are in `encoding`.
     pub fn read(data: &[u8], encoding: Encoding) -> Result<Self> {
-        let mut reader = open(data, encoding, MAP_TREE_HEADER)?;
+        let mut reader = open(
+            data,
+            encoding,
+            MAP_TREE_HEADER,
+            "This is not a valid RPG2000 map tree.",
+        )?;
         let mut tree = Self::default();
         tree.read(&mut reader, 0)?;
         Ok(tree)
@@ -129,7 +145,12 @@ impl Database {
 
     /// Reads the content of a file and sets up the actors. Texts are in `encoding`.
     pub fn read(data: &[u8], encoding: Encoding) -> Result<Self> {
-        let mut reader = open(data, encoding, DATABASE_HEADER)?;
+        let mut reader = open(
+            data,
+            encoding,
+            DATABASE_HEADER,
+            "This is not a valid RPG2000 database.",
+        )?;
         let mut database = Self::default();
         database.read(&mut reader, 0)?;
         let engine = database.engine();
@@ -163,7 +184,12 @@ impl Save {
     /// Reads the content of a file. Texts are in the encoding that the file names, or else in
     /// `encoding`.
     pub fn read(data: &[u8], encoding: Encoding) -> Result<Self> {
-        let mut reader = open(data, encoding, SAVE_HEADER)?;
+        let mut reader = open(
+            data,
+            encoding,
+            SAVE_HEADER,
+            "This is not a valid RPG2000 save.",
+        )?;
         let start = reader.tell();
         let mut save = Self::default();
         save.read(&mut reader, 0)?;

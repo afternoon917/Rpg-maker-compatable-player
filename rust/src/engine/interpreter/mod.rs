@@ -283,7 +283,7 @@ impl Interpreter {
     }
 
     /// `SetState`
-    pub fn set_state(&mut self, env: &Env, state: SaveEventExecState) {
+    pub fn set_state(&mut self, _env: &Env, _state: SaveEventExecState) {
         todo!("M4: game_interpreter.cpp")
     }
 }
@@ -593,10 +593,19 @@ pub fn check_game_over(game: &mut Game) -> bool {
     true
 }
 
-/// Hook of patches that watch variables (`RuntimePatches::OnVariableChanged`). M6
+/// Hook of patches that watch variables (`RuntimePatches::OnVariableChanged`).
 #[inline]
-pub fn on_variable_changed(_game: &mut Game, _variable_id: i32) {}
+pub fn on_variable_changed(game: &mut Game, variable_id: i32) {
+    on_variable_range_changed(game, variable_id, variable_id);
+}
 
-/// `RuntimePatches::OnVariableRangeChanged`. M6
+/// `RuntimePatches::OnVariableRangeChanged`. M6 ports what these variables of the PowerMode2003
+/// patch start: files, mouse, keys and calculations.
 #[inline]
-pub fn on_variable_range_changed(_game: &mut Game, _first: i32, _last: i32) {}
+pub fn on_variable_range_changed(game: &mut Game, first: i32, last: i32) {
+    if game.env.config.patch_powermode != 0
+        && [1, 3, 4, 7].iter().any(|id| (first..=last).contains(id))
+    {
+        game.command_missing(EventCommand::CONTROL_VARS);
+    }
+}

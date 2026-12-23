@@ -2,7 +2,7 @@
 //! `src/audio.cpp`, which still answers how long a piece has played.
 
 /// `FAKE_FREQUENCY`
-const FREQUENCY: i32 = 44100;
+pub const FREQUENCY: i32 = 44100;
 const FPS: i32 = 60;
 
 #[derive(Default)]

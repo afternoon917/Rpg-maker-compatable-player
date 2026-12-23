@@ -139,3 +139,40 @@ fn inn() {
     let game = talk("inn", &database, list);
     assert!((1..=2).all(|id| game.variables.get(id) > 0));
 }
+
+/// Narrow and wide characters take different times. Which ones are wide depends on the
+/// encoding of the game.
+#[test]
+fn character_widths() {
+    let database = database();
+    for (name, encoding, text) in [
+        // Outside of Latin, but narrow in the fonts for western games
+        (
+            "widths-1252",
+            "1252",
+            "Wait\u{2026} \u{201c}so\u{201d} \u{20ac}\u{2122} \u{2014} done",
+        ),
+        // Cyrillic and the ellipsis are wide in Japanese games, halfwidth kana narrow.
+        (
+            "widths-932",
+            "932",
+            "ab\u{2026}\u{416}c\u{3042}\u{ff71}\u{ff72}d\u{ff21} e\u{3000}f",
+        ),
+    ] {
+        // `\^`: no button, so that the time of the text shows
+        let commands = vec![message(&format!("{text}\\^")), count(1)];
+        let map = map_with(vec![event(
+            1,
+            8,
+            3,
+            EventPage::TRIGGER_AUTO_START,
+            commands,
+        )]);
+        let game = compare_with_original(&Case {
+            frames: 200,
+            encoding,
+            ..Case::new(name, &database, vec![map])
+        });
+        assert!(game.variables.get(1) > 2);
+    }
+}

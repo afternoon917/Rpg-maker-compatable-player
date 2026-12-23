@@ -127,7 +127,7 @@ pub fn create(game: &mut Game, map_id: i32, data: Rc<EventData>) -> Event {
 }
 
 /// `SetSaveData`
-pub fn set_save_data(game: &mut Game, index: usize, save: SaveMapEvent) {
+pub fn set_save_data(_game: &mut Game, _index: usize, _save: SaveMapEvent) {
     todo!("M4: game_event.cpp SetSaveData")
 }
 

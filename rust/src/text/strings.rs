@@ -84,7 +84,7 @@ pub(super) fn trim(text: &[u8]) -> &[u8] {
 }
 
 /// `atoi` of C on 64 bit systems: a number that is too large for `int` loses its upper bits.
-pub(super) fn atoi(text: &[u8]) -> i32 {
+pub(crate) fn atoi(text: &[u8]) -> i32 {
     let text = trim(text);
     let sign = if text.starts_with(b"-") { -1 } else { 1 };
     let digits = text.strip_prefix(b"-").or(text.strip_prefix(b"+"));

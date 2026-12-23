@@ -1,13 +1,20 @@
 //! Commands that change where the interpreter goes on.
 
 use super::command::Command;
+use super::control_variables::equipment;
+pub use super::key_input::command_key_input_proc;
 use super::shared::*;
-use super::{EventType, ExecutionType, get_character, push, push_common_event, this_event_id};
+use super::{
+    EventType, ExecutionType, SUBCOMMAND_SENTINEL, get_character, push, push_common_event,
+    this_event_id,
+};
 use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{CharId, Game, InterpreterId};
+use crate::engine::party::equipped_item_count;
 use crate::engine::scene::{SceneKind, SceneRequest};
+use crate::engine::vehicle::VehicleType;
 use crate::engine::{message, output, scene};
-use crate::lcf::EventCommand;
+use crate::lcf::{EventCommand, SaveSystem};
 
 /// `eOptionBranchElse`
 const OPTION_BRANCH_ELSE: u8 = 1;
@@ -64,14 +71,158 @@ pub fn command_end_event_processing(game: &mut Game, id: InterpreterId, _com: &C
     true
 }
 
-/// `CommandComment`. M6 runs the scripts of DynRPG and Destiny here.
-pub fn command_comment(_game: &mut Game, _id: InterpreterId, _com: &Command) -> bool {
+/// `CommandComment`. M6 runs the scripts of DynRPG and Destiny here, until then they are reported.
+pub fn command_comment(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let env = &game.env;
+    let is_script = match com.string.as_bytes().first() {
+        // More lines of a comment belong to its first one
+        Some(b'@') if env.is_patch_dynrpg() => com.code == EventCommand::COMMENT,
+        Some(b'@') => env.has_easyrpg_extensions() && com.string.starts_with("@easyrpg_"),
+        Some(b'$') => env.is_patch_destiny(),
+        _ => false,
+    };
+    if is_script {
+        game.command_missing(com.code);
+    }
     true
 }
 
 /// `CommandConditionalBranch`
 pub fn command_conditional_branch(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Interpreter and pictures")
+    let result = match com.param(0) {
+        // An unknown vehicle leaves the branch as it was
+        7 => match VehicleType::from_number(com.param(1).wrapping_add(1)) {
+            Some(which) => game.player.vehicle_type() == Some(which),
+            None => {
+                output::warning(format_args!(
+                    "ConditionalBranch: Invalid vehicle ID {}",
+                    com.param(1).wrapping_add(1)
+                ));
+                return true;
+            }
+        },
+        _ => is_condition_met(game, id, com),
+    };
+    let interpreter = game.interpreter_mut(id);
+    let mut option = SUBCOMMAND_SENTINEL;
+    if !result {
+        option = OPTION_BRANCH_ELSE;
+        let next = [EventCommand::ELSE_BRANCH, EventCommand::END_BRANCH];
+        interpreter.skip_to_next_conditional(&next, com.indent);
+    }
+    interpreter.set_subcommand_index(com.indent, option);
+    true
+}
+
+fn is_condition_met(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
+    let env = &game.env;
+    let maniac = env.is_patch_maniac();
+    let (switches, variables, party) = (&game.switches, &game.variables, &game.party);
+    // The Maniac patch can take the number of an item, actor or character from a variable
+    let named = |mode_index| match maniac {
+        true => value_or_variable(game, com.param(mode_index), com.param(1)),
+        false => com.param(1),
+    };
+    let timer = |which| match com.param(2) {
+        0 => party.timer_seconds(which) >= com.param(1),
+        1 => party.timer_seconds(which) <= com.param(1),
+        _ => false,
+    };
+    match com.param(0) {
+        0 => switches.get(com.param(1)) == (com.param(2) == 0),
+        1 => {
+            let left = variables.get(com.param(1));
+            let right = value_or_variable(game, com.param(2), com.param(3));
+            check_operator(left, right, com.param(4))
+        }
+        2 => timer(0),
+        3 if com.param(2) == 0 => party.data.gold >= com.param(1),
+        3 => party.data.gold <= com.param(1),
+        4 => {
+            let item_id = named(3);
+            let count = party.item_count(item_id) + equipped_item_count(game, item_id);
+            if com.param(2) == 0 {
+                count > 0
+            } else {
+                count == 0
+            }
+        }
+        5 => {
+            let actor_id = named(4);
+            is_actor_condition_met(game, actor_id, com)
+        }
+        6 => {
+            let character_id = named(3);
+            let character = get_character(game, id, character_id, "ConditionalBranch");
+            if maniac && com.param(4) == 1 {
+                return character.is_some();
+            }
+            character.is_some_and(|character| game.character(character).facing == com.param(2))
+        }
+        8 => {
+            let frame = game.interpreter(id).frame();
+            frame.is_some_and(|frame| frame.data.triggered_by_decision_key)
+        }
+        // Without sound the music has no type, and those that never repeat are not known: M4
+        9 => game.audio.bgm_played_once(game.frames),
+        10 => env.is_rpg2k3_commands() && timer(1),
+        // Since RPG Maker 2003 1.11
+        11 if env.is_rpg2k3e_commands() => match com.param(1) {
+            0 => game.has_savegame,
+            1 => env.debug_flag,
+            2 => match game.system.data.atb_mode {
+                SaveSystem::ATB_MODE_ATB_UNSPECIFIED => env.is_english(),
+                mode => mode == SaveSystem::ATB_MODE_ATB_WAIT,
+            },
+            // Fullscreen is the default of the original. M4: the option of the player
+            3 => true,
+            _ => false,
+        },
+        13 if maniac => switches.get(variables.get(com.param(1))) == (com.param(2) == 0),
+        14 if maniac => {
+            let left = variables.get_indirect(com.param(1));
+            let right = value_or_variable(game, com.param(2), com.param(3));
+            check_operator(left, right, com.param(4))
+        }
+        // Other and strings, and expressions, which the original has without the patch too
+        12 | 15 if maniac => {
+            game.command_missing(com.code);
+            false
+        }
+        16 => {
+            game.command_missing(com.code);
+            false
+        }
+        11..=15 => false,
+        branch => {
+            output::warning(format_args!(
+                "ConditionalBranch: Branch {branch} unsupported"
+            ));
+            false
+        }
+    }
+}
+
+fn is_actor_condition_met(game: &Game, actor_id: i32, com: &Command) -> bool {
+    let env = &game.env;
+    let Some(actor) = game.actors.get(actor_id) else {
+        output::warning(format_args!(
+            "ConditionalBranch: Invalid actor ID {actor_id}"
+        ));
+        return false;
+    };
+    let value = com.param(3);
+    match com.param(2) {
+        // M6: the EXPlus patch stores the position in the party
+        0 => game.party.is_actor_in_party(actor_id),
+        1 => actor.name(env) == com.string,
+        2 => actor.data.level >= value,
+        3 => actor.data.current_hp >= value,
+        4 => actor.is_skill_learned(value),
+        5 => (0..5).any(|slot| equipment(env, actor, slot) == value),
+        6 => actor.has_state(value),
+        _ => false,
+    }
 }
 
 /// `CommandElseBranch`
@@ -226,9 +377,4 @@ pub fn command_call_event(game: &mut Game, id: InterpreterId, com: &Command) -> 
     let source = (ExecutionType::Call, EventType::MapEvent);
     push(game, id, source, commands, event_id, page_id);
     true
-}
-
-/// `CommandKeyInputProc`
-pub fn command_key_input_proc(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Interpreter and pictures")
 }

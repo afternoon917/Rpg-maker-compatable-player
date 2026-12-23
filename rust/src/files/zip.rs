@@ -8,7 +8,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 use flate2::{Decompress, FlushDecompress, Status};
 
-use super::archive::{Contents, children, inner_path};
+use super::archive::{Contents, children, detect_encoding, inner_path};
 use super::stream::{Stream, check_size};
 use super::tree::Entry;
 use super::view::View;
@@ -59,24 +59,28 @@ impl Zip {
     fn read_directory(&mut self, offset: u32, encoding: Option<Encoding>) -> io::Result<()> {
         let stream = self.stream.get_mut();
         stream.seek(SeekFrom::Start(offset.into()))?;
-        let cp437 = Encoding::for_name("437");
-        loop {
-            let mut header = [0; 46];
-            stream.read_exact(&mut header)?;
-            if !header.starts_with(DIRECTORY_ENTRY) {
-                return Ok(());
+        let encoding = match encoding {
+            Some(encoding) => Some(encoding).filter(|encoding| !encoding.is_utf8()),
+            None => {
+                let names = std::iter::from_fn(|| next_entry(stream).ok().flatten());
+                let names =
+                    names.filter(|(header, name)| !is_utf8(header) && !name.ends_with(b"/"));
+                let encoding = detect_encoding(names.map(|(_, name)| {
+                    let file = name.rsplit(|&byte| byte == b'/').next();
+                    file.unwrap_or_default().to_owned()
+                }));
+                stream.seek(SeekFrom::Start(offset.into()))?;
+                encoding
             }
-            let mut name = vec![0; u16_at(&header, 28).into()];
-            stream.read_exact(&mut name)?;
-            stream.skip(u64::from(u16_at(&header, 30)) + u64::from(u16_at(&header, 32)))?;
-
+        };
+        let cp437 = Encoding::for_name("437");
+        while let Some((header, name)) = next_entry(stream)? {
             let location = Location {
                 offset: u32_at(&header, 42),
                 compressed: u32_at(&header, 20),
                 size: u32_at(&header, 24),
             };
-            let is_utf8 = u16_at(&header, 8) & UTF8_FLAG != 0;
-            let encoding = encoding.filter(|_| !is_utf8 && !name.is_ascii());
+            let encoding = encoding.filter(|_| !is_utf8(&header) && !name.is_ascii());
             let path = match encoding {
                 Some(encoding) => encoding.decode(&name),
                 None => String::from_utf8_lossy(&name).into_owned(),
@@ -93,6 +97,7 @@ impl Zip {
                 self.cp437.insert(name, location);
             }
         }
+        Ok(())
     }
 
     fn find(&self, path: &str) -> Option<&Location> {
@@ -152,6 +157,23 @@ impl Zip {
         };
         Ok(Stream::Memory(io::Cursor::new(bytes)))
     }
+}
+
+/// Header and name of the next entry in the list of files
+fn next_entry(stream: &mut Stream) -> io::Result<Option<([u8; 46], Vec<u8>)>> {
+    let mut header = [0; 46];
+    stream.read_exact(&mut header)?;
+    if !header.starts_with(DIRECTORY_ENTRY) {
+        return Ok(None);
+    }
+    let mut name = vec![0; u16_at(&header, 28).into()];
+    stream.read_exact(&mut name)?;
+    stream.skip(u64::from(u16_at(&header, 30)) + u64::from(u16_at(&header, 32)))?;
+    Ok(Some((header, name)))
+}
+
+fn is_utf8(header: &[u8; 46]) -> bool {
+    u16_at(header, 8) & UTF8_FLAG != 0
 }
 
 /// The size in the list of files and the one in front of the file must be the same

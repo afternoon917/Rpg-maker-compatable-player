@@ -23,3 +23,7 @@ unicode-normalization = "0.1"
 
 [profile.release]
 debug = 1
+
+# The tests play many small games; the checks for overflow stay on
+[profile.test]
+opt-level = 1

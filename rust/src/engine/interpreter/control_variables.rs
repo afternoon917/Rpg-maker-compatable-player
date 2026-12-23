@@ -1,7 +1,12 @@
 //! Values that `Control variables` can read: `src/game_interpreter_control_variables.cpp`.
-//! The functions for the Maniac patch come with M6.
 
-use crate::engine::game::{Game, InterpreterId};
+use super::get_character;
+use crate::engine::actors::Actor;
+use crate::engine::audio::FREQUENCY;
+use crate::engine::env::Env;
+use crate::engine::game::{CharId, Game, InterpreterId};
+use crate::engine::{character, output, party};
+use crate::lcf::EventCommand;
 
 /// Between two numbers in any order.
 pub fn random(game: &mut Game, first: i32, second: i32) -> i32 {
@@ -9,19 +14,126 @@ pub fn random(game: &mut Game, first: i32, second: i32) -> i32 {
 }
 
 pub fn item(game: &Game, op: i32, item_id: i32) -> i32 {
-    todo!("Interpreter and pictures")
+    match op {
+        0 => game.party.item_count(item_id),
+        1 => party::equipped_item_count(game, item_id),
+        _ => {
+            output::warning(format_args!("ControlVariables::Item: Unknown op {op}"));
+            0
+        }
+    }
 }
 
-pub fn actor(game: &Game, op: i32, actor_id: i32) -> i32 {
-    todo!("Interpreter and pictures")
+/// `GetWeaponId`, `GetShieldId`, armor, helmet and accessory: 0 if the item does not exist.
+pub fn equipment(env: &Env, actor: &Actor, slot: usize) -> i32 {
+    let item_id = actor.data.equipped.get(slot).copied();
+    let item_id = item_id.map_or(0, i32::from);
+    match usize::try_from(item_id) {
+        Ok(index) if index > env.db.items.len() => 0,
+        _ => item_id,
+    }
+}
+
+pub fn actor(game: &mut Game, op: i32, actor_id: i32) -> i32 {
+    let env = &game.env;
+    let maniac = env.is_patch_maniac();
+    let Some(actor) = game.actors.get(actor_id) else {
+        output::warning(format_args!(
+            "ControlVariables::Actor: Bad actor_id {actor_id}"
+        ));
+        return 0;
+    };
+    match op {
+        0 => actor.data.level,
+        1 => actor.data.exp,
+        2 => actor.data.current_hp,
+        3 => actor.data.current_sp,
+        4 => actor.max_hp(env),
+        5 => actor.max_sp(env),
+        6 => actor.atk(env),
+        7 => actor.def(env),
+        8 => actor.spi(env),
+        9 => actor.agi(env),
+        10..=14 => equipment(env, actor, op as usize - 10),
+        15 if maniac => actor.data.id,
+        // Time gauge and experience for the next level: M6
+        16 | 17 if maniac => {
+            game.command_missing(EventCommand::CONTROL_VARS);
+            0
+        }
+        _ => {
+            output::warning(format_args!("ControlVariables::Actor: Unknown op {op}"));
+            0
+        }
+    }
 }
 
 pub fn event(game: &Game, id: InterpreterId, op: i32, event_id: i32) -> i32 {
-    todo!("Interpreter and pictures")
+    let Some(id) = get_character(game, id, event_id, "ControlVariables::Event") else {
+        return 0;
+    };
+    let character = game.character(id);
+    match (op, id) {
+        // As in RPG Maker 2000
+        (0, CharId::Event(_)) if game.env.is_rpg2k() => 0,
+        (0, _) => character.map_id,
+        (1, _) => character.position_x,
+        (2, _) => character.position_y,
+        // As on the number block
+        (3, _) => match character.facing {
+            character::UP => 8,
+            character::RIGHT => 6,
+            character::DOWN => 2,
+            _ => 4,
+        },
+        (4, _) => character::screen_x(game, id),
+        (5, _) => character::screen_y(game, id, true),
+        (6, _) if !game.env.is_patch_maniac() => 0,
+        (6, CharId::Event(index)) => game.event(index).data.id,
+        (6, _) => event_id,
+        _ => {
+            output::warning(format_args!("ControlVariables::Event: Unknown op {op}"));
+            0
+        }
+    }
 }
 
-pub fn other(game: &Game, op: i32) -> i32 {
-    todo!("Interpreter and pictures")
+pub fn other(game: &mut Game, op: i32) -> i32 {
+    let party = &game.party;
+    let maniac = game.env.is_patch_maniac();
+    match op {
+        0 => party.data.gold,
+        1 => party.timer_seconds(0),
+        2 => party.data.party.len() as i32,
+        3 => game.system.data.save_count,
+        4 => party.data.battles,
+        5 => party.data.victories,
+        6 => party.data.defeats,
+        7 => party.data.escapes,
+        8 => bgm_ticks(game),
+        9 => party.timer_seconds(1),
+        // Date and time: M6
+        10 | 11 if maniac => {
+            game.command_missing(EventCommand::CONTROL_VARS);
+            0
+        }
+        12 if maniac => game.system.data.frame_count,
+        // The last version before the patch was written anew
+        13 if maniac => match game.env.config.patch_maniac {
+            ..10 => 200_128,
+            version => version,
+        },
+        _ => {
+            output::warning(format_args!("ControlVariables::Other: Unknown op {op}"));
+            0
+        }
+    }
+}
+
+/// `Game_System::BgmGetTicks`. Without sound it is the time in seconds. M4 has the ticks of a
+/// MIDI file, M6 those of the KeyPatch.
+fn bgm_ticks(game: &Game) -> i32 {
+    game.audio.bgm_ticks(game.frames) / FREQUENCY
 }
 
 /// M5. Without a battle the original gives 0.

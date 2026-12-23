@@ -207,6 +207,6 @@ pub fn play_bgm(game: &mut Game, which: VehicleType) {
     system::bgm_play(game, &music);
 }
 
-pub fn set_save_data(game: &mut Game, which: VehicleType, save: SaveVehicleLocation) {
+pub fn set_save_data(_game: &mut Game, _which: VehicleType, _save: SaveVehicleLocation) {
     todo!("M4: game_vehicle.cpp SetSaveData")
 }

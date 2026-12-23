@@ -10,7 +10,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use delharc::decode::{Decoder, DecoderAny};
 use delharc::header::CompressionMethod;
 
-use super::archive::Contents;
+use super::archive::{Contents, detect_encoding};
 use super::stream::{Stream, check_size};
 use super::tree::Entry;
 use super::view::View;
@@ -48,9 +48,25 @@ impl Lzh {
         // The original then starts again at the very beginning. So an archive with
         // a program in front of it is accepted, but looks empty.
         stream.rewind().ok()?;
+        let mut headers = Vec::new();
+        while let Some(header) = Header::read(&mut stream) {
+            let data = header.compressed;
+            headers.push(header);
+            if stream.skip(data).is_err() {
+                break;
+            }
+        }
+        let encoding = match encoding {
+            Some(encoding) => Some(encoding).filter(|encoding| !encoding.is_utf8()),
+            None => {
+                let files = headers.iter().filter(|header| !header.is_folder());
+                detect_encoding(files.filter_map(|header| header.name.clone()))
+            }
+        };
+
         let mut contents = Contents::new();
         let mut end = 0u64;
-        while let Some(header) = Header::read(&mut stream) {
+        for header in headers {
             let decode = |bytes: &[u8]| match encoding {
                 Some(encoding) => encoding.decode(bytes),
                 None => String::from_utf8_lossy(bytes).into_owned(),
@@ -75,9 +91,6 @@ impl Lzh {
                     method: header.method,
                 };
                 contents.add_file(&path, location);
-            }
-            if stream.skip(header.compressed).is_err() {
-                break;
             }
         }
         Some(Lzh {

@@ -126,7 +126,7 @@ pub fn command_no_stay(game: &mut Game, id: InterpreterId, com: &Command) -> boo
 }
 
 /// `CommandEndInn`
-pub fn command_end_inn(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
+pub fn command_end_inn(_game: &mut Game, _id: InterpreterId, _com: &Command) -> bool {
     true
 }
 
@@ -236,7 +236,7 @@ pub fn command_show_choice_option(game: &mut Game, id: InterpreterId, com: &Comm
 }
 
 /// `CommandShowChoiceEnd`
-pub fn command_show_choice_end(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
+pub fn command_show_choice_end(_game: &mut Game, _id: InterpreterId, _com: &Command) -> bool {
     true
 }
 

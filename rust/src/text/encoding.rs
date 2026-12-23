@@ -20,10 +20,15 @@ enum Kind {
     Utf8,
     /// `65001` in an INI file: liblcf converts UTF-8 to UTF-8 with replacement characters.
     CheckedUtf8,
+    Bytes,
     Page(&'static Page),
 }
 
 impl Encoding {
+    /// For texts whose encoding is not known yet: every byte is the character with its
+    /// number, so none is lost.
+    pub const BYTES: Self = Self(Kind::Bytes);
+
     /// `name` is a Windows code page such as `1252` or `932`, or a name such as `UTF-8`
     /// or one that liblcf itself uses, such as `windows-949-2000`.
     ///
@@ -56,7 +61,7 @@ impl Encoding {
 
     /// Whether this is UTF-8 in either form.
     pub fn is_utf8(&self) -> bool {
-        !matches!(self.0, Kind::Page(_))
+        matches!(self.0, Kind::Utf8 | Kind::CheckedUtf8)
     }
 
     /// Text of `bytes`. An invalid sequence becomes a replacement character: U+FFFD, or
@@ -65,7 +70,16 @@ impl Encoding {
         match self.0 {
             Kind::Utf8 => read_utf8(bytes),
             Kind::CheckedUtf8 => String::from_utf8_lossy(bytes).into_owned(),
+            Kind::Bytes => bytes.iter().copied().map(char::from).collect(),
             Kind::Page(page) => page.decode(bytes),
+        }
+    }
+
+    /// Number of the Windows code page, `None` for UTF-8.
+    pub fn code_page(&self) -> Option<u32> {
+        match self.0 {
+            Kind::Page(page) => Some(page.number),
+            _ => None,
         }
     }
 
@@ -74,6 +88,10 @@ impl Encoding {
     pub fn encode(&self, text: &str) -> Vec<u8> {
         match self.0 {
             Kind::Utf8 | Kind::CheckedUtf8 => text.as_bytes().to_owned(),
+            Kind::Bytes => {
+                let byte = |character| u8::try_from(character).unwrap_or(b'?');
+                text.chars().map(byte).collect()
+            }
             Kind::Page(page) => page.encode(text),
         }
     }
@@ -151,7 +169,7 @@ const IBM_1A: Change = (0x1a, 0x1a, Some(0x1c));
 const IBM_1C: Change = (0x1c, 0x1c, Some(0x7f));
 const IBM_7F: Change = (0x7f, 0x7f, Some(0x1a));
 
-static PAGES: [Page; 15] = [
+static PAGES: [Page; 18] = [
     page(437, &[], High(HIGH_437), &[IBM_1A, IBM_1C, IBM_7F], b"\x7f"),
     page(
         874,
@@ -275,6 +293,28 @@ static PAGES: [Page; 15] = [
         b"\x1a",
     ),
     page(1258, &[], Whatwg(encoding_rs::WINDOWS_1258), &[], b"\x1a"),
+    // Only the detection finds these
+    page(
+        20866,
+        &["KOI8-R"],
+        Whatwg(encoding_rs::KOI8_R),
+        &[],
+        b"\x1a",
+    ),
+    page(
+        28598,
+        &["ISO-8859-8-I"],
+        Whatwg(encoding_rs::ISO_8859_8),
+        &[],
+        b"\x1a",
+    ),
+    page(
+        28599,
+        &["ISO-8859-9"],
+        Whatwg(encoding_rs::WINDOWS_1254),
+        &[(0x80, 0x9f, Some(0x80))],
+        b"\x1a",
+    ),
 ];
 
 /// 437 is used for names in ZIP files.
@@ -467,6 +507,16 @@ mod tests {
             "가\u{fffd}"
         );
         assert_eq!(named("utf8").encode("가"), "가".as_bytes());
+    }
+
+    #[test]
+    fn bytes_are_kept() {
+        let bytes: Vec<u8> = (0..=0xff).collect();
+        assert_eq!(
+            Encoding::BYTES.encode(&Encoding::BYTES.decode(&bytes)),
+            bytes
+        );
+        assert!(!Encoding::BYTES.is_utf8());
     }
 
     #[test]

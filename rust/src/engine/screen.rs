@@ -3,12 +3,16 @@
 //! What the drawing of the original changes is here too: fog and sand draw random numbers
 //! when they are first shown, see [`create_weather_overlay`].
 
+use std::f32::consts::PI;
+
 use super::battle_animation::BattleAnimation;
-use super::flash;
+use super::env::Env;
 use super::game::Game;
 use super::map::TILE_SIZE;
+use super::rand::Rand;
 use super::scene::SceneKind;
-use crate::lcf::SaveScreen;
+use super::{character, flash, output, shake};
+use crate::lcf::{self, SaveScreen};
 
 /// `Game_Screen::Weather`
 pub const RAIN: i32 = 1;
@@ -27,6 +31,21 @@ pub struct Particle {
     pub vy: f32,
     pub ax: f32,
     pub ay: f32,
+}
+
+impl Particle {
+    /// Goes to a random place for `time` frames.
+    fn appear(&mut self, env: &Env, rand: &mut Rand, time: i16) {
+        let (limit_x, limit_y) = pan_limits(env);
+        self.t = time;
+        self.x = rand.number(0, limit_x / TILE_SIZE - 1) as i16;
+        self.y = rand.number(0, limit_y / TILE_SIZE - 1) as i16;
+    }
+
+    fn move_by(&mut self, x: i32, y: i32) {
+        self.x = self.x.wrapping_add(x as i16);
+        self.y = self.y.wrapping_add(y as i16);
+    }
 }
 
 #[derive(Default)]
@@ -53,32 +72,71 @@ impl Screen {
         self.animation.is_some()
     }
 
-    pub fn tint_screen(&mut self, tint: [i32; 4], tenths: i32) {
-        todo!("Map and screen")
+    /// Changes the color of the whole screen to red, green, blue and saturation in percent.
+    pub fn tint_screen(&mut self, [red, green, blue, saturation]: [i32; 4], frames: i32) {
+        let data = &mut self.data;
+        data.tint_finish_red = red;
+        data.tint_finish_green = green;
+        data.tint_finish_blue = blue;
+        data.tint_finish_sat = saturation;
+        data.tint_time_left = frames;
+        if frames == 0 {
+            data.tint_current_red = red.into();
+            data.tint_current_green = green.into();
+            data.tint_current_blue = blue.into();
+            data.tint_current_sat = saturation.into();
+        }
     }
 
-    pub fn flash_once(&mut self, color: [i32; 3], saturation: i32, frames: i32) {
-        todo!("Map and screen")
+    pub fn flash_once(&mut self, [red, green, blue]: [i32; 3], saturation: i32, frames: i32) {
+        let data = &mut self.data;
+        data.flash_red = red;
+        data.flash_green = green;
+        data.flash_blue = blue;
+        data.flash_current_level = saturation.into();
+        data.flash_time_left = frames;
+        data.flash_continuous = false;
+        self.flash_sat = saturation;
+        self.flash_period = 0;
     }
 
     pub fn flash_begin(&mut self, color: [i32; 3], saturation: i32, frames: i32) {
-        todo!("Map and screen")
+        self.flash_once(color, saturation, frames);
+        self.flash_period = frames;
+        self.data.flash_continuous = true;
     }
 
     pub fn flash_end(&mut self) {
-        todo!("Map and screen")
+        self.data.flash_time_left = 0;
+        self.data.flash_current_level = 0.0;
+        self.data.flash_continuous = false;
+        self.flash_period = 0;
     }
 
-    pub fn shake_once(&mut self, power: i32, speed: i32, tenths: i32) {
-        todo!("Map and screen")
+    /// The position stays as it is, so that shakes go over into each other.
+    pub fn shake_once(&mut self, power: i32, speed: i32, frames: i32) {
+        let data = &mut self.data;
+        data.shake_strength = power;
+        data.shake_speed = speed;
+        data.shake_time_left = frames;
+        data.shake_continuous = false;
     }
 
     pub fn shake_begin(&mut self, power: i32, speed: i32) {
-        todo!("Map and screen")
+        self.shake_once(power, speed, shake::CONTINUOUS_TIME);
+        self.data.shake_continuous = true;
     }
 
+    /// Does not reset `shake_continuous`, as in RPG_RT.
     pub fn shake_end(&mut self) {
-        todo!("Map and screen")
+        self.data.shake_position = 0;
+        self.data.shake_time_left = 0;
+    }
+
+    fn cancel_battle_animation(&mut self) {
+        let animation = self.animation.take();
+        self.data.battleanim_frame = animation.map_or(0, |animation| animation.num_frames);
+        self.data.battleanim_active = false;
     }
 }
 
@@ -103,22 +161,16 @@ pub fn init_particles(game: &mut Game) {
         SANDSTORM => 255,
         _ => 0,
     };
-    let (limit_x, limit_y) = pan_limits(game);
     while game.screen.particles.len() < count {
-        let rand = &mut game.rand;
-        let particle = Particle {
-            t: rand.number(0, 39) as i16,
-            x: rand.number(0, limit_x / TILE_SIZE - 1) as i16,
-            y: rand.number(0, limit_y / TILE_SIZE - 1) as i16,
-            ..Default::default()
-        };
+        let t = game.rand.number(0, 39) as i16;
+        let mut particle = Particle::default();
+        particle.appear(&game.env, &mut game.rand, t);
         game.screen.particles.push(particle);
     }
 }
 
 /// `GetPanLimitX` and `Y`: where the picture of the weather repeats, in 16ths of a pixel
-fn pan_limits(game: &Game) -> (i32, i32) {
-    let env = &game.env;
+fn pan_limits(env: &Env) -> (i32, i32) {
     (
         env.screen_width * TILE_SIZE,
         env.screen_height * TILE_SIZE * 2 / 3,
@@ -126,14 +178,17 @@ fn pan_limits(game: &Game) -> (i32, i32) {
 }
 
 pub fn set_weather_effect(game: &mut Game, kind: i32, strength: i32) {
-    todo!("Map and screen")
+    game.screen.data.weather = kind;
+    game.screen.data.weather_strength = strength;
+    init_particles(game);
 }
 
 pub fn flash_map_step_damage(game: &mut Game) {
     game.screen.flash_once([31, 10, 10], 20, 6);
 }
 
-/// `ShowBattleAnimation`: how many frames it takes.
+/// `ShowBattleAnimation`: how many frames it takes. `target_id` is the number of a character
+/// in event commands, but not that of "this event".
 pub fn show_battle_animation(
     game: &mut Game,
     animation_id: i32,
@@ -141,7 +196,35 @@ pub fn show_battle_animation(
     global: bool,
     start_frame: i32,
 ) -> i32 {
-    todo!("Map and screen")
+    let db = game.env.db.clone();
+    let Some(data) = lcf::element(&db.animations, animation_id) else {
+        output::warning(format_args!(
+            "ShowBattleAnimation: Invalid battle animation ID {animation_id}"
+        ));
+        return 0;
+    };
+    let target = character::get(game, target_id, target_id);
+    let screen = &mut game.screen;
+    let Some(target) = target else {
+        output::warning(format_args!(
+            "ShowBattleAnimation: Invalid target event ID {target_id}"
+        ));
+        screen.cancel_battle_animation();
+        return 0;
+    };
+    screen.data.battleanim_id = animation_id;
+    screen.data.battleanim_target = target_id;
+    screen.data.battleanim_global = global;
+    screen.data.battleanim_active = true;
+    screen.data.battleanim_frame = start_frame;
+
+    let mut animation = BattleAnimation::new(animation_id, data, target, global);
+    if start_frame != 0 {
+        animation.set_frame(data, start_frame);
+    }
+    let frames = animation.num_frames;
+    screen.animation = Some(animation);
+    frames
 }
 
 pub fn update(game: &mut Game) {
@@ -166,14 +249,110 @@ pub fn update(game: &mut Game) {
         screen.flash_period,
         screen.flash_sat,
     );
-    if data.shake_time_left > 0 {
-        todo!("Map and screen: shake.h")
+    shake::update(
+        &mut data.shake_position,
+        &mut data.shake_time_left,
+        data.shake_strength,
+        data.shake_speed,
+        data.shake_continuous,
+    );
+    update_weather(game);
+    update_battle_animation(game);
+}
+
+fn update_weather(game: &mut Game) {
+    let Game {
+        env, rand, screen, ..
+    } = game;
+    let particles = &mut screen.particles;
+    match screen.data.weather {
+        RAIN => {
+            for particle in particles {
+                if particle.t > 0 {
+                    particle.t -= 1;
+                    particle.move_by(-1, 4);
+                } else if rand.percent_chance(10) {
+                    particle.appear(env, rand, 12);
+                }
+            }
+        }
+        SNOW => {
+            for particle in particles {
+                if particle.t > 0 {
+                    particle.t -= 1;
+                    let x = -rand.number(0, 1);
+                    let y = rand.number(2, 3);
+                    particle.move_by(x, y);
+                } else if rand.percent_chance(5) {
+                    particle.appear(env, rand, 30);
+                }
+            }
+        }
+        FOG => update_fog(particles),
+        SANDSTORM => update_sandstorm(env, rand, particles),
+        _ => {}
     }
-    if data.weather != 0 {
-        todo!("Map and screen: UpdateWeather")
+}
+
+/// The first two particles count the frames for the two layers of the fog.
+fn update_fog(particles: &mut [Particle]) {
+    for particle in particles.iter_mut().take(2) {
+        particle.move_by(1, 0);
     }
-    if screen.animation.is_some() {
-        todo!("Map and screen: UpdateBattleAnimation")
+}
+
+fn update_sandstorm(env: &Env, rand: &mut Rand, particles: &mut [Particle]) {
+    update_fog(particles);
+    let (width, height) = (env.screen_width, env.screen_height);
+    for particle in particles.iter_mut().skip(2) {
+        if particle.t > 0 {
+            particle.t -= 1;
+            particle.alpha += 2;
+            particle.move_by(particle.vx as i32, particle.vy as i32);
+            particle.vx += particle.ax;
+            particle.vy += particle.ay;
+        } else if rand.percent_chance(10) {
+            let cos = sand_angle(rand).cos();
+            let sin = sand_angle(rand).sin();
+            let distance = rand.number(16, 95) as f32;
+            let x = (distance * cos * 2.0) as i32 * width / 320 + width / 2;
+            let y = (distance * sin) as i32 * height / 240;
+            *particle = Particle {
+                t: 80,
+                x: x as i16,
+                y: y as i16,
+                alpha: 180,
+                vx: 0.0,
+                vy: 0.0,
+                ax: cos * 2.0 * width as f32 / 320.0,
+                ay: sin * 2.0 * height as f32 / 240.0,
+            };
+        }
+    }
+}
+
+/// An angle between 0 and 180 degrees, without the ends. Takes one number of the generator,
+/// also while the random numbers are locked.
+fn sand_angle(rand: &mut Rand) -> f32 {
+    const EPSILON: f32 = 1.0 / 128.0;
+    let unit = (rand.next_u32() >> 8) as f32 * (1.0 / 16_777_216.0);
+    EPSILON + (PI - 2.0 * EPSILON) * unit
+}
+
+fn update_battle_animation(game: &mut Game) {
+    // It changes the flash of the screen, so it cannot stay in its place meanwhile
+    let Some(mut animation) = game.screen.animation.take() else {
+        return;
+    };
+    if !animation.is_done() {
+        animation.update(game);
+        game.screen.data.battleanim_frame = animation.frame;
+    }
+    let is_done = animation.is_done();
+    game.screen.animation = Some(animation);
+    // In a battle it stays for its flash and sound
+    if is_done && !game.is_battle_running() {
+        game.screen.cancel_battle_animation();
     }
 }
 
@@ -205,7 +384,7 @@ pub fn on_map_change(game: &mut Game) {
 
 /// The weather moves with the map.
 pub fn on_map_scrolled(game: &mut Game, dx: i32, dy: i32) {
-    let (limit_x, limit_y) = pan_limits(game);
+    let (limit_x, limit_y) = pan_limits(&game.env);
     let data = &mut game.screen.data;
     data.pan_x = (data.pan_x - dx + limit_x) % limit_x;
     data.pan_y = (data.pan_y - dy + limit_y) % limit_y;
@@ -223,6 +402,40 @@ pub fn create_weather_overlay(game: &mut Game) {
         for _ in 0..256 {
             // M3 keeps the colours
             game.rand.number(0, 2);
+        }
+    }
+}
+
+/// `tests/map_screen.rs` compares the rest with the original.
+#[cfg(test)]
+mod tests {
+    use super::super::testing::game;
+    use super::*;
+    use crate::probe::fnv1a;
+
+    /// Only drawing uses the particles, so they are not in the compared state. The sums are
+    /// those of `Game_Screen::GetParticles` in the original after each of 500 frames.
+    #[test]
+    fn particles() {
+        let expected = [
+            (RAIN, 0x98af_a1b1_f6e9_c1d9),
+            (SNOW, 0x627f_9133_bd01_d795),
+            (FOG, 0x2979_e121_d3bc_edc5),
+            (SANDSTORM, 0xe6e2_c84c_4d11_7c50),
+        ];
+        for (kind, sum) in expected {
+            let mut game = game(vec![]);
+            game.rand.seed(1);
+            set_weather_effect(&mut game, kind, 1);
+            let mut bytes = Vec::new();
+            for _ in 0..500 {
+                update(&mut game);
+                for particle in &game.screen.particles {
+                    let numbers = [particle.t, particle.x, particle.y, particle.alpha];
+                    bytes.extend(numbers.into_iter().flat_map(i16::to_le_bytes));
+                }
+            }
+            assert_eq!(fnv1a(&bytes), sum, "weather {kind}");
         }
     }
 }

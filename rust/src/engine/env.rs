@@ -276,6 +276,18 @@ impl Env {
             .unwrap_or(self.config.patch_unlock_pics)
     }
 
+    /// `Feature::HasRpg2kBattleSystem`
+    pub fn has_rpg2k_battle_system(&self) -> bool {
+        let flags = &self.active_flags;
+        let (on, off) = (
+            flags.use_rpg2k_battle_system_on,
+            flags.use_rpg2k_battle_system_off,
+        );
+        self.is_rpg2k()
+            || (self.runtime_flag(on, off))
+                .unwrap_or(self.db.system.easyrpg_use_rpg2k_battle_system)
+    }
+
     /// Cannot be changed by an event.
     pub fn has_easyrpg_extensions(&self) -> bool {
         self.config.patch_easyrpg

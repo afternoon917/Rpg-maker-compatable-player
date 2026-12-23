@@ -6,7 +6,6 @@
 //! `UTF8Next` are `chars`. These two agree on valid text only; [`read_utf8`] treats
 //! damaged text like `UTF8Next`, the one that draws texts.
 
-#[allow(unused_variables)] // goes with the todo!() inside
 pub mod detect;
 mod encoding;
 mod ini;
@@ -16,4 +15,5 @@ mod strings;
 pub use encoding::{Encoding, encoding_name};
 pub use ini::Ini;
 pub use normalize::normalize;
+pub(crate) use strings::atoi;
 pub use strings::{read_line, read_utf8, replace_placeholders};

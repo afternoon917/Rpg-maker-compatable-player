@@ -13,9 +13,9 @@ use crate::engine::game::Game;
 use crate::engine::input_source::LogSource;
 use crate::engine::output::{self, Level};
 use crate::engine::program::{self, Frame};
+use crate::engine::rand::Rand;
 use crate::engine::save;
-use crate::files::View;
-use crate::setup::{self, command_line};
+use crate::setup::{self, Folders, command_line};
 
 /// What the original has when no seed is given: `time()` is always 2020-01-01 in its driver.
 const DEFAULT_SEED: i32 = 1_577_836_800;
@@ -123,7 +123,10 @@ fn create(path: &Path) -> std::io::Result<BufWriter<File>> {
 fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     let mut game = match load(&options.player_args) {
         Ok(game) => game,
-        Err(error) => {
+        Err((first_frame, error)) => {
+            if let Some(line) = first_frame {
+                writeln!(trace, "{line}")?;
+            }
             output::log(Level::Error, format_args!("{error}"));
             writeln!(trace, "ERROR {error}")?;
             return Ok(End::Error(error));
@@ -178,22 +181,33 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     Ok(end)
 }
 
-/// `Player::Init` and `Run`. `Err` has the text of the error of the original.
-fn load(args: &[String]) -> Result<Game, String> {
-    let command_line = command_line::parse(args);
-    let path = command_line.project_path.as_deref().unwrap_or(".");
-    let folder = View::disk(None).enter(path);
-    let folder = folder.ok_or_else(|| format!("Invalid --project-path {path}"))?;
+/// `Player::Init` and `Run`. `Err` has the text of the error of the original, and the line of
+/// the frame before it: the original shows its logo before it reads the game.
+pub fn load(args: &[String]) -> Result<Game, (Option<String>, String)> {
+    let mut command_line = command_line::parse(args);
+    // The front end of the original driver switches it off
+    command_line.test_play = false;
+    let folders = Folders::open(&command_line).map_err(|error| (None, error))?;
     let source = match &command_line.replay_input {
         None => None,
         Some(path) => {
             let log = std::fs::read(path);
-            let log = log.map_err(|_| format!("Error reading input logfile {path}"))?;
-            Some(LogSource::new(log)?)
+            let log = log.map_err(|_| format!("Error reading input logfile {path}"));
+            Some(
+                log.and_then(LogSource::new)
+                    .map_err(|error| (None, error))?,
+            )
         }
     };
-    let setup = setup::load(folder, &command_line)?;
     let seed = command_line.seed.unwrap_or(DEFAULT_SEED);
+    let setup = setup::load(folders, &command_line).map_err(|error| {
+        let mut rand = Rand::default();
+        rand.seed(seed);
+        // For the choice between two logos
+        rand.chance_of(1, 32);
+        let line = format!("F 1 scene=Logo rng={:x}", rand.next_u32());
+        (Some(line), error)
+    })?;
     let mut game = program::start(setup, command_line.start, seed);
     game.input.source = source;
     Ok(game)

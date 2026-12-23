@@ -1,6 +1,7 @@
 //! Commands of the `headless` program. The C++ reference driver in
 //! `reference/host` has the same commands with the same output.
 
+pub mod exe;
 pub mod files;
 pub mod lcf;
 pub mod ops;

@@ -14,6 +14,18 @@ EasyRPG Player
   own MIT license header, which stays in place.
   The logo and icons (EasyRPG Logo, Logo2) are licensed under CC-BY-SA 4.0.
 
+Built-in fonts of EasyRPG Player
+  rust/src/engine/font/ has lists of their characters and which of them are wide, made by
+  rust/tools/generate_font_widths.py. The pictures of the characters are not in this repository.
+  Baekmuk (baekmuk.bin): Copyright (c) 1986-2002 Kim Jeong-Hwan, Baekmuk license, text below
+  Shinonome (shinonome_gothic.bin, shinonome_mincho.bin, rmg2000.bin): Copyright (c)
+  1999-2000 Yasuyuki Furukawa and contributors, public domain, with changes for EasyRPG
+  Player that are in the public domain too
+  ttyp0 (ttyp0.bin): based on UW ttyp0, Copyright (C) 2012-2015 Uwe Waldmann, ttyp0 license,
+  text below
+  WenQuanYi Bitmap Song (wqy.bin): Copyright (c) 2004-2010 WenQuanYi Project Contributors,
+  GNU General Public License, version 2 or later, with font embedding exception
+
 EasyRPG TestGame
   https://github.com/EasyRPG/TestGame, commit 4bbedb73492c80b79d8290e0b06ea86875b0bdc8
   GNU General Public License, version 3 (see COPYING), by the authors in its AUTHORS.md
@@ -422,8 +434,15 @@ ICU
   https://github.com/unicode-org/icu, release 74.2, Unicode License V3
   rust/src/text/encoding.rs and rust/src/files/zip.rs reproduce how the ICU
   converters differ from other tables (changed codes, replacement characters,
-  characters that are left out). The license text is under "Unicode License V3"
-  below. Parts of ICU from before version 58 are under the ICU License:
+  characters that are left out).
+  rust/src/text/detect.rs is ported from the charset detector (cs*.cpp and
+  inputext.cpp in icu4c/source/i18n), and rust/src/text/detect/tables.rs has its
+  tables. The source files say:
+    Copyright (C) 2005-2016, International Business Machines Corporation and
+    others. All Rights Reserved.
+    (C) 2016 and later: Unicode, Inc. and others.
+  The license text is under "Unicode License V3" below. Parts of ICU from before
+  version 58 are under the ICU License:
 
 ------------------------------------------------------------------------------
 ICU License - ICU 1.8.1 to ICU 57.1
@@ -650,3 +669,54 @@ Rust standard library
   Linked into every program built from rust/ and android/native/, used here under
   the MIT license, whose text is above. The Rust toolchain has the full notices,
   also of the libraries it contains, in share/doc/rust/COPYRIGHT-library.html.
+
+------------------------------------------------------------------------------
+Baekmuk license (fonts of EasyRPG Player)
+
+(c) Copyright 1986-2000, Hwan Design Inc.
+
+You are hereby granted permission under all Hwan Design propriety rights
+to use, copy, modify, sublicense, sell, and redistribute the 4 Baekmuk
+truetype outline fonts for any purpose and without restriction;
+provided, that this notice is left intact on all copies of such fonts
+and that Hwan Design Int.'s trademark is acknowledged as shown below
+on all copies of the 4 Baekmuk truetype fonts.
+
+BAEKMUK BATANG is a registered trademark of Hwan Design Inc.
+BAEKMUK GULIM is a registered trademark of Hwan Design Inc.
+BAEKMUK DOTUM is a registered trademark of Hwan Design Inc.
+BAEKMUK HEADLINE is a registered trademark of Hwan Design Inc.
+
+
+------------------------------------------------------------------------------
+ttyp0 license (fonts of EasyRPG Player)
+
+UW ttyp0, Copyright (C) 2012-2015 Uwe Waldmann
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this font software and associated files (the "Software"),
+to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish,
+distribute, embed, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+(1) The above copyright notice, this permission notice, and the
+    disclaimer below shall be included in all copies or substantial
+    portions of the Software.
+
+(2) If the design of any glyphs in the fonts that are contained in the
+    Software or generated during the installation process is modified
+    or if additional glyphs are added to the fonts, the fonts
+    must be renamed. The new names may not contain the word "UW",
+    irrespective of capitalisation; the new names may contain the word
+    "ttyp0", irrespective of capitalisation, only if preceded by a
+    foundry name different from "UW".
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

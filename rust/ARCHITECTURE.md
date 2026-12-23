@@ -236,7 +236,7 @@ comparisons into a new file `engine/tests/<area>.rs`.
 
 `todo!("<area>: <function>")` marks what is missing. If the todo of
 another area is in the way of a test, leave that case out; do not fill it. An interface can change:
-then its owner tells the others. The `#![allow(...)]` at the top of `engine/mod.rs`, `setup/mod.rs`
-and in `probe` and `text` go away with the last `todo!()`.
+then its owner tells the others. What is left now belongs to later stages (`todo!("M4: ...")`), and
+nothing reaches it before.
 
 Before handing over: `cargo fmt`, `cargo clippy --all-targets` without warnings, `cargo test`.

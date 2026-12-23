@@ -1,9 +1,15 @@
 //! Commands for the map and places.
 
 use super::command::Command;
+use super::on_variable_changed;
+use super::shared::{
+    command_string_or_variable_bitfield, value_or_variable, value_or_variable_bitfield,
+};
 use crate::engine::game::{Game, InterpreterId};
-use crate::engine::message;
+use crate::engine::parallax::{self, Params};
 use crate::engine::player::{TeleportTarget, TeleportType};
+use crate::engine::variables::Op;
+use crate::engine::{map, message, passability};
 
 /// `CommandRecallToLocation`
 pub fn command_recall_to_location(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
@@ -51,36 +57,81 @@ fn teleport(
 }
 
 /// `CommandMemorizeLocation`
-pub fn command_memorize_location(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_memorize_location(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let player = &game.player.data.base;
+    let place = [player.map_id, player.position_x, player.position_y];
+    for (index, value) in place.into_iter().enumerate() {
+        set_variable(game, com.param(index), value);
+    }
+    true
+}
+
+fn set_variable(game: &mut Game, variable_id: i32, value: i32) {
+    game.variables.op(variable_id, Op::Set, value);
+    game.map.set_need_refresh_for_var_change(variable_id);
+    on_variable_changed(game, variable_id);
+}
+
+/// The place that the first three parameters name
+fn place(game: &Game, com: &Command) -> (i32, i32) {
+    let [x, y] = [1, 2].map(|index| value_or_variable(game, com.param(0), com.param(index)));
+    (x, y)
 }
 
 /// `CommandStoreTerrainID`
-pub fn command_store_terrain_id(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_store_terrain_id(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let (x, y) = place(game, com);
+    let terrain = passability::terrain_tag(game, x, y);
+    set_variable(game, com.param(3), terrain);
+    true
 }
 
 /// `CommandStoreEventID`
-pub fn command_store_event_id(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_store_event_id(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let (x, y) = place(game, com);
+    let event = game.map.event_at(x, y, false);
+    let event_id = event.map_or(0, |index| game.event(index).data.id);
+    set_variable(game, com.param(3), event_id);
+    true
 }
 
 /// `CommandChangeMapTileset`
-pub fn command_change_map_tileset(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_change_map_tileset(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let chipset_id = value_or_variable_bitfield(game, com, 1, 0, 0);
+    if chipset_id != game.map.chipset {
+        map::set_chipset(game, chipset_id);
+    }
+    true
 }
 
 /// `CommandChangePBG`
-pub fn command_change_pbg(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_change_pbg(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let params = Params {
+        name: command_string_or_variable_bitfield(game, com, 6, 0, 7),
+        scroll_horz: com.param(0) != 0,
+        scroll_vert: com.param(1) != 0,
+        scroll_horz_auto: com.param(2) != 0,
+        scroll_horz_speed: value_or_variable_bitfield(game, com, 6, 4, 3),
+        scroll_vert_auto: com.param(4) != 0,
+        scroll_vert_speed: value_or_variable_bitfield(game, com, 6, 6, 5),
+    };
+    parallax::change_bg(game, &params);
+    true
 }
 
 /// `CommandChangeEncounterSteps`
-pub fn command_change_encounter_steps(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_change_encounter_steps(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    map::set_encounter_steps(game, com.param(0));
+    true
 }
 
 /// `CommandTileSubstitution`
-pub fn command_tile_substitution(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    todo!("Map and screen")
+pub fn command_tile_substitution(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let (old_id, new_id) = (com.param(1), com.param(2));
+    if com.param(0) != 0 {
+        map::substitute_up(game, old_id, new_id);
+    } else {
+        map::substitute_down(game, old_id, new_id);
+    }
+    true
 }

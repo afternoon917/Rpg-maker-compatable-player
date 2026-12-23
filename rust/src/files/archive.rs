@@ -4,6 +4,18 @@ use std::collections::BTreeMap;
 
 use super::path;
 use super::tree::{Entry, MAX_PATH};
+use crate::text::Encoding;
+use crate::text::detect::detect_encodings;
+
+/// The encoding of the names in an archive: what the first ten that are not ASCII look
+/// like. `None` stands for UTF-8.
+pub fn detect_encoding(names: impl Iterator<Item = Vec<u8>>) -> Option<Encoding> {
+    let names = names.filter(|name| !name.is_ascii()).take(10);
+    let names: Vec<u8> = names.flatten().collect();
+    let encodings = detect_encodings(&names);
+    let mut encodings = encodings.iter().filter_map(|name| Encoding::for_name(name));
+    encodings.next().filter(|encoding| !encoding.is_utf8())
+}
 
 /// More folders are ignored. No game has as many, and without a limit a small archive
 /// could fill the memory.

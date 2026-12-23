@@ -12,9 +12,10 @@ fn main() -> ExitCode {
         Some("text") => probe::text::run,
         Some("files") => probe::files::run,
         Some("ops") => probe::ops::run,
+        Some("exe") => probe::exe::run,
         Some("play") => probe::play::run,
         _ => {
-            eprintln!("usage: headless lcf|text|files|ops|play ...");
+            eprintln!("usage: headless lcf|text|files|ops|exe|play ...");
             return ExitCode::from(2);
         }
     };

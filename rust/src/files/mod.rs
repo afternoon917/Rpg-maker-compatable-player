@@ -3,8 +3,7 @@
 //! `View` is a folder, on the disk or inside an archive; `GameFiles` holds the
 //! rules by which a game's pictures, sounds and texts are searched in it.
 //!
-//! Not ported yet: the detection of the encoding of names in archives, writing, the
-//! folders of translations and of the RTP.
+//! Not ported yet: writing, the folders of translations and of the RTP.
 
 mod archive;
 mod game;

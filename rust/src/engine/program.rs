@@ -5,7 +5,9 @@ use super::game::Game;
 use super::input::{self, Button};
 use super::map::Map;
 use super::scene::{self, SceneEntry, SceneKind};
-use super::{output, party, player, screen, system, transition};
+use super::variables::Op;
+use super::{actors, output, party, player, screen, system, transition};
+use crate::lcf::{self, Item};
 use crate::setup::GameSetup;
 
 /// What the command line says about the start (`Player::...` flags). `--new-game` is in
@@ -16,11 +18,24 @@ pub struct StartOptions {
     /// 0 without. M4
     pub load_game_id: i32,
     pub start_map_id: Option<i32>,
-    pub start_position: Option<(i32, i32)>,
+    pub start_x: Option<i32>,
+    pub start_y: Option<i32>,
     /// Empty for the party of the database
     pub start_party: Vec<i32>,
     /// `--language`; empty for the language of the game itself
     pub language: Option<String>,
+    /// `--battle-test`: a battle in place of the title
+    pub battle_test: Option<BattleTest>,
+}
+
+/// `Game_Battle::battle_test`
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BattleTest {
+    pub troop_id: i32,
+    /// This and the rest only for 2003
+    pub formation: i32,
+    pub condition: i32,
+    pub terrain_id: i32,
 }
 
 /// Makes the game and pushes the first scene (`Player::Init` and `Run`). The caller sets
@@ -139,12 +154,21 @@ pub fn reset_game_objects(game: &mut Game) {
     game.pictures = Default::default();
     game.windows = Default::default();
     game.actors = Actors::new(env);
+    let parallax = std::mem::take(&mut game.map.parallax);
     game.map = Map::new(env);
+    game.map.parallax = parallax.without_spriteset();
     game.system = Default::default();
     game.targets = Default::default();
     game.party = Default::default();
     game.player = Default::default();
     game.quit_time_left = quit_time(game);
+    // `RuntimePatches::OnResetGameObjects`. The rest of this patch comes in M6
+    if game.env.config.patch_powermode != 0 {
+        game.env.config.new_game = true;
+        const HAS_SAVEGAME: i32 = 1;
+        let has_savegame = i32::from(game.has_savegame);
+        game.variables.op(HAS_SAVEGAME, Op::Set, has_savegame);
+    }
 }
 
 /// The end of `Player::CreateGameObjects`. What comes before it is `setup::load`.
@@ -166,8 +190,8 @@ pub fn setup_new_game(game: &mut Game) {
 
     let start = &game.env.tree.start;
     let map_id = game.start.start_map_id.unwrap_or(start.party_map_id);
-    let position = game.start.start_position;
-    let (x, y) = position.unwrap_or((start.party_x, start.party_y));
+    let x = game.start.start_x.unwrap_or(start.party_x);
+    let y = game.start.start_y.unwrap_or(start.party_y);
     if !game.start.start_party.is_empty() {
         game.party.data.party.clear();
         for actor_id in game.start.start_party.clone() {
@@ -177,4 +201,65 @@ pub fn setup_new_game(game: &mut Game) {
     output::debug(format_args!("Starting on map {map_id} at ({x}, {y})"));
     player::move_to(game, map_id, x, y);
     scene::push(game, SceneKind::Map);
+}
+
+/// `Player::SetupBattleTest`: a battle with the party of the database for it. What the scene
+/// needs to know besides comes in M5.
+pub fn setup_battle_test(game: &mut Game, test: &BattleTest) {
+    let background = &game.env.db.system.battletest_background;
+    let troop_id = test.troop_id;
+    if game.env.is_rpg2k3() {
+        let (formation, condition) = (test.formation, test.condition);
+        let terrain_id = match formation {
+            lcf::System::BATTLE_FORMATION_TERRAIN => test.terrain_id,
+            _ => 1,
+        };
+        output::debug(format_args!(
+            "BattleTest Mode 2k3 troop=({troop_id}) background=({background}) \
+             formation=({formation}) condition=({condition}) terrain=({terrain_id})"
+        ));
+    } else {
+        output::debug(format_args!(
+            "BattleTest Mode 2k troop=({troop_id}) background=({background})"
+        ));
+    }
+    if lcf::element(&game.env.db.troops, troop_id).is_none() {
+        game.error(format_args!(
+            "BattleTest: Invalid Monster Party ID {troop_id}"
+        ));
+        return;
+    }
+    setup_test_party(game);
+    game.env.debug_flag = true;
+    scene::push(game, SceneKind::Battle);
+}
+
+/// `Game_Party::SetupBattleTest`
+fn setup_test_party(game: &mut Game) {
+    game.party.data.party.clear();
+    let db = game.env.db.clone();
+    for member in &db.system.battletest_data {
+        party::add_actor(game, member.actor_id);
+        // The original crashes without the actor
+        let Some(actor) = game.actors.get_mut(member.actor_id) else {
+            continue;
+        };
+        for (equip_type, item_id) in [
+            (Item::TYPE_WEAPON, member.weapon_id),
+            (Item::TYPE_SHIELD, member.shield_id),
+            (Item::TYPE_ARMOR, member.armor_id),
+            (Item::TYPE_HELMET, member.helmet_id),
+            (Item::TYPE_ACCESSORY, member.accessory_id),
+        ] {
+            // The editor leaves garbage in the upper half
+            let item_id = Some(item_id & 0xFFFF);
+            let item_id = item_id.filter(|&id| lcf::element(&db.items, id).is_some());
+            actor.set_equipment(&game.env, equip_type, item_id.unwrap_or(0));
+        }
+        actors::change_level(game, member.actor_id, member.level, None);
+        if let Some(actor) = game.actors.get_mut(member.actor_id) {
+            actor.set_hp(&game.env, actor.max_hp(&game.env));
+            actor.set_sp(&game.env, actor.max_sp(&game.env));
+        }
+    }
 }

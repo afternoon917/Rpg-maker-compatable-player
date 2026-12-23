@@ -45,17 +45,14 @@ pub struct View {
 
 impl View {
     /// The disk; relative paths start at the current folder. `encoding` is the one
-    /// of names in archives that are not marked as UTF-8, `None` stands for UTF-8.
-    /// Bytes that are not valid there become U+FFFD, so that names stay different.
-    ///
-    /// The original detects the encoding for each archive. When that is ported,
-    /// it belongs into `Zip::open` and `Lzh::open`.
+    /// of names in archives that are not marked as UTF-8, `None` to detect it for each
+    /// archive. Bytes that are not valid there become U+FFFD, so that names stay different.
     pub fn disk(encoding: Option<Encoding>) -> Self {
         let fs = Filesystem {
             kind: Kind::Disk,
             name: String::new(),
             parent: None,
-            encoding: encoding.filter(|encoding| !encoding.is_utf8()),
+            encoding,
             cache: RefCell::default(),
         };
         Self {
@@ -127,6 +124,22 @@ impl View {
             Some(parent) => path::join(&parent.full_path(), &inner),
             None => inner,
         }
+    }
+
+    /// The path of the archive that this folder is in, the outer one if there are more, and
+    /// the path below it.
+    pub fn archive(&self) -> Option<(String, String)> {
+        let parent = self.fs.parent.as_ref()?;
+        Some(match parent.archive() {
+            Some((archive, path)) => {
+                let path = path::join(&path, &self.fs.name);
+                (archive, path::join(&path, &self.folder))
+            }
+            None => {
+                let archive = path::join(&parent.full_path(), &self.fs.name);
+                (archive, self.folder.clone())
+            }
+        })
     }
 
     /// Forgets the entries of this folder, so that new files are found. Folders in

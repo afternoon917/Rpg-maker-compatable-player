@@ -156,6 +156,8 @@ pub struct Input {
     /// Frames since each button was pressed, 0 if it is not
     press_time: [i32; BUTTON_COUNT],
     released: [bool; BUTTON_COUNT],
+    /// Until the next frame nothing counts as triggered.
+    triggers_reset: bool,
     /// Direction as on a number block, 0 without one
     pub dir4: i32,
     pub dir8: i32,
@@ -168,6 +170,7 @@ impl Default for Input {
         Self {
             press_time: [0; BUTTON_COUNT],
             released: [false; BUTTON_COUNT],
+            triggers_reset: false,
             dir4: 0,
             dir8: 0,
             source: None,
@@ -191,6 +194,7 @@ pub fn update(game: &mut Game) {
 impl Input {
     /// One frame with these buttons down (`Input::Update` after the source).
     pub fn update(&mut self, pressed: &[Button]) {
+        self.triggers_reset = false;
         for (index, time) in self.press_time.iter_mut().enumerate() {
             if pressed.iter().any(|button| *button as usize == index) {
                 self.released[index] = false;
@@ -230,7 +234,13 @@ impl Input {
 
     /// Pressed since this frame
     pub fn is_triggered(&self, button: Button) -> bool {
-        self.press_time[button as usize] == 1
+        self.press_time[button as usize] == 1 && !self.triggers_reset
+    }
+
+    /// `ResetTriggerKeys`: for the rest of the frame no button is triggered. They are still
+    /// pressed and repeated.
+    pub fn reset_trigger_keys(&mut self) {
+        self.triggers_reset = true;
     }
 
     /// Triggered, and again every 4 frames when held for longer

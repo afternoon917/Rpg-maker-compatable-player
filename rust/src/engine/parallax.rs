@@ -4,7 +4,8 @@ use super::game::Game;
 use super::images;
 use super::map::TILE_SIZE;
 
-/// What the original keeps in static variables.
+/// What the original keeps in static variables, so that a new game after the title begins with
+/// the values of the last one.
 #[derive(Clone, Debug)]
 pub struct Parallax {
     /// Size of the picture in pixels, 0 before the first one
@@ -13,8 +14,17 @@ pub struct Parallax {
     pub on_map_init: bool,
     reset_x_on_next_init: bool,
     reset_y_on_next_init: bool,
-    /// The map scene has its sprites (`scene->spriteset`), so that a change loads the picture.
-    pub has_spriteset: bool,
+    /// The picture that the map scene has loaded (`Spriteset_Map::panorama_name`), empty
+    /// without one. `None` before the scene has its sprites: then a change loads nothing.
+    shown: Option<String>,
+}
+
+impl Parallax {
+    /// Taken over by a new game
+    pub fn without_spriteset(mut self) -> Self {
+        self.shown = None;
+        self
+    }
 }
 
 impl Default for Parallax {
@@ -25,7 +35,7 @@ impl Default for Parallax {
             on_map_init: true,
             reset_x_on_next_init: false,
             reset_y_on_next_init: false,
-            has_spriteset: false,
+            shown: None,
         }
     }
 }
@@ -83,14 +93,27 @@ pub fn set_on_map_init(game: &mut Game) {
     game.map.parallax.on_map_init = true;
 }
 
-/// Loads the picture and calls `initialize` (`Spriteset_Map::ParallaxUpdated`).
-pub fn parallax_updated(game: &mut Game) {
+/// The map scene makes its sprites (constructor of `Spriteset_Map`).
+pub fn create_spriteset(game: &mut Game) {
+    game.map.parallax.shown = Some(String::new());
+    parallax_updated(game);
+}
+
+/// `Spriteset_Map::ParallaxUpdated`: loads the picture if it is another one. The same picture
+/// on the next map is not set up again.
+fn parallax_updated(game: &mut Game) {
     let name = params(game).name;
-    if name.is_empty() {
+    let Some(shown) = &game.map.parallax.shown else {
         return;
+    };
+    if name.is_empty() {
+        game.map.parallax.shown = Some(String::new());
+        initialize(game, 0, 0);
+    } else if name != shown {
+        let (width, height) = images::size(game, images::Kind::Panorama, name);
+        game.map.parallax.shown = Some(name.to_owned());
+        initialize(game, width, height);
     }
-    let (width, height) = images::size(game, images::Kind::Panorama, name);
-    initialize(game, width, height);
 }
 
 fn initialize(game: &mut Game, width: i32, height: i32) {
@@ -123,14 +146,14 @@ fn initialize(game: &mut Game, width: i32, height: i32) {
 pub fn set_position_x(game: &mut Game, x: i32) {
     let width = game.map.parallax.width * TILE_SIZE * 2;
     if width != 0 {
-        game.map.panorama.pan_x = (x + width) % width;
+        game.map.panorama.pan_x = x.wrapping_add(width) % width;
     }
 }
 
 pub fn set_position_y(game: &mut Game, y: i32) {
     let height = game.map.parallax.height * TILE_SIZE * 2;
     if height != 0 {
-        game.map.panorama.pan_y = (y + height) % height;
+        game.map.panorama.pan_y = y.wrapping_add(height) % height;
     }
 }
 
@@ -195,7 +218,7 @@ pub fn scroll_right(game: &mut Game, distance: i32) {
         return;
     }
     if params.scroll_horz {
-        set_position_x(game, game.map.panorama.pan_x + distance);
+        set_position_x(game, game.map.panorama.pan_x.wrapping_add(distance));
     } else {
         reset_position_x(game);
     }
@@ -207,7 +230,7 @@ pub fn scroll_down(game: &mut Game, distance: i32) {
         return;
     }
     if params.scroll_vert {
-        set_position_y(game, game.map.panorama.pan_y + distance);
+        set_position_y(game, game.map.panorama.pan_y.wrapping_add(distance));
     } else {
         reset_position_y(game);
     }
@@ -216,10 +239,11 @@ pub fn scroll_down(game: &mut Game, distance: i32) {
 /// The picture moves by itself.
 pub fn update(game: &mut Game) {
     fn amount(automatic: bool, speed: i32) -> i32 {
-        match speed.clamp(-30, 30) {
+        // For numbers of more than 5 bits this is what processors do
+        match speed {
             speed if !automatic || speed == 0 => 0,
-            speed if speed < 0 => 1 << -speed,
-            speed => -(1 << speed),
+            ..0 => 1i32.wrapping_shl(speed.wrapping_neg() as u32),
+            _ => 1i32.wrapping_shl(speed as u32).wrapping_neg(),
         }
     }
     let params = params(game);
@@ -235,10 +259,10 @@ pub fn update(game: &mut Game) {
         params.scroll_vert_speed,
     );
     if dx != 0 {
-        set_position_x(game, game.map.panorama.pan_x + dx);
+        set_position_x(game, game.map.panorama.pan_x.wrapping_add(dx));
     }
     if dy != 0 {
-        set_position_y(game, game.map.panorama.pan_y + dy);
+        set_position_y(game, game.map.panorama.pan_y.wrapping_add(dy));
     }
 }
 
@@ -255,9 +279,7 @@ pub fn change_bg(game: &mut Game, params: &Params) {
 
     map.parallax.reset_x_on_next_init = !map.loop_horizontal() && !params.scroll_horz;
     map.parallax.reset_y_on_next_init = !map.loop_vertical() && !params.scroll_vert;
-    if map.parallax.has_spriteset {
-        parallax_updated(game);
-    }
+    parallax_updated(game);
 }
 
 /// Back to the picture of the map.

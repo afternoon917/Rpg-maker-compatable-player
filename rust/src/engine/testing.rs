@@ -4,15 +4,13 @@
 use super::env::{Env, GameConfig, engine_type};
 use super::game::Game;
 use super::input::Button;
-use super::input_source::LogSource;
 use super::map_data::{BLOCK_E, BLOCK_E_INDEX, BLOCK_F};
-use super::{map, program, save};
+use super::{map, save};
 use crate::files::{GameFiles, View};
 use crate::lcf::{
     self, Chipset, Database, EventCommand, EventPage, MapInfo, MoveCommand, Terrain, TreeMap,
 };
 use crate::probe::play;
-use crate::setup::GameSetup;
 use crate::text::Encoding;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -188,15 +186,6 @@ pub fn game(events: Vec<lcf::Event>) -> Game {
     game_with(database(), map_with(events))
 }
 
-/// What the new game and the map scene do before the first frame (`Scene_Map::PreUpdate`).
-pub fn start_map(game: &mut Game) {
-    // The music of the title fades
-    game.system.data.music_stopping = true;
-    let mut suspended = None;
-    map::update(game, &mut suspended, true);
-    assert_eq!(suspended, None, "a command needs the scene");
-}
-
 /// One frame of the map as in `Player::Update` and `Scene_Map`, without the scene.
 pub fn update_map(game: &mut Game) {
     update_map_with(game, &[]);
@@ -234,6 +223,13 @@ pub struct Case<'a> {
     /// Chunks of the state that are compared, see `save::chunk_hashes`. The rest of a line
     /// always is: scene, random numbers, counter, map and position.
     pub chunks: &'a [u32],
+    /// Of all texts, as `RPG_RT.ini` names it
+    pub encoding: &'a str,
+    /// More files: path in the folder of the game, content
+    pub files: Vec<(&'a str, Vec<u8>)>,
+    /// Options of the command line, for another engine or a patch:
+    /// `&["--engine", "rpg2k3e"]`
+    pub options: &'a [&'a str],
 }
 
 /// Every chunk of the state
@@ -252,6 +248,9 @@ impl<'a> Case<'a> {
             keys: no_keys,
             title: false,
             chunks: &ALL_CHUNKS,
+            encoding: "1252",
+            files: Vec::new(),
+            options: &[],
         }
     }
 }
@@ -272,7 +271,16 @@ pub fn taps(frame: i32) -> Vec<Button> {
 }
 
 /// A folder that is deleted at the end of a test, also after a panic
-struct TestFolder(PathBuf);
+pub struct TestFolder(pub PathBuf);
+
+impl TestFolder {
+    pub fn new(name: &str) -> Self {
+        let name = format!("easyrpg-test-{name}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+}
 
 impl Drop for TestFolder {
     fn drop(&mut self) {
@@ -288,18 +296,25 @@ impl Drop for TestFolder {
 ///
 /// A scene that is not ported ends the comparison, `game.report.missing_scene` tells which.
 pub fn compare_with_original(case: &Case) -> Game {
-    let folder = format!("easyrpg-test-{}-{}", case.name, std::process::id());
-    let folder = TestFolder(std::env::temp_dir().join(folder));
-    std::fs::create_dir_all(&folder.0).unwrap();
+    let folder = TestFolder::new(case.name);
     write_game(&folder.0, case);
-    let log = replay_log(case);
-    std::fs::write(folder.0.join("keys"), &log).unwrap();
+    std::fs::write(folder.0.join("keys"), replay_log(case)).unwrap();
     // Enough for every wait on the way. A game that never comes to its last key ends there
     let max_frames = case.frames + 1500;
+    let mut arguments: Vec<String> = case.options.iter().map(|&option| option.into()).collect();
+    if !case.title {
+        arguments.push("--new-game".into());
+    }
+    let keys = folder.0.join("keys");
+    let replay = ("--replay-input", keys.as_path());
+    for (option, path) in [("--project-path", folder.0.as_path()), replay] {
+        arguments.extend([option.into(), path.to_str().unwrap().into()]);
+    }
+    arguments.extend(["--seed".into(), "1".into()]);
     let original = std::env::var_os("EASYRPG_REFERENCE").map(|program| Original {
         program: program.into(),
         folder: &folder.0,
-        title: case.title,
+        arguments: &arguments,
     });
     let trace = original
         .as_ref()
@@ -309,18 +324,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         .as_deref()
         .map(|trace| trace.split_inclusive('\n').peekable());
 
-    let mut env = env(case.database.clone(), case.tree.clone());
-    env.config.new_game = !case.title;
-    let files = View::disk(None).enter(folder.0.to_str().unwrap()).unwrap();
-    let setup = GameSetup {
-        env,
-        files: GameFiles::new(files),
-        has_savegame: false,
-        extra_logos: 0,
-        title: String::new(),
-    };
-    let mut game = program::start(setup, Default::default(), 1);
-    game.input.source = Some(LogSource::new(log.into_bytes()).unwrap());
+    let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
     let end = play::play(&mut game, max_frames, 1, |game, frame, line| {
         let (Some(original), Some(lines)) = (&original, &mut lines) else {
             return;
@@ -437,7 +441,7 @@ fn print_differences(original: &str, here: &str) {
 struct Original<'a> {
     program: PathBuf,
     folder: &'a Path,
-    title: bool,
+    arguments: &'a [String],
 }
 
 impl Original<'_> {
@@ -446,16 +450,11 @@ impl Original<'_> {
         let trace = self.folder.join("trace");
         let mut command = Command::new(&self.program);
         command.args(["play", "--layers", "state", "--trace"]);
-        command.arg(&trace).args(["--seed", "1"]);
+        command.arg(&trace).args(self.arguments);
         command.args(["--max-frames", &max_frames.to_string()]);
         if let Some(frame) = dump {
             command.args(["--dump-frame", &frame.to_string()]);
         }
-        if !self.title {
-            command.arg("--new-game");
-        }
-        command.arg("--project-path").arg(self.folder);
-        command.arg("--replay-input").arg(self.folder.join("keys"));
         let output = command.output().unwrap();
         std::fs::read_to_string(&trace).unwrap_or_else(|error| panic!("{error}: {output:?}"))
     }
@@ -468,14 +467,20 @@ pub fn write_game(folder: &Path, case: &Case) {
         _ => lcf::Engine::Rm2k,
     };
     let write = |name: &str, bytes: &[u8]| std::fs::write(folder.join(name), bytes).unwrap();
-    write("RPG_RT.ldb", &case.database.write(encoding()));
-    write("RPG_RT.lmt", &case.tree.write(engine, encoding()));
-    write(
-        "RPG_RT.ini",
-        b"[RPG_RT]\nGameTitle=test\nFullPackageFlag=1\n[EasyRPG]\nEncoding=1252\n",
+    let encoding = Encoding::for_name(case.encoding).unwrap();
+    write("RPG_RT.ldb", &case.database.write(encoding));
+    write("RPG_RT.lmt", &case.tree.write(engine, encoding));
+    let ini = format!(
+        "[RPG_RT]\nGameTitle=test\nFullPackageFlag=1\n[EasyRPG]\nEncoding={}\n",
+        case.encoding
     );
+    write("RPG_RT.ini", ini.as_bytes());
     for (number, map) in (1..).zip(&case.maps) {
-        let bytes = map.write(engine, encoding());
+        let bytes = map.write(engine, encoding);
         write(&format!("Map{number:04}.lmu"), &bytes);
+    }
+    for (path, bytes) in &case.files {
+        std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+        write(path, bytes);
     }
 }

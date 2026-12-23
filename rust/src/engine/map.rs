@@ -14,6 +14,7 @@ use super::game::{CharId, Game, InterpreterId};
 use super::interpreter::{self, ExecutionType, Interpreter};
 use super::map_data::*;
 use super::parallax::{self, Parallax};
+use super::variables::Op;
 use super::vehicle::{self, Vehicle, VehicleType};
 use super::{character, message, output, party, passability, pictures, player, screen, system};
 use crate::lcf::{self, Chipset, EventPage, MapInfo, SaveMapInfo, SavePanorama, TreeMap};
@@ -38,7 +39,7 @@ pub struct Map {
     pub foreground: Interpreter,
     /// By `VehicleType`
     pub vehicles: [Vehicle; 3],
-    /// ID of the used chipset, 0 if it was invalid from the start
+    /// ID of the used chipset, 0 if there is no such one
     pub chipset: i32,
     pub passages_down: Vec<u8>,
     pub passages_up: Vec<u8>,
@@ -326,7 +327,7 @@ fn setup_permissions(game: &mut Game, mut info: MapInfo) {
 }
 
 /// `SetupFromSave`. M2 needs it only for files that `--load-game-id` names.
-pub fn setup_from_save(game: &mut Game, map: lcf::Map, save: lcf::Save) {
+pub fn setup_from_save(_game: &mut Game, _map: lcf::Map, _save: lcf::Save) {
     todo!("M4: game_map.cpp SetupFromSave")
 }
 
@@ -389,7 +390,11 @@ pub fn set_chipset(game: &mut Game, id: i32) {
     let id = if id == 0 { map.data.chipset_id } else { id };
     map.info.chipset_id = id;
     match lcf::element(&game.env.db.chipsets, id) {
-        None => output::warning(format_args!("SetChipset: Invalid chipset ID {id}")),
+        None => {
+            // The passages stay those of the last one, but all terrains are 1
+            map.chipset = 0;
+            output::warning(format_args!("SetChipset: Invalid chipset ID {id}"));
+        }
         Some(chipset) => {
             map.chipset = id;
             map.passages_down.clone_from(&chipset.passable_data_lower);
@@ -773,7 +778,54 @@ pub fn prepare_encounter(game: &mut Game) -> bool {
     if encounters.is_empty() {
         return false;
     }
-    todo!("Map and screen: game_map.cpp PrepareEncounter")
+    let number = game.rand.number(0, encounters.len() as i32 - 1);
+    let troop_id = encounters[number as usize];
+    if alert_encounter(game, troop_id) {
+        return false;
+    }
+
+    if game.env.has_rpg2k_battle_system() {
+        // First strike
+        game.rand.chance_of(1, 32);
+        return true;
+    }
+    let player = &game.player.data.base;
+    let (x, y) = (player.position_x, player.position_y);
+    let Some(terrain) = passability::terrain(game, x, y) else {
+        output::warning(format_args!(
+            "PrepareEncounter: Invalid terrain at ({x}, {y})"
+        ));
+        return true;
+    };
+    let flags = &terrain.special_flags;
+    // Who has the advantage: the first that happens
+    let conditions = [
+        (flags.back_party, terrain.special_back_party),
+        (flags.back_enemies, terrain.special_back_enemies),
+        (flags.lateral_party, terrain.special_lateral_party),
+        (flags.lateral_enemies, terrain.special_lateral_enemies),
+    ];
+    (conditions.iter()).any(|(is_possible, rate)| *is_possible && game.rand.percent_chance(*rate));
+    true
+}
+
+/// A patch that tells the event of the game about an encounter instead of starting a battle
+/// (`RuntimePatches::EncounterRandomnessAlert`).
+fn alert_encounter(game: &mut Game, troop_id: i32) -> bool {
+    let config = &game.env.config;
+    let variable_id = config.patch_encounter_random_alert_var;
+    let switch_id = config.patch_encounter_random_alert_sw;
+    if variable_id <= 0 {
+        return false;
+    }
+    game.player.set_total_encounter_rate(0);
+    game.player.data.encounter_calling = false;
+    game.variables.op(variable_id, Op::Set, troop_id);
+    if switch_id > 0 {
+        game.switches.set(switch_id, true);
+    }
+    refresh(game);
+    true
 }
 
 pub fn play_bgm(game: &mut Game) {
@@ -796,29 +848,38 @@ pub fn play_bgm(game: &mut Game) {
     }
 }
 
+/// Shows another tile in the place of a tile of the lower layer.
 pub fn substitute_down(game: &mut Game, old_id: i32, new_id: i32) {
-    todo!("Map and screen: game_map.cpp SubstituteDown")
+    substitute(&mut game.map.info.lower_tiles, old_id, new_id);
 }
 
 pub fn substitute_up(game: &mut Game, old_id: i32, new_id: i32) {
-    todo!("Map and screen: game_map.cpp SubstituteUp")
+    substitute(&mut game.map.info.upper_tiles, old_id, new_id);
+}
+
+fn substitute(tiles: &mut [u8], old_id: i32, new_id: i32) {
+    for tile in tiles {
+        if i32::from(*tile) == old_id {
+            *tile = new_id as u8;
+        }
+    }
 }
 
 /// Runs between frames, because it changes the length of `events`.
 #[allow(clippy::too_many_arguments)]
 pub fn clone_map_event(
-    game: &mut Game,
-    map_id: i32,
-    source: i32,
-    x: i32,
-    y: i32,
-    target: i32,
-    name: &str,
+    _game: &mut Game,
+    _map_id: i32,
+    _source: i32,
+    _x: i32,
+    _y: i32,
+    _target: i32,
+    _name: &str,
 ) -> bool {
     todo!("M6: game_map.cpp CloneMapEvent")
 }
 
 /// Like `clone_map_event` only between frames.
-pub fn destroy_map_event(game: &mut Game, event_id: i32) -> bool {
+pub fn destroy_map_event(_game: &mut Game, _event_id: i32) -> bool {
     todo!("M6: game_map.cpp DestroyMapEvent")
 }
