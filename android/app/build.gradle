@@ -1,0 +1,110 @@
+apply plugin: 'com.android.application'
+
+def abis = ABI_FILTERS.split(',').collect { it.trim() }
+def sdlLibs = layout.buildDirectory.dir("sdl3")
+def rustLibs = layout.buildDirectory.dir("rustJniLibs")
+
+android {
+    // The JNI function names contain this package, so only the application id differs
+    // from the original app.
+    namespace = "org.easyrpg.player"
+    ndkVersion = "28.2.13676358"
+    defaultConfig {
+        applicationId "org.easyrpg.player.rust"
+        compileSdkVersion 37
+        minSdkVersion 23
+        targetSdkVersion 37
+        versionName VERSION_NAME
+        versionCode Integer.parseInt(VERSION_CODE)
+        ndk {
+            abiFilters.addAll(abis)
+        }
+    }
+    signingConfigs {
+        // One key for every test build, otherwise Android refuses to update the app.
+        // It is not part of the repository; without it the local debug key is used.
+        if (project.hasProperty("TEST_STORE_FILE")) {
+            test {
+                storeFile file(TEST_STORE_FILE)
+                storePassword TEST_STORE_PASSWORD
+                keyAlias TEST_KEY_ALIAS
+                keyPassword TEST_STORE_PASSWORD
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.findByName("test") ?: signingConfigs.debug
+        }
+        release {
+            minifyEnabled false
+            signingConfig = signingConfigs.findByName("test")
+        }
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDirs = [sdlLibs, rustLibs]
+        }
+    }
+    lint {
+        abortOnError = false
+        disable 'MissingTranslation'
+    }
+}
+
+dependencies {
+    implementation files(fetchSdlAar())
+    implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation "androidx.activity:activity:1.13.0"
+    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'androidx.cardview:cardview:1.0.0'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.2'
+    implementation 'androidx.documentfile:documentfile:1.1.0'
+    implementation 'org.ini4j:ini4j:0.5.4'
+}
+
+// The SDL3 package keeps its libraries in a "prefab" folder that only CMake builds use,
+// so they are copied to where the linker and the packager find them.
+tasks.register('extractSdlLibs', Sync) {
+    from(zipTree(fetchSdlAar())) {
+        include 'prefab/modules/SDL3-shared/libs/android.*/libSDL3.so'
+        eachFile { it.path = it.path.replaceFirst(/.*android\./, '') }
+        includeEmptyDirs = false
+    }
+    into sdlLibs
+}
+
+tasks.register('buildRustLibs', Exec) {
+    dependsOn 'extractSdlLibs'
+    workingDir "${rootDir}/native"
+    environment 'SDL3_LIB_DIR', sdlLibs.get().asFile.absolutePath
+    environment 'ANDROID_NDK_HOME', androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath
+    commandLine(['cargo', 'ndk'] + abis.collectMany { ['-t', it] } +
+        ['-P', '23', '-o', rustLibs.get().asFile.absolutePath, 'build', '--release', '--locked'])
+}
+
+preBuild.dependsOn 'buildRustLibs'
+
+def fetchSdlAar() {
+    def sdlAarFile = layout.projectDirectory.file("SDL3-${sdlVersion}.aar").asFile
+    if (sdlAarFile.exists()) {
+        return sdlAarFile
+    }
+
+    def sdlZipFile = layout.buildDirectory.file("SDL3-devel-${sdlVersion}-android.zip").get().asFile
+    sdlZipFile.parentFile.mkdirs()
+    println "Downloading SDL ${sdlVersion} AAR..."
+    new URL("https://github.com/libsdl-org/SDL/releases/download/release-${sdlVersion}/SDL3-devel-${sdlVersion}-android.zip")
+        .withInputStream { i -> sdlZipFile.withOutputStream { it << i } }
+    copy {
+        from zipTree(sdlZipFile)
+        into sdlAarFile.parentFile
+        include '**/*.aar'
+        eachFile { fcp ->
+            fcp.relativePath = new RelativePath(true, "SDL3-${sdlVersion}.aar")
+        }
+        includeEmptyDirs = false
+    }
+    return sdlAarFile
+}

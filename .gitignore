@@ -1,0 +1,10 @@
+target/
+build/
+.gradle/
+local.properties
+*.aar
+*.apk
+*.jks
+*.keystore
+# Test game or a game of one's own, see README
+android/app/src/main/assets/game.zip
