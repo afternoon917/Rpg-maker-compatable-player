@@ -12,8 +12,9 @@ fn main() -> ExitCode {
         Some("text") => probe::text::run,
         Some("files") => probe::files::run,
         Some("ops") => probe::ops::run,
+        Some("play") => probe::play::run,
         _ => {
-            eprintln!("usage: headless lcf|text|files|ops ...");
+            eprintln!("usage: headless lcf|text|files|ops|play ...");
             return ExitCode::from(2);
         }
     };
@@ -27,5 +28,6 @@ fn main() -> ExitCode {
             eprintln!("{why}");
             ExitCode::from(2)
         }
+        Err(Failure::FrameLimit) => ExitCode::from(3),
     }
 }

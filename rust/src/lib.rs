@@ -8,4 +8,5 @@ pub mod files;
 pub mod gfx;
 pub mod lcf;
 pub mod probe;
+pub mod setup;
 pub mod text;

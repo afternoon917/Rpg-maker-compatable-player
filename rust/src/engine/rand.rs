@@ -105,6 +105,22 @@ impl Rand {
         from.wrapping_add(self.up_to(max) as i32)
     }
 
+    /// `Rand::ChanceOf`: true in `n` of `m` cases.
+    pub fn chance_of(&mut self, n: i32, m: i32) -> bool {
+        self.number(1, m) <= n
+    }
+
+    /// `Rand::PercentChance`
+    pub fn percent_chance(&mut self, rate: i32) -> bool {
+        self.number(0, 99) < rate
+    }
+
+    /// `Rand::PercentChance(float)`: `rate` 1.0 is always true.
+    pub fn percent_chance_float(&mut self, rate: f32) -> bool {
+        const SCALE: i32 = 1 << 24;
+        self.number(0, SCALE - 1) < (rate * SCALE as f32) as i32
+    }
+
     /// A random number from 0 to `max` without a preference for small numbers:
     /// the first `2^32 mod (max + 1)` values of the generator are thrown away.
     #[inline]

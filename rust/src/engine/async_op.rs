@@ -1,0 +1,60 @@
+//! Operations of commands that the scene has to do: `src/async_op.h`.
+
+use super::transition;
+
+/// "No operation" is `None` in an `Option<AsyncOp>`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AsyncOp {
+    ShowScreen(transition::Type),
+    EraseScreen(transition::Type),
+    CallInn,
+    QuickTeleport {
+        map_id: i32,
+        x: i32,
+        y: i32,
+    },
+    ToTitle,
+    ExitGame,
+    /// M5
+    TerminateBattle {
+        result: i32,
+    },
+    /// M6. `result_var` is 0 or the variable that gets the result.
+    Save {
+        slot: i32,
+        result_var: i32,
+    },
+    /// M6
+    Load {
+        slot: i32,
+    },
+    Yield,
+    YieldRepeat,
+    CloneMapEvent {
+        map_id: i32,
+        source: i32,
+        x: i32,
+        y: i32,
+        target: i32,
+        name: String,
+    },
+    DestroyMapEvent {
+        target: i32,
+    },
+}
+
+/// Where `map::update` was interrupted (`MapUpdateAsyncContext`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapUpdateAsyncContext {
+    pub op: AsyncOp,
+    pub at: SuspendedAt,
+}
+
+/// IDs, not indexes: the operation can load another map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuspendedAt {
+    CommonEvent(i32),
+    MapEvent(i32),
+    Foreground,
+    Message,
+}

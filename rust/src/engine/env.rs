@@ -1,0 +1,292 @@
+//! What a running game reads but does not change: configuration, database, sizes.
+//!
+//! These are the inline functions of `src/player.h` and `lcf::Data` of the original.
+//! `Env` is one field of [`Game`](super::game::Game), so that a function of another
+//! field can get it: `game.actors.get_mut(id)?.change_hp(&game.env, 5, true)`.
+
+use std::rc::Rc;
+
+use super::command_list::CommandList;
+use super::constants::ConstantOverrides;
+use crate::lcf::{self, Database, EasyRpgStateRuntimeFlags, TreeMap};
+use crate::text::Encoding;
+
+/// Bits of `GameConfig::engine` (`Player::EngineType`).
+pub mod engine_type {
+    pub const NONE: i32 = 0;
+    pub const RPG2K: i32 = 1;
+    pub const RPG2K3: i32 = 2;
+    /// 2000 1.50 or newer, 2003 1.05 or newer
+    pub const MAJOR_UPDATED: i32 = 4;
+    /// 2000 1.61 or newer, 2003 1.10 or newer
+    pub const ENGLISH: i32 = 8;
+}
+
+/// Settings of one game (`src/game_config_game.h`). Numbers are IDs of switches and
+/// variables where the original has them; 0 means off.
+#[derive(Clone, Debug)]
+pub struct GameConfig {
+    /// See [`engine_type`]
+    pub engine: i32,
+    pub new_game: bool,
+    pub engine_str: String,
+    pub engine_path: String,
+    pub fake_resolution: bool,
+    pub patch_easyrpg: bool,
+    pub patch_destiny: bool,
+    pub patch_dynrpg: bool,
+    pub patch_maniac: i32,
+    pub patch_common_this_event: bool,
+    pub patch_unlock_pics: bool,
+    pub patch_key_patch: bool,
+    pub patch_rpg2k3_commands: bool,
+    pub patch_anti_lag_switch: i32,
+    pub patch_direct_menu: i32,
+    pub patch_better_aep: i32,
+    pub patch_encounter_random_alert_sw: i32,
+    pub patch_encounter_random_alert_var: i32,
+    pub patch_monsca_maxhp: i32,
+    pub patch_monsca_maxsp: i32,
+    pub patch_monsca_atk: i32,
+    pub patch_monsca_def: i32,
+    pub patch_monsca_spi: i32,
+    pub patch_monsca_agi: i32,
+    pub patch_monsca_exp: i32,
+    pub patch_monsca_gold: i32,
+    pub patch_monsca_item: i32,
+    pub patch_monsca_droprate: i32,
+    pub patch_monsca_levelscaling: i32,
+    pub patch_monsca_plus: i32,
+    pub patch_explus_var: i32,
+    pub patch_explusplus_var: i32,
+    pub patch_guardrevamp_normal: i32,
+    pub patch_guardrevamp_strong: i32,
+    pub patch_powermode: i32,
+    /// `--no-patch` clears it
+    pub patch_support: bool,
+    /// A patch was set by hand, so none is searched for
+    pub patch_override: bool,
+}
+
+impl Default for GameConfig {
+    fn default() -> Self {
+        Self {
+            engine: engine_type::NONE,
+            new_game: false,
+            engine_str: String::new(),
+            engine_path: String::new(),
+            fake_resolution: false,
+            patch_easyrpg: false,
+            patch_destiny: false,
+            patch_dynrpg: false,
+            patch_maniac: 0,
+            patch_common_this_event: false,
+            patch_unlock_pics: false,
+            patch_key_patch: false,
+            patch_rpg2k3_commands: false,
+            patch_anti_lag_switch: 0,
+            patch_direct_menu: 0,
+            patch_better_aep: 0,
+            patch_encounter_random_alert_sw: 0,
+            patch_encounter_random_alert_var: 0,
+            patch_monsca_maxhp: 0,
+            patch_monsca_maxsp: 0,
+            patch_monsca_atk: 0,
+            patch_monsca_def: 0,
+            patch_monsca_spi: 0,
+            patch_monsca_agi: 0,
+            patch_monsca_exp: 0,
+            patch_monsca_gold: 0,
+            patch_monsca_item: 0,
+            patch_monsca_droprate: 0,
+            patch_monsca_levelscaling: 0,
+            patch_monsca_plus: 0,
+            patch_explus_var: 0,
+            patch_explusplus_var: 0,
+            patch_guardrevamp_normal: 0,
+            patch_guardrevamp_strong: 0,
+            patch_powermode: 0,
+            patch_support: true,
+            patch_override: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Env {
+    pub config: GameConfig,
+    /// To hold an entry while the game changes, clone the `Rc`: `let db = game.env.db.clone();`.
+    /// Only a translation (later) and one setting of battles (M5) change it at run time.
+    /// The command lists of common events are in `common_commands` instead.
+    pub db: Rc<Database>,
+    /// By ID, counting from 1; see [`Env::common_commands`].
+    common_commands: Rc<[CommandList]>,
+    pub tree: Rc<TreeMap>,
+    pub encoding: Encoding,
+    /// Ending of the files of maps, `lmu` if the game has not renamed them
+    pub map_extension: String,
+    /// Folders in `Language` (`Player::translation`). M6 reads the texts.
+    pub languages: Vec<String>,
+    /// Character before the letter of a command in texts: `\`, `¥` or `₩`
+    pub escape_char: char,
+    pub debug_flag: bool,
+    pub screen_width: i32,
+    pub screen_height: i32,
+    /// Copy of the flags of the interpreter that runs now (`Player::active_interpreter_flags`).
+    pub active_flags: EasyRpgStateRuntimeFlags,
+    pub constants: ConstantOverrides,
+}
+
+impl Env {
+    pub fn new(config: GameConfig, mut db: Database, tree: TreeMap, encoding: Encoding) -> Self {
+        let common_commands = db
+            .commonevents
+            .iter_mut()
+            .map(|event| CommandList::new(std::mem::take(&mut event.event_commands)))
+            .collect();
+        Self {
+            config,
+            db: Rc::new(db),
+            common_commands,
+            tree: Rc::new(tree),
+            encoding,
+            map_extension: "lmu".into(),
+            languages: Vec::new(),
+            escape_char: '\\',
+            debug_flag: false,
+            screen_width: 320,
+            screen_height: 240,
+            active_flags: Default::default(),
+            constants: Default::default(),
+        }
+    }
+
+    /// The commands of a common event.
+    pub fn common_commands(&self, common_event_id: i32) -> CommandList {
+        lcf::element(&self.common_commands, common_event_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn has_engine(&self, bits: i32) -> bool {
+        self.config.engine & bits == bits
+    }
+
+    pub fn is_rpg2k(&self) -> bool {
+        self.has_engine(engine_type::RPG2K)
+    }
+
+    pub fn is_rpg2k3(&self) -> bool {
+        self.has_engine(engine_type::RPG2K3)
+    }
+
+    pub fn is_rpg2k_legacy(&self) -> bool {
+        self.config.engine == engine_type::RPG2K
+    }
+
+    pub fn is_rpg2k3_legacy(&self) -> bool {
+        self.config.engine == engine_type::RPG2K3
+    }
+
+    pub fn is_legacy(&self) -> bool {
+        self.is_rpg2k_legacy() || self.is_rpg2k3_legacy()
+    }
+
+    pub fn is_major_updated_version(&self) -> bool {
+        self.has_engine(engine_type::MAJOR_UPDATED)
+    }
+
+    pub fn is_english(&self) -> bool {
+        self.has_engine(engine_type::ENGLISH)
+    }
+
+    pub fn is_rpg2k_updated(&self) -> bool {
+        self.is_rpg2k() && self.is_major_updated_version()
+    }
+
+    pub fn is_rpg2k3_updated(&self) -> bool {
+        self.is_rpg2k3() && self.is_major_updated_version()
+    }
+
+    pub fn is_rpg2k_e(&self) -> bool {
+        self.is_rpg2k() && self.is_english()
+    }
+
+    pub fn is_rpg2k3_e(&self) -> bool {
+        self.is_rpg2k3() && self.is_english()
+    }
+
+    /// What the running event has set for itself, if anything (`GetRuntimeFlag`).
+    fn runtime_flag(&self, on: bool, off: bool) -> Option<bool> {
+        match self.active_flags.conf_override_active {
+            true if on => Some(true),
+            true if off => Some(false),
+            _ => None,
+        }
+    }
+
+    pub fn is_rpg2k3_commands(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_rpg2k3_cmds_on, flags.patch_rpg2k3_cmds_off)
+            .unwrap_or_else(|| self.is_rpg2k3() || self.config.patch_rpg2k3_commands)
+    }
+
+    pub fn is_rpg2k3e_commands(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_rpg2k3_cmds_on, flags.patch_rpg2k3_cmds_off)
+            .unwrap_or_else(|| self.is_rpg2k3_e() || self.config.patch_rpg2k3_commands)
+    }
+
+    pub fn is_patch_dynrpg(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_dynrpg_on, flags.patch_dynrpg_off)
+            .unwrap_or(self.config.patch_dynrpg)
+    }
+
+    pub fn is_patch_maniac(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_maniac_on, flags.patch_maniac_off)
+            .unwrap_or(self.config.patch_maniac > 0)
+    }
+
+    pub fn is_patch_key_patch(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_keypatch_on, flags.patch_keypatch_off)
+            .unwrap_or(self.config.patch_key_patch)
+    }
+
+    pub fn is_patch_destiny(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_destiny_on, flags.patch_destiny_off)
+            .unwrap_or(self.config.patch_destiny)
+    }
+
+    pub fn is_patch_common_this_event(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(
+            flags.patch_common_this_event_on,
+            flags.patch_common_this_event_off,
+        )
+        .unwrap_or(self.config.patch_common_this_event)
+    }
+
+    pub fn is_patch_unlock_pics(&self) -> bool {
+        let flags = &self.active_flags;
+        self.runtime_flag(flags.patch_unlock_pics_on, flags.patch_unlock_pics_off)
+            .unwrap_or(self.config.patch_unlock_pics)
+    }
+
+    /// Cannot be changed by an event.
+    pub fn has_easyrpg_extensions(&self) -> bool {
+        self.config.patch_easyrpg
+    }
+
+    /// The program that files are written for.
+    pub fn lcf_engine(&self) -> lcf::Engine {
+        if self.is_rpg2k3() {
+            lcf::Engine::Rm2k3
+        } else {
+            lcf::Engine::Rm2k
+        }
+    }
+}

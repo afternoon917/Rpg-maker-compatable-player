@@ -4,6 +4,7 @@
 pub mod files;
 pub mod lcf;
 pub mod ops;
+pub mod play;
 pub mod text;
 
 /// What a command returns: `Ok(())` ends with exit code 0.
@@ -14,6 +15,8 @@ pub enum Failure {
     Refused(String),
     /// Wrong usage: exit code 2.
     Usage(String),
+    /// `play` stopped after `--max-frames`: exit code 3.
+    FrameLimit,
 }
 
 impl From<std::io::Error> for Failure {

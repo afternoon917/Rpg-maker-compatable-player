@@ -1,0 +1,285 @@
+//! `headless play`: runs a game without a screen and writes what every frame left behind.
+//! The same options and output as `reference/host/play.cpp`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use super::{Failure, Outcome};
+use crate::engine::game::Game;
+use crate::engine::input_source::LogSource;
+use crate::engine::output::{self, Level};
+use crate::engine::program::{self, Frame};
+use crate::engine::save;
+use crate::files::View;
+use crate::setup::{self, command_line};
+
+/// What the original has when no seed is given: `time()` is always 2020-01-01 in its driver.
+const DEFAULT_SEED: i32 = 1_577_836_800;
+
+/// Options of the driver itself. All others belong to the player.
+#[derive(Debug, PartialEq)]
+pub struct Options {
+    pub trace: PathBuf,
+    pub state_every: i32,
+    pub max_frames: i32,
+    /// Frames whose state is written as `<trace>.<frame>.xml`
+    pub dump_frames: BTreeSet<i32>,
+    pub coverage: Option<PathBuf>,
+    pub timing: Option<PathBuf>,
+    pub log: Option<PathBuf>,
+    pub player_args: Vec<String>,
+}
+
+/// How a run ended
+#[derive(Debug, PartialEq, Eq)]
+pub enum End {
+    /// The game was left.
+    Left,
+    /// `Output::Error`
+    Error(String),
+    FrameLimit,
+    /// A scene that the port does not have yet. The last line is the frame that entered it,
+    /// and the original goes on from there.
+    MissingScene(&'static str),
+}
+
+/// Plays until the end or for `max_frames`. `write` gets each line of the trace without its
+/// end, and the game as it is after that frame.
+///
+/// The frame with an error has the line `ERROR <text>` instead of its own, and nothing comes
+/// after it. The original ends its process there, so `END` is missing too.
+pub fn play(
+    game: &mut Game,
+    max_frames: i32,
+    state_every: i32,
+    mut write: impl FnMut(&Game, i32, &str),
+) -> End {
+    let mut frame = 0;
+    loop {
+        if frame >= max_frames {
+            write(game, frame, "FRAME LIMIT");
+            write(game, frame, &format!("END {frame}"));
+            return End::FrameLimit;
+        }
+        let kind = program::main_loop(game);
+        match kind {
+            Frame::Error => {
+                let error = game.report.error.clone().unwrap_or_default();
+                write(game, frame, &format!("ERROR {error}"));
+                return End::Error(error);
+            }
+            Frame::Over => {
+                write(game, frame, &format!("END {frame}"));
+                return End::Left;
+            }
+            Frame::Done | Frame::MissingScene => {}
+        }
+        frame += 1;
+        let state = save::trace_state(game, frame % state_every == 0);
+        write(game, frame, &format!("F {frame}{state}"));
+        if kind == Frame::MissingScene {
+            return End::MissingScene(game.report.missing_scene.unwrap_or_default());
+        }
+    }
+}
+
+pub fn run(args: &[String]) -> Outcome {
+    let options = parse(args)?;
+    static LOG: Mutex<Option<BufWriter<File>>> = Mutex::new(None);
+    if let Some(path) = &options.log {
+        *LOG.lock().unwrap() = Some(create(path)?);
+    }
+    output::set_callback(|level, message| {
+        if let Some(log) = LOG.lock().unwrap().as_mut() {
+            let _ = writeln!(log, "{} {message}", level as i32);
+        } else if level == Level::Error {
+            eprintln!("{message}");
+        }
+    });
+    let mut trace = create(&options.trace)?;
+    let result = run_game(&options, &mut trace);
+    trace.flush()?;
+    if let Some(log) = LOG.lock().unwrap().as_mut() {
+        log.flush()?;
+    }
+    match result? {
+        End::Left => Ok(()),
+        End::FrameLimit => Err(Failure::FrameLimit),
+        End::Error(error) => Err(Failure::Refused(error)),
+        End::MissingScene(name) => Err(Failure::Refused(format!(
+            "The scene {name} is not ported yet"
+        ))),
+    }
+}
+
+fn create(path: &Path) -> std::io::Result<BufWriter<File>> {
+    File::create(path).map(BufWriter::new)
+}
+
+fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
+    let mut game = match load(&options.player_args) {
+        Ok(game) => game,
+        Err(error) => {
+            output::log(Level::Error, format_args!("{error}"));
+            writeln!(trace, "ERROR {error}")?;
+            return Ok(End::Error(error));
+        }
+    };
+    if options.coverage.is_some() {
+        game.report.coverage = Some(BTreeMap::new());
+    }
+    let mut timing = options.timing.as_deref().map(create).transpose()?;
+    let mut written = Ok(());
+    let mut begin = Instant::now();
+    let end = play(
+        &mut game,
+        options.max_frames,
+        options.state_every,
+        |game, frame, line| {
+            // With the state for the trace; `--state-every` leaves most of it out
+            let used = begin.elapsed().as_micros();
+            let mut write = || {
+                writeln!(trace, "{line}")?;
+                if !line.starts_with("F ") {
+                    return Ok(());
+                }
+                if let Some(timing) = &mut timing {
+                    writeln!(timing, "{frame} {} {used}", game.scenes.current().name())?;
+                }
+                if options.dump_frames.contains(&frame) {
+                    let xml = save::fill_save(game).to_xml(game.env.lcf_engine());
+                    let mut path = options.trace.clone().into_os_string();
+                    path.push(format!(".{frame}.xml"));
+                    std::fs::write(path, xml)?;
+                }
+                Ok(())
+            };
+            if written.is_ok() {
+                written = write();
+            }
+            begin = Instant::now();
+        },
+    );
+    written.map_err(|error: std::io::Error| Failure::from(error))?;
+    if let (Some(path), Some(coverage)) = (&options.coverage, &game.report.coverage) {
+        let mut file = create(path)?;
+        for (code, count) in coverage {
+            writeln!(file, "{code} {count}")?;
+        }
+        file.flush()?;
+    }
+    if let Some(timing) = &mut timing {
+        timing.flush()?;
+    }
+    Ok(end)
+}
+
+/// `Player::Init` and `Run`. `Err` has the text of the error of the original.
+fn load(args: &[String]) -> Result<Game, String> {
+    let command_line = command_line::parse(args);
+    let path = command_line.project_path.as_deref().unwrap_or(".");
+    let folder = View::disk(None).enter(path);
+    let folder = folder.ok_or_else(|| format!("Invalid --project-path {path}"))?;
+    let source = match &command_line.replay_input {
+        None => None,
+        Some(path) => {
+            let log = std::fs::read(path);
+            let log = log.map_err(|_| format!("Error reading input logfile {path}"))?;
+            Some(LogSource::new(log)?)
+        }
+    };
+    let setup = setup::load(folder, &command_line)?;
+    let seed = command_line.seed.unwrap_or(DEFAULT_SEED);
+    let mut game = program::start(setup, command_line.start, seed);
+    game.input.source = source;
+    Ok(game)
+}
+
+fn parse(args: &[String]) -> Result<Options, Failure> {
+    let mut trace = None;
+    let mut options = Options {
+        trace: PathBuf::new(),
+        state_every: 1,
+        max_frames: 20000,
+        dump_frames: BTreeSet::new(),
+        coverage: None,
+        timing: None,
+        log: None,
+        player_args: Vec::new(),
+    };
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let known = [
+            "--trace",
+            "--layers",
+            "--state-every",
+            "--max-frames",
+            "--dump-frame",
+            "--coverage",
+            "--timing",
+            "--log",
+        ];
+        if !known.contains(&arg.as_str()) {
+            options.player_args.push(arg.clone());
+            continue;
+        }
+        let value = args
+            .next()
+            .ok_or_else(|| Failure::Usage(format!("{arg} needs a value")))?;
+        let number = || {
+            let number = value.parse::<i32>();
+            number.map_err(|_| Failure::Usage(format!("{arg} needs a number, not {value}")))
+        };
+        let path = || Some(PathBuf::from(value));
+        match arg.as_str() {
+            "--trace" => trace = path(),
+            "--coverage" => options.coverage = path(),
+            "--timing" => options.timing = path(),
+            "--log" => options.log = path(),
+            "--state-every" => options.state_every = number()?.max(1),
+            "--max-frames" => options.max_frames = number()?,
+            "--dump-frame" => {
+                options.dump_frames.insert(number()?);
+            }
+            "--layers" if value == "state" => {}
+            _ => {
+                return Err(Failure::Usage(format!(
+                    "{arg} {value}: pixels are not ported yet"
+                )));
+            }
+        }
+    }
+    options.trace = trace.ok_or_else(|| Failure::Usage("--trace is required".into()))?;
+    Ok(options)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_of_the_driver_are_taken_out() {
+        let args = [
+            "--trace",
+            "t",
+            "--new-game",
+            "--max-frames",
+            "9",
+            "--seed",
+            "3",
+        ];
+        let args = args.map(str::to_owned);
+        let Ok(options) = parse(&args) else {
+            panic!("refused");
+        };
+        assert_eq!(options.trace, PathBuf::from("t"));
+        assert_eq!(options.max_frames, 9);
+        assert_eq!(options.player_args, ["--new-game", "--seed", "3"]);
+        assert!(parse(&args[..1]).is_err());
+        assert!(parse(&args[2..]).is_err(), "no trace");
+    }
+}

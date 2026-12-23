@@ -25,7 +25,7 @@ pub fn run(args: &[String]) -> Outcome {
             return Err(Failure::Usage(usage.to_owned()));
         }
     };
-    output::set_callback(|message| println!("log {message}"));
+    output::set_callback(|_, message| println!("log {message}"));
     let mut script = String::new();
     std::io::stdin().read_to_string(&mut script)?;
     run(&script)

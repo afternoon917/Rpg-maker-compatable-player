@@ -1,0 +1,281 @@
+//! The context of a running game: everything that `Main_Data`, `Player`, `Game_Map`,
+//! `Input` and the other global objects of the original hold.
+//!
+//! There is one `Game`, passed as `&mut Game`. Things inside it that are shared in the
+//! original by pointers are addressed by the ids below. See `rust/ARCHITECTURE.md`.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use super::actors::Actors;
+use super::audio::Audio;
+use super::env::Env;
+use super::event::Event;
+use super::input::Input;
+use super::interpreter::{Interpreter, InterpreterKey};
+use super::map::Map;
+use super::message::Message;
+use super::output::{self, Level};
+use super::party::Party;
+use super::pictures::Pictures;
+use super::player::Player;
+use super::program::StartOptions;
+use super::rand::Rand;
+use super::scene::Scenes;
+use super::screen::Screen;
+use super::strings::Strings;
+use super::switches::Switches;
+use super::system::System;
+use super::targets::Targets;
+use super::transition::Transition;
+use super::variables::Variables;
+use super::vehicle::{Vehicle, VehicleType};
+use super::windows::Windows;
+use crate::files::GameFiles;
+use crate::lcf::SaveMapEventBase;
+
+/// A character on the map: `Game_Character*` of the original.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CharId {
+    Player,
+    Vehicle(VehicleType),
+    /// Index in `map.events`, valid until the list changes its length. That happens only
+    /// between frames; what lives longer keeps the ID of the event.
+    Event(usize),
+}
+
+/// An interpreter where it lives. Like `CharId`, not to be kept longer than a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InterpreterId {
+    /// `Game_Map::GetInterpreter()`, the one with `main_flag`
+    Foreground,
+    /// Index in `map.events`
+    Event(usize),
+    /// Index in `map.common_events`
+    Common(usize),
+}
+
+pub struct Game {
+    // What the game was started with, and services
+    pub env: Env,
+    pub files: GameFiles,
+    pub rand: Rand,
+    pub input: Input,
+    pub audio: Audio,
+
+    // `Player` and the scenes
+    pub start: StartOptions,
+    /// `FileFinder::HasSavegame()`. M4 asks the folder.
+    pub has_savegame: bool,
+    /// `Player::frames`: goes on over a new game, read only by the audio without sound.
+    pub frames: i32,
+    pub exit_flag: bool,
+    pub reset_flag: bool,
+    pub scenes: Scenes,
+    pub transition: Transition,
+    /// `Main_Data` was filled: false only while the logo waits for its first update.
+    pub objects_ready: bool,
+    /// Frames for which RESET must still be held (`Game_Quit::time_left`)
+    pub quit_time_left: i32,
+
+    // Game objects, replaced by `program::reset_game_objects`
+    pub switches: Switches,
+    pub variables: Variables,
+    pub strings: Strings,
+    pub system: System,
+    pub actors: Actors,
+    pub party: Party,
+    pub targets: Targets,
+    pub screen: Screen,
+    pub pictures: Pictures,
+    pub windows: Windows,
+    pub player: Player,
+    pub map: Map,
+    /// The message window; the original keeps it in the map scene.
+    pub message: Message,
+
+    pub report: Report,
+}
+
+/// What a run tells the outside besides the state.
+#[derive(Default)]
+pub struct Report {
+    /// Text of the first `Output::Error`. The program ends after this frame.
+    pub error: Option<String>,
+    /// Scene that a later stage of the port has. The program ends after this frame.
+    pub missing_scene: Option<&'static str>,
+    /// Commands of later stages that were met and skipped.
+    pub missing_commands: BTreeSet<i32>,
+    /// Counts of executed commands by code for `--coverage`, `None` if not wanted.
+    pub coverage: Option<std::collections::BTreeMap<i32, u64>>,
+}
+
+impl Game {
+    /// A game without anything on its map. The caller seeds the random numbers.
+    pub fn new(env: Env, files: GameFiles) -> Self {
+        let mut game = Self {
+            files,
+            rand: Rand::default(),
+            input: Input::default(),
+            audio: Audio::default(),
+            start: StartOptions::default(),
+            has_savegame: false,
+            frames: 0,
+            exit_flag: false,
+            reset_flag: false,
+            scenes: Scenes::default(),
+            transition: Transition::default(),
+            objects_ready: false,
+            quit_time_left: 0,
+            switches: Switches::default(),
+            variables: new_variables(&env),
+            strings: Strings::default(),
+            system: System::default(),
+            actors: Actors::default(),
+            party: Party::default(),
+            targets: Targets::default(),
+            screen: Screen::default(),
+            pictures: Pictures::default(),
+            windows: Windows::default(),
+            player: Player::default(),
+            map: Map::new(&env),
+            message: Message::default(),
+            report: Report::default(),
+            env,
+        };
+        super::program::reset_game_objects(&mut game);
+        game.objects_ready = false;
+        game
+    }
+
+    /// `Output::Error`: the original ends the program here. The port notes the text,
+    /// the caller returns as soon as possible, and the main loop ends after the frame.
+    pub fn error(&mut self, message: fmt::Arguments) {
+        output::log(Level::Error, message);
+        self.report.error.get_or_insert_with(|| message.to_string());
+    }
+
+    /// Called by commands that belong to a later stage and are skipped in this one.
+    pub fn command_missing(&mut self, code: i32) {
+        if self.report.missing_commands.insert(code) {
+            output::warning(format_args!("Command {code} is not ported yet"));
+        }
+    }
+
+    #[inline]
+    pub fn character(&self, id: CharId) -> &SaveMapEventBase {
+        match id {
+            CharId::Player => &self.player.data.base,
+            CharId::Vehicle(which) => &self.vehicle(which).data.base,
+            CharId::Event(index) => &self.map.events[index].data.base,
+        }
+    }
+
+    #[inline]
+    pub fn character_mut(&mut self, id: CharId) -> &mut SaveMapEventBase {
+        match id {
+            CharId::Player => &mut self.player.data.base,
+            CharId::Vehicle(which) => &mut self.vehicle_mut(which).data.base,
+            CharId::Event(index) => &mut self.map.events[index].data.base,
+        }
+    }
+
+    /// `Game_Character::original_move_frequency`, which is not saved.
+    pub fn original_move_frequency_mut(&mut self, id: CharId) -> &mut i32 {
+        match id {
+            CharId::Player => &mut self.player.original_move_frequency,
+            CharId::Vehicle(which) => &mut self.vehicle_mut(which).original_move_frequency,
+            CharId::Event(index) => &mut self.map.events[index].original_move_frequency,
+        }
+    }
+
+    #[inline]
+    pub fn vehicle(&self, which: VehicleType) -> &Vehicle {
+        &self.map.vehicles[which as usize]
+    }
+
+    #[inline]
+    pub fn vehicle_mut(&mut self, which: VehicleType) -> &mut Vehicle {
+        &mut self.map.vehicles[which as usize]
+    }
+
+    /// `Game_Map::GetEvent`: the index of the event with this ID.
+    pub fn event_index(&self, event_id: i32) -> Option<usize> {
+        let events = &self.map.events;
+        events.iter().position(|event| event.data.id == event_id)
+    }
+
+    pub fn event(&self, index: usize) -> &Event {
+        &self.map.events[index]
+    }
+
+    pub fn event_mut(&mut self, index: usize) -> &mut Event {
+        &mut self.map.events[index]
+    }
+
+    /// Panics if the event has no interpreter; an `InterpreterId` is only made for those.
+    #[inline]
+    pub fn interpreter(&self, id: InterpreterId) -> &Interpreter {
+        match id {
+            InterpreterId::Foreground => &self.map.foreground,
+            InterpreterId::Event(index) => self.map.events[index].interpreter.as_ref().unwrap(),
+            InterpreterId::Common(index) => {
+                self.map.common_events[index].interpreter.as_ref().unwrap()
+            }
+        }
+    }
+
+    #[inline]
+    pub fn interpreter_mut(&mut self, id: InterpreterId) -> &mut Interpreter {
+        match id {
+            InterpreterId::Foreground => &mut self.map.foreground,
+            InterpreterId::Event(index) => self.map.events[index].interpreter.as_mut().unwrap(),
+            InterpreterId::Common(index) => {
+                self.map.common_events[index].interpreter.as_mut().unwrap()
+            }
+        }
+    }
+
+    /// The name of an interpreter for things that live longer than a frame.
+    pub fn interpreter_key(&self, id: InterpreterId) -> InterpreterKey {
+        match id {
+            InterpreterId::Foreground => InterpreterKey::Foreground,
+            InterpreterId::Event(index) => InterpreterKey::Event(self.map.events[index].data.id),
+            InterpreterId::Common(index) => {
+                InterpreterKey::Common(self.map.common_events[index].id)
+            }
+        }
+    }
+
+    /// `None` if the event is gone or has no interpreter any more.
+    pub fn find_interpreter(&self, key: InterpreterKey) -> Option<InterpreterId> {
+        match key {
+            InterpreterKey::Foreground => Some(InterpreterId::Foreground),
+            InterpreterKey::Event(id) => {
+                let index = self.event_index(id)?;
+                self.map.events[index].interpreter.as_ref()?;
+                Some(InterpreterId::Event(index))
+            }
+            InterpreterKey::Common(id) => {
+                let events = &self.map.common_events;
+                let index = events.iter().position(|event| event.id == id)?;
+                events[index].interpreter.as_ref()?;
+                Some(InterpreterId::Common(index))
+            }
+        }
+    }
+
+    /// `Game_Battle::IsBattleRunning()`. M5 answers this from the scene stack.
+    pub fn is_battle_running(&self) -> bool {
+        false
+    }
+}
+
+/// Variables with the limits of the engine.
+pub(super) fn new_variables(env: &Env) -> Variables {
+    let (min, max) = env.variable_limits();
+    Variables::new(min, max)
+        // A damaged database can have limits that exclude each other
+        .or_else(|| Variables::new(i32::MIN, i32::MAX))
+        .expect("the widest range is valid")
+}

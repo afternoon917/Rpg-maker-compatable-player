@@ -1,0 +1,242 @@
+# How the engine is built
+
+For people who know EasyRPG Player and port or change a part of it here. The crate has these
+modules:
+
+| module | what |
+|---|---|
+| `lcf`, `text`, `files`, `gfx` | data files, encodings, folders and archives, pictures; know nothing of a running game |
+| `setup` | from a folder and a command line to a `GameSetup`: encoding, engine, patches |
+| `engine` | the running game: state and rules |
+| `probe` | commands of the `headless` program, each the twin of one in `reference/host` |
+
+The port follows the original function by function. A file of `engine` names the file it comes
+from in its first line. Functions keep their names in `snake_case`, so `Game_Map::Update` is
+`map::update`. What the original does by accident is kept when the state shows it, and gets a
+comment.
+
+## 1. One context, no globals
+
+`engine::game::Game` holds what `Main_Data`, `Player`, `Game_Map`, `Input`, `Scene` and
+`Transition` are in the original. It is passed as `&mut Game`. The only statics are the log
+callback (`output`) and constant tables.
+
+- `game.env` is what a running game reads but does not change: configuration, database, map
+  tree, sizes, limits (`constants`), and all questions such as `is_rpg2k3()` and
+  `is_patch_maniac()`. It is a field of its own so that it can be borrowed next to others.
+- `game.map`, `player`, `party`, `actors`, `system`, `screen`, `pictures`, `message`, ... are
+  the game objects. `program::reset_game_objects` replaces them.
+- `game.report` is what a run tells the outside: error, missing parts, coverage.
+
+**Method or function?** What touches only its own object is a method (`Party::item_count`,
+`Interpreter::set_index`). What needs more is a free function of the module with the context
+first: `party::add_actor(game, id)`. A function that would need a Rust keyword as its name gets
+a `_` (`move_`). The version of a base class is called `base_...`.
+
+## 2. Ids instead of pointers
+
+| id | what | how long it is valid |
+|---|---|---|
+| `CharId::{Player, Vehicle(which), Event(index)}` | `Game_Character*` | one frame |
+| `InterpreterId::{Foreground, Event(index), Common(index)}` | `Game_Interpreter*` | one frame |
+| `InterpreterKey::{Foreground, Event(id), Common(id)}` | the same with event IDs | always; ask `game.find_interpreter(key)` |
+| `i32` | actors, pictures, items, ... as in the data files | always |
+
+`map.events` changes its length only between frames (a new map, or the async operations that
+clone and destroy events). Everything that outlives a frame, such as a choice that waits for the
+player, keeps an event ID.
+
+A virtual function is a `match` on the id (`character::update_next_movement_action`). There are
+no traits for game objects. M5 adds `BattlerId::{Actor(id), Enemy(index)}` the same way: actors
+stay in `game.actors`, enemies get a list of their own, and what both share takes the id.
+
+## 3. Borrowing: the patterns
+
+1. **Look up again.** Take the id, not a reference, over a call with `game`.
+   ```rust
+   let character = game.character(ID);
+   if character.is_stopping() { return false; }
+   base_move(game, ID, direction);
+   let character = game.character(ID);          // again after the call
+   ```
+   This is not only for the compiler: `character::move_` can run the update of *another* event
+   (`make_way`), and that can change this one.
+2. **Different fields at once.** `event::refresh_page`:
+   `let Game { rand, map, .. } = game;` then use both. Or pass one field to a method of another:
+   `actor.change_hp(&game.env, -damage, false)`.
+3. **Hold a database entry while the game changes.** `player::move_`:
+   `let db = game.env.db.clone();` clones an `Rc`, not the data. At run time the database changes
+   only for a translation and for a setting of battles; those use `Rc::make_mut`.
+4. **Interpreters stay where they are.** `interpreter::step` clones the `CommandList` of the
+   frame, an `Rc`, and calls the command with `game` and the `InterpreterId`:
+   ```rust
+   let commands = frame.commands.clone();
+   execute_command(game, id, &commands[command])
+   ```
+   So a command can refresh the map, end its own event or change the page it runs on. Never take
+   an interpreter out of its owner (`mem::take`): others would see an event that does not run.
+5. **Build first, then hand over.** A `PendingMessage` is a local value of the command; functions
+   that add lines get `&mut PendingMessage` next to `&mut Game`.
+6. **Collect ids, then change** when a loop calls something with `game`:
+   `for index in 0..game.map.events.len()`, `let ids: Vec<i32> = game.party.actor_ids().collect()`.
+   Only for short lists, never for command lists or data.
+
+Speed: nothing in the update of a map allocates for every event or command. No `String`, `Vec`
+or move route is cloned per frame. Command lists are `Rc`s; the events of the map have empty
+`event_commands` because the commands are in `Page::commands`, and `env.common_commands(id)` has
+those of common events.
+
+## 4. State: saved and hidden
+
+An object keeps the `lcf` structure of the save file as its field `data` and hidden values next
+to it (`Player { data: SavePartyLocation, last_encounter_idx, .. }`). Do not make a second copy of
+a value that `data` has. Characters share `SaveMapEventBase`; the simple questions and changes of
+`Game_Character` are its methods.
+
+The state that is compared is `save::fill_save`, the same as `FillAll` in
+`reference/host/play.cpp`. Where an object keeps a value in another form it has a `save_data`
+that brings it back (`Interpreter::save_state`, `Event::save_data`).
+
+## 5. A frame
+
+`program::main_loop` → `scene::main_function` → `program::update` (`Player::Update`):
+
+1. if the scene on top waited for something that is done now: its `Continuation`. This is
+   before the update, in the same frame;
+2. if the scene is new or came back: `start` or `continue_`, and the frame has no update at all.
+   The next steps are for the other frames;
+3. exit or reset, frame counter `+1`, `input::update`, transition or delay frames;
+4. if nothing is pending: the scene's `update`. For the map that is `map::update`:
+   refresh → common events → map events → player → vehicles → message window → timers → screen →
+   pictures → foreground events → panorama;
+5. if the scene has left the stack: its way out, usually a transition;
+6. the drawing point. The original draws random numbers there, once for fog and sand:
+   `screen::create_weather_overlay`. That is the only state that drawing changes.
+
+While a transition or a wait for the scene is pending, only step 3 runs and the counter stands
+still. The trace is written after `main_loop`.
+
+**Random numbers** decide everything after them. There is one generator, `game.rand`. Keep every
+call, its order and its range, also `number(a, a)` and calls whose result is not used. Move
+nothing out of a condition or into one.
+
+**Async operations.** A command that needs the scene puts an `AsyncOp` into its interpreter and
+returns `true`; the loop then stops. The owner hands it up, and `map::update` returns with
+`suspended = Some(MapUpdateAsyncContext { op, at })`, where `at` is the ID of the event. The scene
+does it (perhaps over many frames) and calls `map::update` again with the same value, which goes
+on behind that place. What waits meanwhile in the scene is one of the closed set
+`scene::Continuation`; the original keeps functions there. Add a variant, never a closure.
+A continuation belongs to a scene, not to the top of the stack: `scene::async_next(game, this,
+continuation)` drops it if that scene is gone. After `game.error` none runs any more; without
+that rule a teleport that fails would start itself again for ever.
+
+The inn and the quick teleport need two waits. What comes after both is kept in
+`scenes.map` (`then` of `scene_map::on_async_suspend`). The quick teleport is what `Set vehicle
+location` does with the player on board, without any patch; a usual teleport that was reserved
+before it comes back afterwards.
+
+**Scenes.** A command requests one with `scene::set_requested_scene`; the scene changes after the
+frame. The stack is `scenes.stack`; the state of the scenes is in `scenes.map`, `scenes.title`...
+`scenes.shown` is the scene before a change; `start`, `continue_` and the transitions ask for it.
+
+**Messages.** The window lives in `game.message.window` and is updated by step 2 above.
+Interpreters only ask `message::can_show_message` and `is_message_active`, and hand over a
+`PendingMessage`. A choice carries a `ChoiceContinuation` (an `InterpreterKey` and what to do),
+and `commands_message::continue_after_choice` runs it. The window decides frame by frame how long
+a text takes, so its rules for waiting are state although they look like drawing.
+
+## 6. Event commands
+
+`interpreter/dispatch.rs` maps a code to a function and its least number of parameters. All
+commands are there already.
+
+```rust
+pub fn command_erase_event(game: &mut Game, id: InterpreterId, com: &Command) -> bool
+```
+
+- `com.param(i)` is 0 for parameters that are missing. `com.string` is the text.
+- `true`: go on with the next command in this frame. The index goes one on, unless the command
+  changed it.
+- `false`: stop for this frame. The index stays, so the same command runs again. A command that
+  is done but wants to stop increases the index itself.
+
+After a change of switches or variables call `map.set_need_refresh...` as the original does.
+
+## 7. Errors
+
+- Data of a game never causes a panic. Indexes from data go through `lcf::element`, `get`,
+  `get_mut`; sums and products of game values use `wrapping_` or `saturating_` functions where
+  the original can overflow. A panic is a bug.
+- `Output::Warning` and `Debug` are `output::warning` and `output::debug`.
+- `Output::Error` ends the original at once. Here `game.error(format_args!(...))` keeps the text;
+  return as soon as possible. Interpreters stop, continuations do not run, and `main_loop` answers
+  `Frame::Error`. The trace gets the line `ERROR <text>` in the place of the line of that frame,
+  and nothing after it, not even `END`.
+- Before a game runs, functions return `Result<_, String>` with that text (`setup`).
+
+## 8. Later stages
+
+| stage | what is prepared | what M2 does |
+|---|---|---|
+| M3 drawing | reads `&Game` after the frame; never changes it except `create_weather_overlay` | nothing |
+| M4 menus, sound, saving | `SceneKind` has all scenes; `Audio` is one struct with the calls that ask it something | a request for such a scene is accepted, the frame ends as in the original, then the program stops with `report.missing_scene`. Sounds do nothing. `set_save_data` functions are `todo!("M4: ...")` and not reached |
+| M5 battle | `prepare_encounter` takes the random numbers | the scene `Battle` is a missing scene; `game.is_battle_running()` is false |
+| M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
+
+Keep the branches for later stages that the original has in ported functions, for example
+`if game.is_battle_running()`, when they are short. Do not build more for them.
+
+## 9. Comparing with the original
+
+Three ways, from small to large:
+
+1. **Unit tests with a small game**: `engine/testing.rs`, like `tests/mock_game.cpp`.
+   `testing::game(events)` makes a map in memory, `update_map` runs a frame of it without a
+   scene. A command that needs the scene stops the test. The unit tests of the original
+   (`tests/*.cpp`) can be translated with it.
+2. **A small game here and in the original**: `testing::compare_with_original(&Case { .. })`. It
+   writes maps, database, map tree and keys as files, plays them from the logo to the last key
+   with all scenes, and compares every line of the trace, up to the end or the error. On a
+   difference it prints the values.
+   ```
+   EASYRPG_REFERENCE=<build>/player/headless cargo test --lib engine
+   ```
+   Without the variable the tests only play here, so look twice whether it was set. Write one
+   case for each command and each branch; `engine/tests` has examples for events, scenes and
+   messages. Break a rule once to see that the case notices it: a wait that ends with a button
+   hides a wrong duration.
+
+   If other parts are missing yet, name only your chunks (`Case::chunks`):
+
+   | chunk | what |
+   |---|---|
+   | 65, 66, 67 | system, screen, pictures |
+   | 68, 69–6b | player, vehicles |
+   | 6c, 6d, 6e | actors, party with its items, targets |
+   | 6f | map and its events, with their parallel interpreters |
+   | 70 | panorama |
+   | 71, 72 | foreground interpreter, common events |
+
+   Events that wait, choose or call show themselves in 6f, 71 and 72, not in 65.
+3. **Whole games**: `headless play --trace` here and in `reference/host`, with the scenarios of
+   `reference/scenarios.py`. M2 is done when the lines are equal for games without menus and
+   battles. A scene of a later stage ends the run here; compare the lines up to there.
+
+For things that are not in the state (encoding, `RPG_RT.exe`, widths of characters) add a command
+to `reference/host` and its twin to `probe`.
+
+## 10. Working at the same time
+
+Every file has one owner; the areas are listed with the task. A `todo!()` has the name of the
+owner of its file. In a file of another area change
+nothing but ask, or put the function into your own module. Shared files (`game.rs`, `env.rs`,
+`engine/mod.rs`, `testing.rs`, `tests.rs`, `async_op.rs`, `interpreter/dispatch.rs`, `rand.rs`)
+get additions only. Tests of an area belong into its own files: unit tests next to the code,
+comparisons into a new file `engine/tests/<area>.rs`.
+
+`todo!("<area>: <function>")` marks what is missing. If the todo of
+another area is in the way of a test, leave that case out; do not fill it. An interface can change:
+then its owner tells the others. The `#![allow(...)]` at the top of `engine/mod.rs`, `setup/mod.rs`
+and in `probe` and `text` go away with the last `todo!()`.
+
+Before handing over: `cargo fmt`, `cargo clippy --all-targets` without warnings, `cargo test`.

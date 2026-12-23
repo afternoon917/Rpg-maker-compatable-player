@@ -1,0 +1,481 @@
+//! A small game for unit tests, the counterpart of `tests/mock_game.cpp` of the original:
+//! without files, so that every area can be tested alone.
+
+use super::env::{Env, GameConfig, engine_type};
+use super::game::Game;
+use super::input::Button;
+use super::input_source::LogSource;
+use super::map_data::{BLOCK_E, BLOCK_E_INDEX, BLOCK_F};
+use super::{map, program, save};
+use crate::files::{GameFiles, View};
+use crate::lcf::{
+    self, Chipset, Database, EventCommand, EventPage, MapInfo, MoveCommand, Terrain, TreeMap,
+};
+use crate::probe::play;
+use crate::setup::GameSetup;
+use crate::text::Encoding;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Maps 1 to 9 exist in the map tree.
+const MAPS: i32 = 9;
+
+/// Terrain 1, chipset 1: everything is passable except for the tile `BLOCK_E + 1`.
+pub fn database() -> Database {
+    let mut chipset = Chipset {
+        id: 1,
+        passable_data_lower: vec![0xF; 162],
+        passable_data_upper: vec![0xF; 162],
+        terrain_data: vec![1; 144],
+        ..Default::default()
+    };
+    chipset.passable_data_lower[BLOCK_E_INDEX as usize + 1] = 0;
+    // The original takes the engine from here; a test can write 2000
+    let system = lcf::System {
+        ldb_id: 2003,
+        ..Default::default()
+    };
+    Database {
+        system,
+        terrains: vec![Terrain {
+            id: 1,
+            ..Default::default()
+        }],
+        chipsets: vec![chipset],
+        ..Default::default()
+    }
+}
+
+/// 20x15 passable tiles, the size of the screen
+pub fn map_with(events: Vec<lcf::Event>) -> lcf::Map {
+    map_of_size(20, 15, events)
+}
+
+pub fn map_of_size(width: i32, height: i32, events: Vec<lcf::Event>) -> lcf::Map {
+    let tiles = (width * height) as usize;
+    lcf::Map {
+        chipset_id: 1,
+        width,
+        height,
+        lower_layer: vec![BLOCK_E as i16; tiles],
+        upper_layer: vec![BLOCK_F as i16; tiles],
+        events,
+        ..Default::default()
+    }
+}
+
+/// An event with one page that does not move by itself.
+pub fn event(id: i32, x: i32, y: i32, trigger: i32, commands: Vec<EventCommand>) -> lcf::Event {
+    let page = EventPage {
+        id: 1,
+        move_type: EventPage::MOVE_TYPE_STATIONARY,
+        character_pattern: 1,
+        layer: EventPage::LAYERS_SAME,
+        trigger,
+        event_commands: commands,
+        ..Default::default()
+    };
+    lcf::Event {
+        id,
+        x,
+        y,
+        pages: vec![page],
+        ..Default::default()
+    }
+}
+
+pub fn command(code: i32, parameters: &[i32]) -> EventCommand {
+    EventCommand {
+        code,
+        parameters: parameters.to_vec(),
+        ..Default::default()
+    }
+}
+
+/// A command inside of a branch or with a text
+pub fn text_command(code: i32, indent: i32, string: &str, parameters: &[i32]) -> EventCommand {
+    EventCommand {
+        indent,
+        string: string.into(),
+        ..command(code, parameters)
+    }
+}
+
+/// Adds 1 to a variable.
+pub fn count(variable_id: i32) -> EventCommand {
+    let parameters = [0, variable_id, variable_id, 1, 0, 1, 0];
+    command(EventCommand::CONTROL_VARS, &parameters)
+}
+
+/// `count` in a branch
+pub fn count_in(indent: i32, variable_id: i32) -> EventCommand {
+    EventCommand {
+        indent,
+        ..count(variable_id)
+    }
+}
+
+/// `trigger` is one of [`lcf::CommonEvent`], `switch_id` 0 for none.
+pub fn common_event(
+    id: i32,
+    trigger: i32,
+    switch_id: i32,
+    commands: Vec<EventCommand>,
+) -> lcf::CommonEvent {
+    lcf::CommonEvent {
+        id,
+        trigger,
+        switch_flag: switch_id != 0,
+        switch_id: switch_id.max(1),
+        event_commands: commands,
+        ..Default::default()
+    }
+}
+
+pub fn move_command(command_id: i32) -> MoveCommand {
+    MoveCommand {
+        command_id,
+        ..Default::default()
+    }
+}
+
+/// Maps 1 to 9 without music. A new game starts on map 1 at 0, 0.
+pub fn tree() -> TreeMap {
+    let maps = (0..=MAPS).map(|id| MapInfo {
+        id,
+        r#type: i32::from(id != 0),
+        music_type: MapInfo::MUSIC_TYPE_EVENT,
+        ..Default::default()
+    });
+    let mut tree = TreeMap {
+        maps: maps.collect(),
+        tree_order: (0..=MAPS).collect(),
+        ..Default::default()
+    };
+    tree.start.party_map_id = 1;
+    tree
+}
+
+fn env(database: Database, tree: TreeMap) -> Env {
+    let engine = match database.system.ldb_id {
+        // As the original decides without a program and without music
+        2003 => engine_type::RPG2K3 | engine_type::MAJOR_UPDATED,
+        _ => engine_type::RPG2K,
+    };
+    let config = GameConfig {
+        engine,
+        ..Default::default()
+    };
+    Env::new(config, database, tree, encoding())
+}
+
+fn encoding() -> Encoding {
+    Encoding::for_name("1252").unwrap()
+}
+
+pub fn game_with(database: Database, map: lcf::Map) -> Game {
+    let mut game = Game::new(env(database, tree()), GameFiles::new(View::disk(None)));
+    game.rand.seed(1);
+    // The logo takes one number
+    game.rand.chance_of(1, 32);
+    game.player.data.base.map_id = 1;
+    map::setup(&mut game, map);
+    game
+}
+
+/// Map 1 with these events; the player stands at 0, 0.
+pub fn game(events: Vec<lcf::Event>) -> Game {
+    game_with(database(), map_with(events))
+}
+
+/// What the new game and the map scene do before the first frame (`Scene_Map::PreUpdate`).
+pub fn start_map(game: &mut Game) {
+    // The music of the title fades
+    game.system.data.music_stopping = true;
+    let mut suspended = None;
+    map::update(game, &mut suspended, true);
+    assert_eq!(suspended, None, "a command needs the scene");
+}
+
+/// One frame of the map as in `Player::Update` and `Scene_Map`, without the scene.
+pub fn update_map(game: &mut Game) {
+    update_map_with(game, &[]);
+}
+
+/// The same with these buttons down.
+pub fn update_map_with(game: &mut Game, buttons: &[Button]) {
+    game.system.inc_frame_counter();
+    game.input.update(buttons);
+    let mut suspended = None;
+    map::update(game, &mut suspended, false);
+    assert_eq!(suspended, None, "a command needs the scene");
+}
+
+/// A game that is played from the logo to the end of its keys, here and by the original. All
+/// of it runs: scenes, teleports, messages, the end of the program.
+///
+/// `Case { frames: 300, ..Case::new("name", &database, maps) }`
+pub struct Case<'a> {
+    /// For the temporary folder
+    pub name: &'a str,
+    pub database: &'a Database,
+    /// Maps 1, 2 and so on
+    pub maps: Vec<lcf::Map>,
+    /// The start of the party and vehicles, music, encounters
+    pub tree: TreeMap,
+    /// When the frame counter of the game comes here, the program is left.
+    pub frames: i32,
+    /// Buttons that are down, by the frame counter of the game. It begins with 1 when the map
+    /// is visible, and stands still while the screen changes.
+    pub keys: fn(i32) -> Vec<Button>,
+    /// Shows the title. The counter begins with the logo then, and again with each new game;
+    /// a key always waits for its frame after the key before it.
+    pub title: bool,
+    /// Chunks of the state that are compared, see `save::chunk_hashes`. The rest of a line
+    /// always is: scene, random numbers, counter, map and position.
+    pub chunks: &'a [u32],
+}
+
+/// Every chunk of the state
+pub const ALL_CHUNKS: [u32; 14] = [
+    0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71, 0x72,
+];
+
+impl<'a> Case<'a> {
+    pub fn new(name: &'a str, database: &'a Database, maps: Vec<lcf::Map>) -> Self {
+        Self {
+            name,
+            database,
+            maps,
+            tree: tree(),
+            frames: 100,
+            keys: no_keys,
+            title: false,
+            chunks: &ALL_CHUNKS,
+        }
+    }
+}
+
+pub fn no_keys(_frame: i32) -> Vec<Button> {
+    Vec::new()
+}
+
+/// Someone who presses all kinds of buttons, for messages and menus
+pub fn taps(frame: i32) -> Vec<Button> {
+    match frame % 97 {
+        20 | 45 | 80 => vec![Button::Decision],
+        5 | 33 | 60 => vec![Button::Down],
+        72 => vec![Button::Up],
+        90 if frame % 3 == 0 => vec![Button::Cancel],
+        _ => vec![],
+    }
+}
+
+/// A folder that is deleted at the end of a test, also after a panic
+struct TestFolder(PathBuf);
+
+impl Drop for TestFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Plays the case here and with the original and compares every line of the trace. On a
+/// difference it prints the values behind the hashes. Returns the game after its last frame.
+///
+/// It needs the program of `reference/build.sh`: `EASYRPG_REFERENCE=.../headless cargo test`.
+/// Without it this only plays here.
+///
+/// A scene that is not ported ends the comparison, `game.report.missing_scene` tells which.
+pub fn compare_with_original(case: &Case) -> Game {
+    let folder = format!("easyrpg-test-{}-{}", case.name, std::process::id());
+    let folder = TestFolder(std::env::temp_dir().join(folder));
+    std::fs::create_dir_all(&folder.0).unwrap();
+    write_game(&folder.0, case);
+    let log = replay_log(case);
+    std::fs::write(folder.0.join("keys"), &log).unwrap();
+    // Enough for every wait on the way. A game that never comes to its last key ends there
+    let max_frames = case.frames + 1500;
+    let original = std::env::var_os("EASYRPG_REFERENCE").map(|program| Original {
+        program: program.into(),
+        folder: &folder.0,
+        title: case.title,
+    });
+    let trace = original
+        .as_ref()
+        .map(|original| original.play(max_frames, None));
+    // The text of an error can have more than one line
+    let mut lines = trace
+        .as_deref()
+        .map(|trace| trace.split_inclusive('\n').peekable());
+
+    let mut env = env(case.database.clone(), case.tree.clone());
+    env.config.new_game = !case.title;
+    let files = View::disk(None).enter(folder.0.to_str().unwrap()).unwrap();
+    let setup = GameSetup {
+        env,
+        files: GameFiles::new(files),
+        has_savegame: false,
+        extra_logos: 0,
+        title: String::new(),
+    };
+    let mut game = program::start(setup, Default::default(), 1);
+    game.input.source = Some(LogSource::new(log.into_bytes()).unwrap());
+    let end = play::play(&mut game, max_frames, 1, |game, frame, line| {
+        let (Some(original), Some(lines)) = (&original, &mut lines) else {
+            return;
+        };
+        let mut theirs = lines.next().unwrap_or_default().to_owned();
+        if theirs.starts_with("ERROR") {
+            theirs.extend(lines.by_ref());
+        }
+        let is_wanted = |word: &&str| {
+            let number = word
+                .split_once('=')
+                .map(|(id, _)| u32::from_str_radix(id, 16));
+            !matches!(number, Some(Ok(id)) if !case.chunks.contains(&id))
+        };
+        let words = |line: &str| {
+            let words = line.trim_end_matches('\n').split(' ');
+            words
+                .filter(is_wanted)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let (ours, theirs) = (words(line), words(&theirs));
+        if ours == theirs {
+            return;
+        }
+        println!(
+            "{} after frame {frame}, only in the original and only here:",
+            case.name
+        );
+        println!(
+            "{:?}",
+            { &theirs }
+                .iter()
+                .filter(|word| !ours.contains(word))
+                .collect::<Vec<_>>()
+        );
+        println!(
+            "{:?}",
+            { &ours }
+                .iter()
+                .filter(|word| !theirs.contains(word))
+                .collect::<Vec<_>>()
+        );
+        println!("{:?}", game.transition);
+        // Again, for the values
+        original.play(frame, Some(frame));
+        let dump = folder.0.join(format!("trace.{frame}.xml"));
+        if let Ok(theirs) = std::fs::read_to_string(dump) {
+            let ours = save::fill_save(game).to_xml(game.env.lcf_engine());
+            print_differences(&theirs, &ours);
+        }
+        panic!("{} differs in frame {frame}", case.name);
+    });
+    if let (Some(mut lines), false) = (lines, matches!(end, play::End::MissingScene(_))) {
+        assert_eq!(lines.next(), None, "the original goes on");
+    }
+    game
+}
+
+/// The original ends when the log does. The frames of the logo count too, from 1; frame 0 is
+/// only there while the map fades in, so it lets the rest of the log wait for the map.
+fn replay_log(case: &Case) -> String {
+    let mut log = String::from("H EasyRPG Player Recording\nV 2 test\n");
+    if !case.title {
+        log += "F 0\n";
+    }
+    for frame in 1..case.frames {
+        let buttons = (case.keys)(frame);
+        if !buttons.is_empty() {
+            log += &format!("F {frame}");
+            for button in buttons {
+                log += &format!(",{}", Button::NAMES[button as usize]);
+            }
+            log += "\n";
+        }
+    }
+    log + &format!("F {}\n", case.frames)
+}
+
+/// The first lines that only one of the texts has.
+fn print_differences(original: &str, here: &str) {
+    let original: Vec<&str> = original.lines().map(str::trim).collect();
+    let here: Vec<&str> = here.lines().map(str::trim).collect();
+    let (mut a, mut b, mut printed) = (0, 0, 0);
+    while a < original.len() && b < here.len() && printed < 30 {
+        if original[a] == here[b] {
+            a += 1;
+            b += 1;
+            continue;
+        }
+        // The nearest line where both go on together
+        let near = |list: &[&str], from: usize, line: &str| {
+            let rest = list[from..].iter().take(60);
+            rest.into_iter().position(|other| *other == line)
+        };
+        let (skip_a, skip_b) = match (near(&original, a, here[b]), near(&here, b, original[a])) {
+            (Some(skip), other) if other.is_none_or(|other| skip <= other) => (skip, 0),
+            (_, Some(skip)) => (0, skip),
+            _ => (1, 1),
+        };
+        for line in &original[a..a + skip_a] {
+            println!("original: {line}");
+        }
+        for line in &here[b..b + skip_b] {
+            println!("    here: {line}");
+        }
+        a += skip_a;
+        b += skip_b;
+        printed += skip_a + skip_b;
+    }
+}
+
+/// The program of the original with a game for it.
+struct Original<'a> {
+    program: PathBuf,
+    folder: &'a Path,
+    title: bool,
+}
+
+impl Original<'_> {
+    /// The trace. The state after the frame `dump` goes to `trace.<frame>.xml`.
+    fn play(&self, max_frames: i32, dump: Option<i32>) -> String {
+        let trace = self.folder.join("trace");
+        let mut command = Command::new(&self.program);
+        command.args(["play", "--layers", "state", "--trace"]);
+        command.arg(&trace).args(["--seed", "1"]);
+        command.args(["--max-frames", &max_frames.to_string()]);
+        if let Some(frame) = dump {
+            command.args(["--dump-frame", &frame.to_string()]);
+        }
+        if !self.title {
+            command.arg("--new-game");
+        }
+        command.arg("--project-path").arg(self.folder);
+        command.arg("--replay-input").arg(self.folder.join("keys"));
+        let output = command.output().unwrap();
+        std::fs::read_to_string(&trace).unwrap_or_else(|error| panic!("{error}: {output:?}"))
+    }
+}
+
+/// Writes the game as both this program and the original can start it.
+pub fn write_game(folder: &Path, case: &Case) {
+    let engine = match case.database.system.ldb_id {
+        2003 => lcf::Engine::Rm2k3,
+        _ => lcf::Engine::Rm2k,
+    };
+    let write = |name: &str, bytes: &[u8]| std::fs::write(folder.join(name), bytes).unwrap();
+    write("RPG_RT.ldb", &case.database.write(encoding()));
+    write("RPG_RT.lmt", &case.tree.write(engine, encoding()));
+    write(
+        "RPG_RT.ini",
+        b"[RPG_RT]\nGameTitle=test\nFullPackageFlag=1\n[EasyRPG]\nEncoding=1252\n",
+    );
+    for (number, map) in (1..).zip(&case.maps) {
+        let bytes = map.write(engine, encoding());
+        write(&format!("Map{number:04}.lmu"), &bytes);
+    }
+}

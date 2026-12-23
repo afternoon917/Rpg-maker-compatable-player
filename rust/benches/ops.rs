@@ -51,7 +51,7 @@ const SIZE: i32 = 1024;
 
 fn main() {
     // Creating the variables and switches is an invalid write, which is a message
-    output::set_callback(|_| {});
+    output::set_callback(|_, _| {});
     // cargo passes --bench
     let filter = std::env::args().skip(1).find(|arg| !arg.starts_with("--"));
     let bench = Bench {

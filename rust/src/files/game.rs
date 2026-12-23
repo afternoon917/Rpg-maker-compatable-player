@@ -37,6 +37,11 @@ impl GameFiles {
         Self { game }
     }
 
+    /// The folder of the game, for the files of the project.
+    pub fn folder(&self) -> &View {
+        &self.game
+    }
+
     fn find(&self, folder: &str, name: &str, extensions: &[&str]) -> Option<String> {
         self.game.find(&path::join(folder, name), extensions)
     }
@@ -168,6 +173,15 @@ fn has_both(folder: &View, first: &str, second: &str) -> bool {
 pub struct Extensions {
     pub database: String,
     pub map_tree: String,
+}
+
+impl Default for Extensions {
+    fn default() -> Self {
+        Self {
+            database: "ldb".to_owned(),
+            map_tree: "lmt".to_owned(),
+        }
+    }
 }
 
 /// Finds renamed project files: exactly two files `RPG_RT.???` besides the program
