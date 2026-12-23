@@ -1,0 +1,302 @@
+{
+ "maps": {
+  "2000-walk0008-1": {
+   "before": "Battle",
+   "last": 181
+  },
+  "2000-walk0018-2": {
+   "before": "Gameover",
+   "last": 125
+  },
+  "2000-walk0018-long": {
+   "before": "Gameover",
+   "last": 1563
+  },
+  "2000-walk0021-2": {
+   "before": "Gameover",
+   "last": 99
+  },
+  "2000-walk0029-long": {
+   "before": "one transition after the other",
+   "last": 1729
+  },
+  "2000-walk0033-0": {
+   "before": "Shop",
+   "last": 100
+  },
+  "2000-walk0033-2": {
+   "before": "Shop",
+   "last": 206
+  },
+  "2000-walk0033-long": {
+   "before": "Shop",
+   "last": 101
+  },
+  "2000-walk0036-0": {
+   "before": "Name",
+   "last": 71
+  },
+  "2000-walk0036-long": {
+   "before": "Name",
+   "last": 92
+  },
+  "2000-walk0054-1": {
+   "before": "Save",
+   "last": 200
+  },
+  "2000-walk0061-long": {
+   "before": "Battle",
+   "last": 1486
+  },
+  "EasyRPG-walk0001-2": {
+   "before": "Load",
+   "last": 160
+  },
+  "EasyRPG-walk0010-2": {
+   "before": "Menu",
+   "last": 249
+  },
+  "Maniac-walk0001-1": {
+   "before": "Menu",
+   "last": 112
+  },
+  "Maniac-walk0006-1": {
+   "before": "Menu",
+   "last": 377
+  },
+  "Maniac-walk0018-1": {
+   "before": "Save",
+   "last": 86
+  },
+  "Maniac-walk0024-0": {
+   "before": "Name",
+   "last": 500
+  },
+  "Maniac-walk0024-2": {
+   "before": "Name",
+   "last": 97
+  },
+  "Maniac-walk0025-1": {
+   "before": "Menu",
+   "last": 323
+  },
+  "Maniac-walk0027-1": {
+   "before": "Save",
+   "last": 105
+  },
+  "Maniac-walk0027-long": {
+   "before": "Save",
+   "last": 590
+  },
+  "Maniac-walk0035-1": {
+   "before": "Menu",
+   "last": 329
+  },
+  "Maniac-walk0042-1": {
+   "before": "Menu",
+   "last": 436
+  }
+ },
+ "random": {
+  "r0007-2ke-1": {
+   "before": "one transition after the other",
+   "last": 511
+  },
+  "r0010-2k3old-1": {
+   "before": "Battle",
+   "last": 105
+  },
+  "r0012-2k3e-0": {
+   "before": "one transition after the other",
+   "last": 142
+  },
+  "r0012-2k3e-1": {
+   "before": "one transition after the other",
+   "last": 108
+  },
+  "r0012-2k3e-2": {
+   "before": "one transition after the other",
+   "last": 108
+  },
+  "r0015-2k3-0": {
+   "before": "one transition after the other",
+   "last": 288
+  },
+  "r0016-2k-0": {
+   "before": "one transition after the other",
+   "last": 19
+  },
+  "r0016-2k-1": {
+   "before": "Battle",
+   "last": 286
+  },
+  "r0020-2k3-0": {
+   "before": "one transition after the other",
+   "last": 1946
+  },
+  "r0025-2k3-2": {
+   "before": "one transition after the other",
+   "last": 477
+  },
+  "r0032-2k3-0": {
+   "before": "Gameover",
+   "last": 243
+  },
+  "r0032-2k3-1": {
+   "before": "Gameover",
+   "last": 219
+  },
+  "r0032-2k3-2": {
+   "before": "one transition after the other",
+   "last": 418
+  },
+  "r0055-2ke-0": {
+   "before": "one transition after the other",
+   "last": 667
+  },
+  "r0055-2ke-1": {
+   "before": "one transition after the other",
+   "last": 695
+  },
+  "r0055-2ke-2": {
+   "before": "one transition after the other",
+   "last": 691
+  },
+  "r0061-2k3-0": {
+   "before": "one transition after the other",
+   "last": 565
+  },
+  "r0062-2k3e-0": {
+   "before": "one transition after the other",
+   "last": 667
+  },
+  "r0062-2k3e-1": {
+   "before": "one transition after the other",
+   "last": 667
+  },
+  "r0062-2k3e-2": {
+   "before": "one transition after the other",
+   "last": 667
+  },
+  "r0070-2k3old-0": {
+   "before": "Gameover",
+   "last": 57
+  },
+  "r0070-2k3old-1": {
+   "before": "Gameover",
+   "last": 57
+  },
+  "r0070-2k3old-2": {
+   "before": "Gameover",
+   "last": 57
+  },
+  "r0079-2ke-1": {
+   "before": "one transition after the other",
+   "last": 575
+  },
+  "r0082-2k3old-2": {
+   "before": "Battle",
+   "last": 214
+  },
+  "r0102-2k3-0": {
+   "before": "one transition after the other",
+   "last": 492
+  },
+  "r0102-2k3-2": {
+   "before": "one transition after the other",
+   "last": 467
+  },
+  "r0106-2k3old-1": {
+   "before": "one transition after the other",
+   "last": 400
+  },
+  "r0109-2k3-1": {
+   "before": "one transition after the other",
+   "last": 669
+  },
+  "r0116-2k3-1": {
+   "before": "one transition after the other",
+   "last": 364
+  },
+  "r0129-2k3e-0": {
+   "before": "one transition after the other",
+   "last": 626
+  },
+  "r0129-2k3e-1": {
+   "before": "one transition after the other",
+   "last": 598
+  },
+  "r0129-2k3e-2": {
+   "before": "one transition after the other",
+   "last": 576
+  },
+  "r0131-2k150-1": {
+   "before": "Gameover",
+   "last": 585
+  },
+  "r0137-2k3e-0": {
+   "before": "one transition after the other",
+   "last": 220
+  },
+  "r0137-2k3e-1": {
+   "before": "one transition after the other",
+   "last": 232
+  },
+  "r0137-2k3e-2": {
+   "before": "one transition after the other",
+   "last": 220
+  },
+  "r0139-2ke-0": {
+   "before": "one transition after the other",
+   "last": 534
+  },
+  "r0139-2ke-1": {
+   "before": "one transition after the other",
+   "last": 534
+  },
+  "r0139-2ke-2": {
+   "before": "one transition after the other",
+   "last": 534
+  },
+  "r0143-2k150-0": {
+   "before": "one transition after the other",
+   "last": 677
+  },
+  "r0143-2k150-1": {
+   "before": "one transition after the other",
+   "last": 412
+  },
+  "r0143-2k150-2": {
+   "before": "one transition after the other",
+   "last": 276
+  },
+  "r0150-2k3-0": {
+   "before": "one transition after the other",
+   "last": 1564
+  },
+  "r0171-2k3-0": {
+   "before": "one transition after the other",
+   "last": 468
+  },
+  "r0171-2k3-1": {
+   "before": "one transition after the other",
+   "last": 468
+  },
+  "r0171-2k3-2": {
+   "before": "one transition after the other",
+   "last": 468
+  },
+  "r0172-2k-2": {
+   "before": "one transition after the other",
+   "last": 492
+  },
+  "r0175-2ke-2": {
+   "before": "Battle",
+   "last": 0
+  },
+  "r0184-2k-0": {
+   "before": "Battle",
+   "last": 157
+  }
+ }
+}

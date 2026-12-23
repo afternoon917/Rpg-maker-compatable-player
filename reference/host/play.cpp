@@ -152,7 +152,7 @@ void FillAll(lcf::rpg::Save& s) {
 // format and the chunk number tells which subsystem went wrong:
 //   65 system (switches, variables)  66 screen     67 pictures   68 party position
 //   69 6a 6b vehicles                6c actors     6d inventory  6e teleport targets
-//   6f map events                    72 73 running events        c8 EasyRPG extras
+//   6f map events                    71 foreground 72 common events        c8 EasyRPG extras
 void TraceSave() {
 	lcf::rpg::Save save;
 	FillAll(save);
