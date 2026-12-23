@@ -4,6 +4,7 @@ use super::game::Game;
 use super::interpreter::InterpreterKey;
 use super::message::parse_param;
 use super::output;
+use crate::text::read_utf8;
 
 /// What happens after a choice. The original keeps a function with a pointer to the
 /// interpreter, which can be gone by then.
@@ -105,39 +106,52 @@ impl PendingMessage {
 /// removes control characters. M6 adds `\T[]` of the Maniac patch.
 fn insert_values(game: &Game, text: &str) -> String {
     let text: Vec<char> = text.chars().filter(|c| !c.is_ascii_control()).collect();
-    let mut result = String::with_capacity(text.len());
+    let mut result = Vec::with_capacity(text.len());
     let mut at = 0;
+    // The original takes one byte as the command. When that is the first of a longer
+    // character and a value comes next, the other bytes are lost.
+    let mut lost = 0;
     while let Some(character) = text.get(at).copied() {
         at += 1;
+        let lost_here = std::mem::take(&mut lost);
         if character != game.env.escape_char {
-            result.push(character);
+            push(&mut result, character);
             continue;
         }
         let command = text.get(at).copied();
         at += 1;
-        match command {
+        let value = match command {
             Some('N' | 'n') => {
                 let actor_id;
                 (actor_id, at) = parse_param(game, &text, at, 'N');
-                match game.actors.get(actor_id) {
-                    Some(actor) => result += actor.name(&game.env),
-                    None => {
-                        output::warning(format_args!("Invalid Actor Id {actor_id} in message text"))
-                    }
+                let actor = game.actors.get(actor_id);
+                if actor.is_none() {
+                    output::warning(format_args!("Invalid Actor Id {actor_id} in message text"));
                 }
+                actor.map_or(String::new(), |actor| actor.name(&game.env).into())
             }
             Some('V' | 'v') => {
                 let variable_id;
                 (variable_id, at) = parse_param(game, &text, at, 'V');
-                result += &game.variables.get(variable_id).to_string();
+                game.variables.get(variable_id).to_string()
             }
             _ => {
-                result.push(character);
-                result.extend(command);
+                push(&mut result, character);
+                if let Some(command) = command {
+                    push(&mut result, command);
+                    lost = command.len_utf8() - 1;
+                }
+                continue;
             }
-        }
+        };
+        result.truncate(result.len() - lost_here);
+        result.extend(value.as_bytes());
     }
-    result
+    read_utf8(&result)
+}
+
+fn push(bytes: &mut Vec<u8>, character: char) {
+    bytes.extend(character.encode_utf8(&mut [0; 4]).as_bytes());
 }
 
 #[cfg(test)]
@@ -159,5 +173,8 @@ mod tests {
         assert_eq!(insert("\\\\V[1] \\C[1]\t\\"), "\\\\V[1] \\C[1]\\");
         assert_eq!(insert("\\V 1 \\V[1"), "0 1 2");
         assert_eq!(insert("\\V[2x9]\\N[99]!"), "-34!");
+        // Two of the three bytes are lost, the first one takes two others with it
+        assert_eq!(insert("\\\u{3042}\\V[2]!"), "\\4!");
+        assert_eq!(insert("\\\u{3042}\\C[2]!"), "\\\u{3042}\\C[2]!");
     }
 }

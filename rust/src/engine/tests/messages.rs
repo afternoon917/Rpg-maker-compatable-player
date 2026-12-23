@@ -158,6 +158,8 @@ fn character_widths() {
             "932",
             "ab\u{2026}\u{416}c\u{3042}\u{ff71}\u{ff72}d\u{ff21} e\u{3000}f",
         ),
+        // A wide character in the place of a command, then a value
+        ("widths-command", "932", "\\\u{3002}\\V[1]abcdef"),
     ] {
         // `\^`: no button, so that the time of the text shows
         let commands = vec![message(&format!("{text}\\^")), count(1)];
@@ -175,4 +177,34 @@ fn character_widths() {
         });
         assert!(game.variables.get(1) > 2);
     }
+}
+
+/// The English RPG Maker 2000 has placeholders in these texts. The original stops to look for
+/// them after an empty name at the start.
+#[test]
+fn level_messages_with_placeholders() {
+    let mut database = super::state::party_database(2000);
+    database.actors[0].name = String::new();
+    database.terms.level_up = "%S has reached %U %V!".into();
+    database.terms.skill_learned = "%S learned %O!".into();
+    let list = vec![
+        command(EventCommand::CHANGE_LEVEL, &[0, 0, 0, 0, 5, 1]),
+        command(EventCommand::ERASE_EVENT, &[]),
+    ];
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    let game = compare_with_original(&Case {
+        frames: 400,
+        // As early as possible, so that the length of the texts shows
+        keys: |frame| match frame % 2 {
+            0 => vec![Button::Decision],
+            _ => vec![],
+        },
+        options: &["--engine", "rpg2ke"],
+        ..Case::new(
+            "level_messages",
+            &database,
+            vec![map_with(vec![event(1, 8, 3, trigger, list)])],
+        )
+    });
+    assert!(!game.event(0).data.base.active);
 }

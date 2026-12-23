@@ -735,14 +735,14 @@ impl Actor {
         if level >= self.max_level(env) || level <= -1 {
             return -1;
         }
-        lcf::element(&self.exp_list, level + 1)
+        lcf::element(&self.exp_list, level.wrapping_add(1))
             .copied()
             .unwrap_or(0)
     }
 
     /// `GetBaseExp()`: the experience at which the level begins.
     fn base_exp(&self, env: &Env) -> i32 {
-        self.next_exp(env, self.level() - 1)
+        self.next_exp(env, self.level().wrapping_sub(1))
     }
 
     pub fn set_exp(&mut self, env: &Env, exp: i32) {
@@ -764,7 +764,7 @@ impl Actor {
             if let Some(lines) = lines.as_deref_mut() {
                 lines.push(Some(terms::level_up_message(env, self.name(env), level)));
             }
-            self.learn_level_skills(env, old_level + 1, level, lines.as_deref_mut());
+            self.learn_level_skills(env, old_level.wrapping_add(1), level, lines.as_deref_mut());
             if let Some(lines) = lines {
                 lines.push(None);
             }
@@ -857,7 +857,8 @@ impl Actor {
             };
             let id = i32::from(*id);
             let valid = match lcf::element(&env.db.items, id) {
-                Some(item) => item.r#type == item_type && self.is_item_usable(env, id),
+                // The original asks for the number of the item, not for its place
+                Some(item) => item.r#type == item_type && self.is_item_usable(env, item.id),
                 None => id == 0,
             };
             if !valid {

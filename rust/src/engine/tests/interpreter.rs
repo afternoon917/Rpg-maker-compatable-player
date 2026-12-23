@@ -1021,3 +1021,81 @@ fn origins_of_pictures() {
         assert!(game.pictures.count() > 90);
     }
 }
+
+/// Numbers that no editor writes, and places far away from the map
+#[test]
+fn far_numbers() {
+    let database = database();
+    let case = Case {
+        frames: 10,
+        ..Case::new("", &database, vec![])
+    };
+    let games = in_engines(&[ENGINES[0], ENGINES[5]], "far", &case, |_| {
+        let mut commands = set_variables(1, &[9_999_999, 9_999_999]);
+        commands.extend([
+            command(C::CALL_EVENT, &[0, i32::MIN, 0]),
+            command(C::CALL_EVENT, &[1, i32::MIN, 1]),
+            command(C::STORE_TERRAIN_ID, &[1, 1, 2, 3]),
+            command(C::STORE_TERRAIN_ID, &[0, 3, i32::MAX, 4]),
+            command(C::STORE_EVENT_ID, &[1, 1, 2, 5]),
+            count(6),
+            wait(9),
+        ]);
+        vec![parallel(1, commands)]
+    });
+    for game in games {
+        assert_eq!([3, 4, 5, 6].map(|id| game.variables.get(id)), [1, 1, 0, 1]);
+    }
+}
+
+/// Options of a choice that no editor writes: they never run.
+#[test]
+fn choice_options_out_of_range() {
+    let mut commands = vec![text_command(C::SHOW_CHOICE, 0, "Yes/No", &[0])];
+    for (variable, option) in (1..).zip([256, -1, 0, 255, 1]) {
+        commands.push(command(C::SHOW_CHOICE_OPTION, &[option]));
+        commands.push(count_in(1, variable));
+    }
+    commands.extend([command(C::SHOW_CHOICE_END, &[]), wait(99)]);
+    let database = database();
+    let events = vec![event(1, 5, 5, EventPage::TRIGGER_AUTO_START, commands)];
+    let game = compare_with_original(&Case {
+        frames: 60,
+        keys: |frame| Vec::from_iter((frame % 20 == 10).then_some(Button::Decision)),
+        ..Case::new("choice-options", &database, vec![map_with(events)])
+    });
+    assert_eq!(
+        [1, 2, 3, 4, 5].map(|id| game.variables.get(id)),
+        [0, 0, 1, 1, 0]
+    );
+}
+
+/// Events with the IDs of the party and the boat: with "this event" they find these.
+#[test]
+fn events_with_ids_of_characters() {
+    let events = [(10001, 3), (10002, 4), (10005, 6)].map(|(id, x)| {
+        let mut commands = vec![command(C::CHANGE_EVENT_LOCATION, &[10005, 0, x + 5, 9])];
+        for (variable, value) in (1..).zip(0..4) {
+            let variable = id % 10 * 10 + variable;
+            commands.push(command(
+                C::CONTROL_VARS,
+                &[0, variable, variable, 0, 6, 10005, value],
+            ));
+        }
+        commands.extend([
+            command(C::FLASH_SPRITE, &[10005, 31, 0, 0, 31, 5, 0]),
+            wait(99),
+        ]);
+        event(id, x, 5, EventPage::TRIGGER_PARALLEL, commands)
+    });
+    let database = database();
+    let case = Case {
+        frames: 30,
+        ..Case::new("", &database, vec![])
+    };
+    let games = in_engines(&[ENGINES[0], ENGINES[5]], "ids", &case, |_| events.to_vec());
+    for game in games {
+        assert_eq!(game.variables.get(12), 8);
+        assert_eq!(game.variables.get(52), 11);
+    }
+}

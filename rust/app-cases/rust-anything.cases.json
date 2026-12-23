@@ -1,6 +1,34 @@
 {
   "schema": "rust-anything-cases/1",
   "cases": {
+    "exe-2000": {
+      "digest": "4683cb65b68c56ab53137ea27090b391e2dbf5cb5cbea5c2dc655812ec7656bb",
+      "wild": []
+    },
+    "exe-2003": {
+      "digest": "70a1e93f241afb00eab1248780d3ced5818698c8cc694c47632cb1e8a9e061c9",
+      "wild": []
+    },
+    "exe-cut": {
+      "digest": "8888b32265b048572d0ba6a74dafb011fb3143bde84eaf8c9eca03d2b1d57206",
+      "wild": []
+    },
+    "exe-easyrpg": {
+      "digest": "49ff470e29de12993502e46c9d7ee64eece34c9830cfddfa55fe881e39efe97f",
+      "wild": []
+    },
+    "exe-known-logo": {
+      "digest": "b79114a7060856a68fec7f2e24189333ac9a34da83cc4c2919cc7b25e1328753",
+      "wild": []
+    },
+    "exe-maniac": {
+      "digest": "68ecaba6aa8574f3023013c46c4bc37ae89a6c694922faaa13b840dc92e70c1c",
+      "wild": []
+    },
+    "exe-old-without-version": {
+      "digest": "7cf46d3a435f87c7462c51f7e42f01c74dff74b2cbd3891f886d1466ab1cc29b",
+      "wild": []
+    },
     "files-cache": {
       "digest": "b76825b80e88d8d645bb4d7c715ede9fea30225e255708f78a9b19f0998e7eb1",
       "wild": []
@@ -1337,6 +1365,54 @@
       "digest": "39377c78fadfbbd9bcdc4cb8a8efb5b069eeb22c936beaef22c02561c2b31d79",
       "wild": []
     },
+    "play-r0002-2k3e-0-game": {
+      "digest": "cac0c5a09c9bea55b473cc76cbbd4d996031654dfd0d5777c66d622f95b12109",
+      "wild": []
+    },
+    "play-r0002-2k3e-2-other": {
+      "digest": "dc915c702edcf0c812f506cfa5984ee21195a42eb0788b1cc56efdbea5824902",
+      "wild": []
+    },
+    "play-r0032-2k3-2-game": {
+      "digest": "02611d4b9eecc133f8abf14a5fb0ba28d734ba45f49d6fdf348af26b24e9498b",
+      "wild": []
+    },
+    "play-r0040-2k-0-game": {
+      "digest": "5789c61902534665c196c784db8b41d4da9bdfb875a9aa6eeba8b0f52fd6fed1",
+      "wild": []
+    },
+    "play-r0040-2k-1-other": {
+      "digest": "8241ee328a2c2bfff2ce0fb633024907145082ad7a10de1810078944a8a2d699",
+      "wild": []
+    },
+    "play-r0067-2ke-1-game": {
+      "digest": "d88490d2da55bedcbd9f3ed101ecbd56a57cfa4be4545ea2f22cad6c674ace79",
+      "wild": []
+    },
+    "play-r0074-2k3e-2-game": {
+      "digest": "a2744c808b9769b9a46b3cd13e4c8ef88fabafb3a378754d9a4f194fd3c35e67",
+      "wild": []
+    },
+    "play-r0075-2k3-0-other": {
+      "digest": "7df15969f36bc346af883cb328dc34b665935b5551ef10660035d847ab3fe03e",
+      "wild": []
+    },
+    "play-r0075-2k3-1-game": {
+      "digest": "68e06d75755dd25695b1a17a3a3faf72476bc9bfad74fd60d7f4c36018f3c0dc",
+      "wild": []
+    },
+    "play-r0094-2k3old-1-game": {
+      "digest": "ccc2cf9223f9318930a8a09958eaf9d8ca5b91a1b09379bca60738a0b2c96a2e",
+      "wild": []
+    },
+    "play-r0095-2k150-0-other": {
+      "digest": "755b31651c76e2077972689281d670c81663be3c8e91c6804cc4a97cec10a9c2",
+      "wild": []
+    },
+    "play-r0095-2k150-1-game": {
+      "digest": "33a4fb6d2de942e887fa92c4549b10048ba0d6a278128843d67e627735784563",
+      "wild": []
+    },
     "text-characters-0": {
       "digest": "de3b86e0779fc4e51f322569f8ac2b24aa34c5b8e147ae39582a264d9cca92e8",
       "wild": []
@@ -1431,6 +1507,26 @@
     },
     "text-decode-name-windows-949": {
       "digest": "3ce0c1bcfebfbcb511fc04958ae77d45b9fe406ec72d0e669d26c80078ce22e1",
+      "wild": []
+    },
+    "text-detect-0": {
+      "digest": "ec196b0a7e9cadf8cc656595aea8e38f489f19548b95b53db3bfe2ba4587678c",
+      "wild": []
+    },
+    "text-detect-1": {
+      "digest": "dca51f6b92c42120d99f4f78b69f3228833c266941dc085bd8a3daa548e34bff",
+      "wild": []
+    },
+    "text-detect-2": {
+      "digest": "d6f2b2ef76f13322b4baaf2c1ec0cccf6dc23f9e0fd68d08e774600f78d2ad19",
+      "wild": []
+    },
+    "text-detect-damaged": {
+      "digest": "556a8e7ff64de6e68ea3a12392942857ccbe312a8340593de183ea1f7fc55a58",
+      "wild": []
+    },
+    "text-detect-database": {
+      "digest": "525905e64eb7ee36ac63701f833af4640120bdcf2504e5f1b5c0323490fa0ba8",
       "wild": []
     },
     "text-encode-1250": {

@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["play", "--trace", "trace.txt", "--project-path", "sample/play/r0095-2k150.zip", "--save-path", ".", "--encoding", "949", "--seed", "6", "--new-game", "--start-map-id", "2", "--start-position", "6", "3", "--replay-input", "input.log"]
+status.code = 0
+fs.sandbox = true
+fs.base = "play-r0095-2k150-1-game.in"

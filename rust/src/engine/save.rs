@@ -38,7 +38,8 @@ fn prepare_map(game: &Game, save: &mut Save) {
 
     save.map_info = map.info.clone();
     // 0 means the chipset of the map
-    save.map_info.chipset_id = match map.chipset {
+    // The number of the chipset itself, which a damaged database can have anywhere
+    save.map_info.chipset_id = match super::map::chipset(game).map_or(0, |chipset| chipset.id) {
         chipset if chipset == map.data.chipset_id => 0,
         chipset => chipset,
     };

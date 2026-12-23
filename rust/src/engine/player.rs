@@ -470,14 +470,16 @@ fn update_scroll(game: &mut Game, amount: i32, was_jumping: bool) {
     .signum();
 
     if was_jumping {
-        let dx = sx * (character.position_x - character.begin_jump_x).abs();
-        let dy = sy * (character.position_y - character.begin_jump_y).abs();
+        let dx = character.position_x.wrapping_sub(character.begin_jump_x);
+        let dx = sx.wrapping_mul(dx.wrapping_abs());
+        let dy = character.position_y.wrapping_sub(character.begin_jump_y);
+        let dy = sy.wrapping_mul(dy.wrapping_abs());
         map::scroll(game, amount.wrapping_mul(dx), amount.wrapping_mul(dy));
         if !game.character(ID).jumping {
             // The fraction that was lost is added at the end
             let round = |position: i32| {
                 let tiles = f64::from(position) / f64::from(SCREEN_TILE_SIZE);
-                tiles.round_ties_even() as i32 * SCREEN_TILE_SIZE
+                (tiles.round_ties_even() as i32).wrapping_mul(SCREEN_TILE_SIZE)
             };
             let info = &game.map.info;
             let (x, y) = (round(info.position_x), round(info.position_y));

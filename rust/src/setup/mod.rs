@@ -147,9 +147,11 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     env.escape_char = encoding.decode(b"\\").chars().next().unwrap_or('\\');
     env.debug_flag = command_line.test_play;
     if ini.get("RPG_RT", "WinW").is_some() || ini.get("RPG_RT", "WinH").is_some() {
+        // Far more than an image can have, and still possible to calculate with
+        const LIMIT: i32 = 1 << 20;
         let size = |name, default| {
             let size = ini.get_integer("RPG_RT", name);
-            size.map_or(default, |size| size as i32)
+            size.map_or(default, |size| (size as i32).clamp(-LIMIT, LIMIT))
         };
         env.screen_width = size("WinW", env.screen_width);
         env.screen_height = size("WinH", env.screen_height);

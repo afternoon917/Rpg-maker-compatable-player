@@ -1,0 +1,9 @@
+version 1000100020000 1.1.2.0
+logos 3
+sections c9000 10000 200
+machine x86
+player 0
+engine 0 220618
+logo 21 7ed6aeb01197c03d
+logo 21 7ed6adb01197be8a
+logo 21 7ed6acb01197bcd7

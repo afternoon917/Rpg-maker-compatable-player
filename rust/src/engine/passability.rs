@@ -299,7 +299,8 @@ pub fn is_passable_tile(
                 _ => {}
             }
         }
-        // The last event below the characters with a tile as graphic counts instead of the map
+        // The last event below the characters with a tile as graphic counts instead of the
+        // map. One without a graphic is tile 0: after it the map counts again.
         let mut event_tile_id = 0;
         for (index, event) in map.events.iter().enumerate() {
             let character = &event.data.base;
@@ -309,7 +310,7 @@ pub fn is_passable_tile(
                 && event.page.is_some()
                 && !character.through
                 && character.layer == EventPage::LAYERS_BELOW
-                && character.tile_id() != 0
+                && character.sprite_name.is_empty()
             {
                 event_tile_id = character.tile_id();
             }

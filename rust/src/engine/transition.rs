@@ -3,6 +3,7 @@
 
 use super::game::Game;
 use super::{flash, screen};
+use crate::gfx::bitmap::Bitmap;
 
 /// `Transition::Type`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +204,7 @@ fn init(game: &mut Game, kind: Type, duration: Option<i32>, erase: bool) {
 fn draw_random_numbers(game: &mut Game) {
     /// Size of a block in pixels
     const BLOCK: i32 = 4;
+    let pixels = (game.env.screen_width).saturating_mul(game.env.screen_height);
     let width = game.env.screen_width / BLOCK;
     let height = game.env.screen_height / BLOCK;
     // `PortableShuffle` takes the number for each position but the first. The range does not
@@ -213,7 +215,8 @@ fn draw_random_numbers(game: &mut Game) {
         }
     };
     match game.transition.kind {
-        Type::RandomBlocks => shuffle(width * height),
+        // A rest of the width counts too
+        Type::RandomBlocks => shuffle(pixels / (BLOCK * BLOCK)),
         Type::RandomBlocksDown | Type::RandomBlocksUp => {
             const LENGTH: i32 = 10;
             for row in 0..height - 1 {
@@ -254,6 +257,12 @@ pub fn update(game: &mut Game) {
     }
     if game.transition.kind != Type::None && !game.transition.started {
         game.transition.started = true;
+        // M3 keeps these pictures
+        let (width, height) = (game.env.screen_width, game.env.screen_height);
+        if Bitmap::new(width, height, false).is_none() {
+            game.error(format_args!("Couldn't create {width}x{height} image."));
+            return;
+        }
         screen::create_weather_overlay(game);
     }
     let transition = &mut game.transition;

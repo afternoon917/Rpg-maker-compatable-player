@@ -205,7 +205,9 @@ impl Interpreter {
     pub fn setup_wait(&mut self, duration: i32) {
         self.state.wait_time = match duration {
             0 => 1,
-            _ => duration.wrapping_mul(60) / 10,
+            // `duration * 60 / 10` as the original is compiled: it multiplies by 6, which
+            // only differs for waits that no editor writes
+            _ => duration.wrapping_mul(6),
         };
     }
 
@@ -241,8 +243,9 @@ impl Interpreter {
 
     /// `CommandOptionGeneric`: the start of a branch, such as `Else` or an option of a choice.
     /// It runs if it was chosen, else it is skipped up to one of the `next` commands.
-    pub fn command_option_generic(&mut self, indent: i32, option: u8, next: &[i32]) -> bool {
-        if self.subcommand_index(indent) == option {
+    /// `option` is the whole number of the command: one that no byte holds matches nothing.
+    pub fn command_option_generic(&mut self, indent: i32, option: i32, next: &[i32]) -> bool {
+        if i32::from(self.subcommand_index(indent)) == option {
             self.set_subcommand_index(indent, SUBCOMMAND_SENTINEL);
         } else {
             self.skip_to_next_conditional(next, indent);
@@ -553,14 +556,18 @@ pub fn get_character(
     character_id: i32,
     origin: &str,
 ) -> Option<CharId> {
-    let this_event = this_event_id(game, id);
-    if character_id == character::CHAR_THIS_EVENT && this_event == 0 {
-        output::warning(format_args!(
-            "{origin}: Can't use ThisEvent in common event: Not called from a map event"
-        ));
-        return None;
+    let mut character_id = character_id;
+    if character_id == character::CHAR_THIS_EVENT {
+        character_id = this_event_id(game, id);
+        if character_id == 0 {
+            output::warning(format_args!(
+                "{origin}: Can't use ThisEvent in common event: Not called from a map event"
+            ));
+            return None;
+        }
     }
-    let character = character::get(game, character_id, this_event);
+    // An event with the ID of the party or a vehicle finds these instead of itself
+    let character = character::get(game, character_id, character_id);
     if character.is_none() {
         output::warning(format_args!(
             "{origin}: Unknown event with id {character_id}"

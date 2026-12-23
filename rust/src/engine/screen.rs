@@ -386,8 +386,9 @@ pub fn on_map_change(game: &mut Game) {
 pub fn on_map_scrolled(game: &mut Game, dx: i32, dy: i32) {
     let (limit_x, limit_y) = pan_limits(&game.env);
     let data = &mut game.screen.data;
-    data.pan_x = (data.pan_x - dx + limit_x) % limit_x;
-    data.pan_y = (data.pan_y - dy + limit_y) % limit_y;
+    // A screen without lines or columns crashes the original
+    data.pan_x = (data.pan_x - dx + limit_x) % limit_x.max(1);
+    data.pan_y = (data.pan_y - dy + limit_y) % limit_y.max(1);
 }
 
 /// Called by the program where the original draws the map for the player to see: at the end

@@ -73,9 +73,10 @@ pub fn event(game: &Game, id: InterpreterId, op: i32, event_id: i32) -> i32 {
         return 0;
     };
     let character = game.character(id);
+    let of_party = character::CHAR_PLAYER..=character::CHAR_AIRSHIP;
     match (op, id) {
-        // As in RPG Maker 2000
-        (0, CharId::Event(_)) if game.env.is_rpg2k() => 0,
+        // As in RPG Maker 2000. It goes by the number in the command.
+        (0, _) if game.env.is_rpg2k() && !of_party.contains(&event_id) => 0,
         (0, _) => character.map_id,
         (1, _) => character.position_x,
         (2, _) => character.position_y,

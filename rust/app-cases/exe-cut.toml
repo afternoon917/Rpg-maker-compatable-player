@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["exe", "sample/exe/cut.exe"]
+status.code = 0
+fs.sandbox = true

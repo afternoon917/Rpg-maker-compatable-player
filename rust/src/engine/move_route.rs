@@ -35,6 +35,10 @@ fn index_mut(game: &mut Game, id: CharId, which: RouteRef) -> &mut i32 {
     }
 }
 
+/// An update ends at the latest after one round and this many commands. The original goes on
+/// for ever if an event in the way gives the character a new route at every attempt.
+const MORE_COMMANDS: i32 = 10_000;
+
 pub fn update(game: &mut Game, id: CharId, which: RouteRef) {
     let forced = which == RouteRef::Forced;
     let count = route(game, id, which).move_commands.len() as i32;
@@ -43,7 +47,7 @@ pub fn update(game: &mut Game, id: CharId, which: RouteRef) {
     }
     let start_index = *index_mut(game, id, which);
 
-    loop {
+    for _ in 0..count.saturating_add(MORE_COMMANDS) {
         let character = game.character_mut(id);
         if !character.is_stopping() || character.is_stop_count_active() {
             return;
@@ -177,16 +181,16 @@ fn simple_command(game: &mut Game, id: CharId, code: i32) {
         MoveCommand::LOCK_FACING => character.set_facing_locked(true),
         MoveCommand::UNLOCK_FACING => character.set_facing_locked(false),
         MoveCommand::INCREASE_MOVEMENT_SPEED => {
-            character.move_speed = (character.move_speed + 1).min(6);
+            character.move_speed = character.move_speed.wrapping_add(1).min(6);
         }
         MoveCommand::DECREASE_MOVEMENT_SPEED => {
-            character.move_speed = (character.move_speed - 1).max(1);
+            character.move_speed = character.move_speed.wrapping_sub(1).max(1);
         }
         MoveCommand::INCREASE_MOVEMENT_FREQUENCE => {
-            character.move_frequency = (character.move_frequency + 1).min(8);
+            character.move_frequency = character.move_frequency.wrapping_add(1).min(8);
         }
         MoveCommand::DECREASE_MOVEMENT_FREQUENCE => {
-            character.move_frequency = (character.move_frequency - 1).max(1);
+            character.move_frequency = character.move_frequency.wrapping_sub(1).max(1);
         }
         MoveCommand::WALK_EVERYWHERE_ON | MoveCommand::WALK_EVERYWHERE_OFF => {
             let through = code == MoveCommand::WALK_EVERYWHERE_ON;
@@ -258,7 +262,8 @@ fn begin_jump(game: &mut Game, id: CharId, which: RouteRef) -> bool {
             MoveCommand::FACE_UP..=MoveCommand::FACE_AWAY_FROM_HERO => turn(game, id, code),
             MoveCommand::END_JUMP => {
                 let character = game.character(id);
-                let (x, y) = (character.position_x + dx, character.position_y + dy);
+                let x = character.position_x.wrapping_add(dx);
+                let y = character.position_y.wrapping_add(dy);
                 let success = character::jump(game, id, x, y);
                 if success {
                     game.character_mut(id).set_max_stop_count_for_step();

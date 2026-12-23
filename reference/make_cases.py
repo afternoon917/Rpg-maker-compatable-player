@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes the case list of the comparison with rust-anything (rust/app-cases).
 
-  make_cases.py CASES.jsonl [--stage DIR [--testgame DIR --save FILE]]
+  make_cases.py CASES.jsonl [--stage DIR [--testgame DIR --save FILE2000 FILE2003]
+                                          [--lcf2xml PROGRAM]]
 
 The case list comes from fixed seeds and needs no game data: running the script twice
 gives the same bytes.
@@ -13,6 +14,11 @@ written by the original) the game files are taken from there and the archives ar
 from them. Without the two the files of the last recording are copied
 (rust/app-cases/files).
 
+The cases of the command play run small random games (random_maps.py) that are packed
+into one ZIP archive each. Only they need --lcf2xml (part of liblcf) to be made again;
+without it the archives of the last recording are copied too. The programs that the
+command exe reads are written by this script.
+
 How to record and replay is described in rust/app-cases/README.md.
 """
 import argparse
@@ -20,6 +26,7 @@ import json
 import random
 import shutil
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -27,9 +34,13 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import archives  # noqa: E402
+import check_detect  # noqa: E402
+import check_exe  # noqa: E402
 import check_files  # noqa: E402
 import check_ops  # noqa: E402
 import check_text  # noqa: E402
+import random_maps  # noqa: E402
+import scenarios  # noqa: E402
 
 FOLDER = "sample"
 RECORDED = HERE.parent / "rust/app-cases/files" / FOLDER
@@ -71,6 +82,53 @@ PACKED = {"easyrpg-one": ["0.easyrpg"], "easyrpg-two": ["0.easyrpg", "1.easyrpg"
 # Parts of paths, some of them the same without case or width
 NAMES = ["a", "A", "Ab", "aB", "AB.png", "ab.PNG", "c.bmp", "ｃ.bmp", "xyz", ".data", "é", "É"]
 NUMBER_EDGES = [0, 1, -1, 2, 50, 99, 127, 128, 255, 2000, 2003, 16384, 99999, -99999, 2**31 - 1, -2**31]
+
+
+# The walks of the command play: number of the random game, place where the walk starts
+# (0: the start of the game), last frame of the game's frame counter, keys ("game": those of
+# random_maps.py, "other": another walk). A run takes more frames than that, for the logo,
+# title, transitions and waits: 150 to 400 lines of trace. Together they have all six kinds of engines and western, Japanese and
+# Korean text. The engine has to find the encoding of games 40, 67 and 94 itself.
+WALKS = [
+    (2, 0, 125, "game"),   # 2k3e
+    (32, 2, 100, "game"),  # 2k3, Korean
+    (40, 0, 228, "game"),  # 2000 before 1.50, Japanese
+    (67, 1, 228, "game"),  # 2000 English, Japanese
+    (74, 2, 274, "game"),  # 2k3e, Korean, three maps
+    (75, 1, 202, "game"),  # 2k3
+    (94, 1, 400, "game"),  # 2003 before 1.05, Korean: ends with an error, a map is missing
+    (95, 1, 132, "game"),  # 2000 1.50, Korean
+    (2, 2, 106, "other"),
+    (40, 1, 250, "other"),
+    (75, 0, 150, "other"),
+    (95, 0, 190, "other"),
+]
+
+
+def walk_folder(number):
+    return f"r{number:04}-{random_maps.KINDS[number % len(random_maps.KINDS)]}"
+
+
+def programs():
+    """Programs for the command exe: headers, sections and resources, no code."""
+    tree, info, logos, program = check_exe.tree, check_exe.version_info, check_exe.logos, check_exe.program
+
+    def version(numbers, *strings):
+        return (16, [(1, [(0, info(numbers, strings))])])
+
+    three = logos(["LOGO1", "LOGO2", "LOGO3"])
+    # A logo with a checksum that the engine knows
+    known = check_exe.with_crc(b"XYZ1 and the picture", 0x29EFAF6A)
+    return {
+        "2003": program(tree([three, version((1, 1, 2, 1))]), 0xC8E00),
+        "2000": program(tree([logos(["LOGO"]), version((1, 6, 2, 5))]), 0x9CC00),
+        "old-without-version": program(tree([logos(["LOGO1"])]), 0xB0000),
+        "maniac": program(tree([three, version((1, 1, 2, 0), "StringFileInfo", "Maniacs, v220618")]),
+                          0xC9000, others=[(b"CHERRY", 0x10000), (b"GEEP", 0x200)]),
+        "easyrpg": program(tree([version((1, 0, 0, 0), "StringFileInfo", "xx", "EasyRPGPlayer")]), machine=check_exe.AMD64),
+        "known-logo": program(tree([("XYZ", [("LOGO1", [(0, known)])])])),
+        "cut": program(tree([three, version((1, 0, 8, 0))]), 0xC7400)[:0x180],
+    }
 
 
 # ---- the folder ----
@@ -134,13 +192,37 @@ def cut_database(data, kept):
     return result + b"\0"
 
 
-def stage(folder, testgame, saves):
+def play_games(folder, lcf2xml):
+    """One archive for each game of WALKS."""
+    for number in sorted({walk[0] for walk in WALKS}):
+        name = walk_folder(number)
+        with tempfile.TemporaryDirectory() as temporary:
+            random_maps.make_game(number, temporary, str(Path(lcf2xml).resolve()))
+            game = Path(temporary) / name
+            entries = [archives.zip_entry(p.relative_to(game).as_posix().encode(), p.read_bytes())
+                       for p in sorted(game.rglob("*"), key=lambda p: p.relative_to(game).as_posix()) if p.is_file()]
+        (folder / "play").mkdir(parents=True, exist_ok=True)
+        (folder / "play" / f"{name}.zip").write_bytes(archives.zip_file(entries))
+
+
+def stage(folder, testgame, saves, lcf2xml):
     folder = Path(folder)
     if folder.exists():
         sys.exit(f"{folder} exists already")
-    if not testgame:
-        shutil.copytree(RECORDED, folder)
-        return
+    if testgame:
+        stage_testgame(folder, testgame, saves)
+        if not lcf2xml:
+            shutil.copytree(RECORDED / "play", folder / "play")
+    else:
+        shutil.copytree(RECORDED, folder, ignore=shutil.ignore_patterns("play") if lcf2xml else None)
+    (folder / "exe").mkdir(exist_ok=True)
+    for name, data in programs().items():
+        (folder / "exe" / f"{name}.exe").write_bytes(data)
+    if lcf2xml:
+        play_games(folder, lcf2xml)
+
+
+def stage_testgame(folder, testgame, saves):
     source = Path(testgame) / "TestGame-2000"
     game = {name: (source / name).read_bytes() for name in ["RPG_RT.ldb", "RPG_RT.lmt", "RPG_RT.ini", *MAPS]}
     game["Save01.lsd"] = Path(saves[0]).read_bytes()
@@ -511,24 +593,65 @@ def ops_cases(cases):
         cases.add(f"main-usage-{i}", args)
 
 
+def play_cases(cases):
+    ends = json.loads(scenarios.ENDS.read_text())["random"]
+    for number, place, frames, keys in WALKS:
+        game = random_maps.Game(number)
+        name = walk_folder(number)
+        walk = random_maps.cases_of(game, name)[place]
+        presses = walk["presses"]
+        if keys != "game":
+            rng = random_maps.Random("app case", number, place)
+            presses = random_maps.random_walk(rng, game.places[place][3], frames)
+        else:
+            # Where random_maps.py ends the walk before a battle or game over
+            frames = min(frames, ends.get(walk["name"], {"last": frames})["last"])
+        log = scenarios.input_log({f: b for f, b in presses.items() if f < frames}, frames, False)
+        encoding = ["--encoding", walk["encoding"]] if walk["encoding"] else []
+        cases.add(f"play-{name}-{place}-{keys}".lower(),
+                  ["play", "--trace", "trace.txt", "--project-path", f"{FOLDER}/play/{name}.zip", "--save-path", ".",
+                   *encoding, "--seed", walk["seed"], *walk["args"], "--replay-input", "input.log"],
+                  files={"input.log": log})
+
+
+def exe_cases(cases):
+    for name in programs():
+        cases.add(f"exe-{name}", ["exe", f"{FOLDER}/exe/{name}.exe"])
+
+
+def detect_cases(cases):
+    rng = random.Random(6)
+    samples = check_detect.samples()
+    for i in range(3):
+        cases.add(f"text-detect-{i}", ["text", "detect"], check_text.hex_lines(rng.sample(samples, 60)))
+    pieces = [check_detect.damage(rng, text[:rng.randrange(1, 300)]) for text in rng.sample(samples, 60)]
+    cases.add("text-detect-damaged", ["text", "detect"], check_text.hex_lines(pieces))
+    # A check object with only what the generator of databases reads
+    nothing = argparse.Namespace(options=argparse.Namespace(data=HERE / "no-test-games"))
+    groups = dict(check_detect.databases(nothing, rng, 8))
+    cases.add("text-detect-database", ["text", "detect-database"],
+              check_text.hex_lines(groups["databases with random texts"]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("output", help="the case list to write")
     parser.add_argument("--stage", metavar="DIR", help="folder to make for --fresh")
     parser.add_argument("--testgame", metavar="DIR")
     parser.add_argument("--save", metavar=("FILE2000", "FILE2003"), nargs=2)
+    parser.add_argument("--lcf2xml", metavar="PROGRAM", help="make the games of the play cases again")
     options = parser.parse_args()
     if bool(options.testgame) != bool(options.save) or options.testgame and not options.stage:
         parser.error("--testgame and --save belong together and need --stage")
 
     cases = Cases()
-    for make in (lcf_cases, text_cases, files_cases, ops_cases):
+    for make in (lcf_cases, text_cases, files_cases, ops_cases, detect_cases, exe_cases, play_cases):
         make(cases)
     text = "".join(json.dumps(case, ensure_ascii=True) + "\n" for case in cases.all)
     Path(options.output).write_bytes(text.encode("ascii"))
     print(f"{len(cases.all)} cases, {len(text)} bytes")
     if options.stage:
-        stage(options.stage, options.testgame, options.save)
+        stage(options.stage, options.testgame, options.save, options.lcf2xml)
 
 
 if __name__ == "__main__":

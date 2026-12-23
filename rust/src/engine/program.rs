@@ -177,6 +177,10 @@ pub fn create_game_objects(game: &mut Game) {
     let constants = game.env.constants.clone();
     reset_game_objects(game);
     game.env.constants = constants;
+    let (min, max) = game.env.variable_limits();
+    if min >= max {
+        game.error(format_args!("Variables: Invalid var range: [{min}, {max}]"));
+    }
     game.objects_ready = true;
 }
 

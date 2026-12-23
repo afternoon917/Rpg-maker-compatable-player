@@ -110,9 +110,12 @@ fn parallax_updated(game: &mut Game) {
         game.map.parallax.shown = Some(String::new());
         initialize(game, 0, 0);
     } else if name != shown {
-        let (width, height) = images::size(game, images::Kind::Panorama, name);
+        let size = (!game.exit_flag).then(|| images::size(game, images::Kind::Panorama, name));
         game.map.parallax.shown = Some(name.to_owned());
-        initialize(game, width, height);
+        // A program that ends loads nothing any more
+        if let Some((width, height)) = size {
+            initialize(game, width, height);
+        }
     }
 }
 

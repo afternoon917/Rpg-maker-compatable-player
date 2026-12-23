@@ -1,12 +1,15 @@
 //! Tests of several parts together.
 
 mod characters;
+mod damaged;
 mod events;
+mod flow;
 mod interpreter;
 mod map_screen;
 mod messages;
 mod scenes;
 mod state;
+mod world;
 
 use super::game::{CharId, InterpreterId};
 use super::input::Button;

@@ -40,15 +40,15 @@ pub const CHAR_AIRSHIP: i32 = 10004;
 pub const CHAR_THIS_EVENT: i32 = 10005;
 
 pub fn direction_90_degree_left(direction: i32) -> i32 {
-    (direction + 3) % 4
+    direction.wrapping_add(3) % 4
 }
 
 pub fn direction_90_degree_right(direction: i32) -> i32 {
-    (direction + 1) % 4
+    direction.wrapping_add(1) % 4
 }
 
 pub fn direction_180_degree(direction: i32) -> i32 {
-    (direction + 2) % 4
+    direction.wrapping_add(2) % 4
 }
 
 pub fn reverse_dir(direction: i32) -> i32 {
@@ -80,11 +80,12 @@ pub fn dy_from_direction(direction: i32) -> i32 {
     }
 }
 
-/// A shift that gives 0 for frequencies of broken data, where C++ is undefined.
+/// Frequencies of broken data shift by the low bits of the number, as on the processors the
+/// original runs on.
 fn frames_for(frequency: i32, exponent: i32) -> i32 {
     match frequency {
         8.. => 0,
-        _ => 1i32.checked_shl((exponent - frequency) as u32).unwrap_or(0),
+        _ => 1i32.wrapping_shl(exponent.wrapping_sub(frequency) as u32),
     }
 }
 
@@ -97,7 +98,7 @@ pub fn max_stop_count_for_turn(frequency: i32) -> i32 {
 }
 
 pub fn max_stop_count_for_wait(frequency: i32) -> i32 {
-    20 + max_stop_count_for_turn(frequency)
+    max_stop_count_for_turn(frequency).wrapping_add(20)
 }
 
 pub fn is_direction_fixed_animation_type(animation_type: i32) -> bool {
@@ -188,7 +189,7 @@ impl SaveMapEventBase {
     }
 
     pub fn inc_anim_frame(&mut self) {
-        self.anim_frame = (self.anim_frame + 1) % 4;
+        self.anim_frame = self.anim_frame.wrapping_add(1) % 4;
         self.anim_count = 0;
     }
 
@@ -209,10 +210,10 @@ impl SaveMapEventBase {
             return;
         }
         // Diagonal: [UR, DR, DL, UL] -> [U, D, D, U] and [R, R, L, L]
-        let vertical = ((direction + i32::from(direction >= 6)) % 2) * 2;
+        let vertical = (direction.wrapping_add(i32::from(direction >= 6)) % 2) * 2;
         let horizontal = direction / 2 - i32::from(direction < 6);
         if self.facing != vertical && self.facing != horizontal {
-            self.facing = (self.facing + 2) % 4;
+            self.facing = self.facing.wrapping_add(2) % 4;
         }
     }
 
@@ -243,22 +244,26 @@ impl SaveMapEventBase {
 
     /// Position in 1/16 pixels, between two tiles during a step.
     pub fn sprite_x(&self) -> i32 {
-        let x = self.position_x * SCREEN_TILE_SIZE;
+        let x = self.position_x.wrapping_mul(SCREEN_TILE_SIZE);
         if self.is_moving() {
-            x - dx_from_direction(self.direction) * self.remaining_step
+            x.wrapping_sub(dx_from_direction(self.direction).wrapping_mul(self.remaining_step))
         } else if self.jumping {
-            x - (self.position_x - self.begin_jump_x) * self.remaining_step
+            x.wrapping_sub(
+                (self.position_x.wrapping_sub(self.begin_jump_x)).wrapping_mul(self.remaining_step),
+            )
         } else {
             x
         }
     }
 
     pub fn sprite_y(&self) -> i32 {
-        let y = self.position_y * SCREEN_TILE_SIZE;
+        let y = self.position_y.wrapping_mul(SCREEN_TILE_SIZE);
         if self.is_moving() {
-            y - dy_from_direction(self.direction) * self.remaining_step
+            y.wrapping_sub(dy_from_direction(self.direction).wrapping_mul(self.remaining_step))
         } else if self.jumping {
-            y - (self.position_y - self.begin_jump_y) * self.remaining_step
+            y.wrapping_sub(
+                (self.position_y.wrapping_sub(self.begin_jump_y)).wrapping_mul(self.remaining_step),
+            )
         } else {
             y
         }
@@ -340,7 +345,7 @@ pub fn update(game: &mut Game, id: CharId) {
         let amount = JUMP_SPEED[character.move_speed.clamp(1, 6) as usize - 1];
         update_movement(game, id, amount);
     } else {
-        let amount = 1 << (1 + character.move_speed).clamp(0, 30);
+        let amount = 1i32.wrapping_shl(character.move_speed.wrapping_add(1) as u32);
         update_movement(game, id, amount);
     }
 
@@ -404,7 +409,7 @@ pub fn base_update_animation(character: &mut SaveMapEventBase) {
     if character.is_spinning() {
         character.anim_count += 1;
         if character.anim_count >= SPIN[speed] {
-            character.facing = (character.facing + 1) % 4;
+            character.facing = character.facing.wrapping_add(1) % 4;
             character.anim_count = 0;
         }
         return;
@@ -453,22 +458,23 @@ pub fn base_move(game: &mut Game, id: CharId, direction: i32) -> bool {
     // Read before make_way and written after it, although it can change them
     let (x, y) = (character.position_x, character.position_y);
     let (dx, dy) = (dx_from_direction(direction), dy_from_direction(direction));
+    // An event of a damaged map can stand at the end of the numbers
+    let (to_x, to_y) = (x.wrapping_add(dx), y.wrapping_add(dy));
     let success = match (dx, dy) {
         (0, 0) => false,
-        (0, _) => make_way(game, id, x, y, x, y + dy),
-        (_, 0) => make_way(game, id, x, y, x + dx, y),
+        (0, _) => make_way(game, id, x, y, x, to_y),
+        (_, 0) => make_way(game, id, x, y, to_x, y),
         // Diagonal: vertical and then horizontal, if that fails the other way round
         _ => {
-            (make_way(game, id, x, y, x, y + dy) && make_way(game, id, x, y + dy, x + dx, y + dy))
-                || (make_way(game, id, x, y, x + dx, y)
-                    && make_way(game, id, x + dx, y, x + dx, y + dy))
+            (make_way(game, id, x, y, x, to_y) && make_way(game, id, x, to_y, to_x, to_y))
+                || (make_way(game, id, x, y, to_x, y) && make_way(game, id, to_x, y, to_x, to_y))
         }
     };
     if !success {
         return false;
     }
 
-    let (x, y) = (game.map.round_x(x + dx), game.map.round_y(y + dy));
+    let (x, y) = (game.map.round_x(to_x), game.map.round_y(to_y));
     let character = game.character_mut(id);
     character.position_x = x;
     character.position_y = y;
@@ -522,8 +528,8 @@ pub fn turn_away_from_character(game: &mut Game, id: CharId, target: CharId) {
 /// `GetDistanceXfromCharacter` and `Y`: the shorter way on a map that loops.
 pub fn distance(game: &Game, id: CharId, target: CharId) -> (i32, i32) {
     fn shorter(distance: i32, looping: bool, tiles: i32) -> i32 {
-        if looping && distance.abs() > tiles / 2 {
-            distance - distance.signum() * tiles
+        if looping && distance.wrapping_abs() > tiles / 2 {
+            distance.wrapping_sub(distance.signum().wrapping_mul(tiles))
         } else {
             distance
         }
@@ -551,9 +557,9 @@ pub fn jump(game: &mut Game, id: CharId, mut x: i32, mut y: i32) -> bool {
         return true;
     }
     let (mut begin_x, mut begin_y) = (character.position_x, character.position_y);
-    let (dx, dy) = (x - begin_x, y - begin_y);
+    let (dx, dy) = (x.wrapping_sub(begin_x), y.wrapping_sub(begin_y));
 
-    character.direction = if dy.abs() >= dx.abs() {
+    character.direction = if dy.wrapping_abs() >= dx.wrapping_abs() {
         if dy >= 0 { DOWN } else { UP }
     } else if dx >= 0 {
         RIGHT
@@ -577,12 +583,12 @@ pub fn jump(game: &mut Game, id: CharId, mut x: i32, mut y: i32) -> bool {
     if map.loop_horizontal() && !(0..map.tiles_x()).contains(&x) {
         let old_x = x;
         x = map.round_x(x);
-        begin_x += x - old_x;
+        begin_x = begin_x.wrapping_add(x.wrapping_sub(old_x));
     }
     if map.loop_vertical() && !(0..map.tiles_y()).contains(&y) {
         let old_y = y;
         y = map.round_y(y);
-        begin_y += y - old_y;
+        begin_y = begin_y.wrapping_add(y.wrapping_sub(old_y));
     }
 
     let character = game.character_mut(id);
@@ -656,11 +662,11 @@ pub fn is_in_position(game: &Game, id: CharId, x: i32, y: i32) -> bool {
 pub fn screen_x(game: &Game, id: CharId) -> i32 {
     let map = &game.map;
     let mut x = game.character(id).sprite_x() / TILE_SIZE - map::display_x(game) / TILE_SIZE;
-    x += TILE_SIZE;
+    x = x.wrapping_add(TILE_SIZE);
     if map.loop_horizontal() {
         x = x.rem_euclid((map.tiles_x() * TILE_SIZE).max(1));
     }
-    x - TILE_SIZE / 2
+    x.wrapping_sub(TILE_SIZE / 2)
 }
 
 /// `virtual GetScreenY`: vehicles subtract their altitude.
@@ -669,13 +675,13 @@ pub fn screen_y(game: &Game, id: CharId, apply_jump: bool) -> i32 {
     let character = game.character(id);
     let mut y = character.sprite_y() / TILE_SIZE - map::display_y(game) / TILE_SIZE + TILE_SIZE;
     if apply_jump {
-        y -= character.jump_height();
+        y = y.wrapping_sub(character.jump_height());
     }
     if map.loop_vertical() {
         y = y.rem_euclid((map.tiles_y() * TILE_SIZE).max(1));
     }
     match id {
-        CharId::Vehicle(which) => y - game.vehicle(which).altitude(),
+        CharId::Vehicle(which) => y.wrapping_sub(game.vehicle(which).altitude()),
         _ => y,
     }
 }

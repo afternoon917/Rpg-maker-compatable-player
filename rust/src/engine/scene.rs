@@ -437,6 +437,7 @@ pub fn default_transition_out(game: &mut Game) {
 /// `start` or `continue_`, or an update. A continuation that waited runs before that in the
 /// same frame.
 pub fn main_function(game: &mut Game) {
+    game.scenes.map.teleports_in_frame = 0;
     if is_async_pending(game) {
         program::update(game, false);
         return;

@@ -6,8 +6,8 @@ use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::message;
 use crate::engine::pending_message::{ChoiceContinuation, ChoiceKind, PendingMessage};
-use crate::engine::terms::replace_placeholders;
 use crate::lcf::EventCommand;
+use crate::text::replace_placeholders;
 
 /// Lines of a page, and also the most choices
 const MAX_LINES: usize = 4;
@@ -116,13 +116,13 @@ fn new_event_message(game: &Game, id: InterpreterId) -> Option<PendingMessage> {
 /// `CommandStay`
 pub fn command_stay(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = [EventCommand::NO_STAY, EventCommand::END_INN];
-    (game.interpreter_mut(id)).command_option_generic(com.indent, OPTION_INN_STAY, &next)
+    (game.interpreter_mut(id)).command_option_generic(com.indent, OPTION_INN_STAY.into(), &next)
 }
 
 /// `CommandNoStay`
 pub fn command_no_stay(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = [EventCommand::END_INN];
-    (game.interpreter_mut(id)).command_option_generic(com.indent, OPTION_INN_NO_STAY, &next)
+    (game.interpreter_mut(id)).command_option_generic(com.indent, OPTION_INN_NO_STAY.into(), &next)
 }
 
 /// `CommandEndInn`
@@ -232,7 +232,7 @@ pub fn command_show_choice_option(game: &mut Game, id: InterpreterId, com: &Comm
         EventCommand::SHOW_CHOICE_OPTION,
         EventCommand::SHOW_CHOICE_END,
     ];
-    (game.interpreter_mut(id)).command_option_generic(com.indent, com.param(0) as u8, &next)
+    (game.interpreter_mut(id)).command_option_generic(com.indent, com.param(0), &next)
 }
 
 /// `CommandShowChoiceEnd`

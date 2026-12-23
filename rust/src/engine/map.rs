@@ -146,17 +146,22 @@ impl Map {
     }
 
     pub fn x_with_direction(&self, x: i32, direction: i32) -> i32 {
-        self.round_x(x + i32::from(direction == RIGHT) - i32::from(direction == LEFT))
+        let dx = i32::from(direction == RIGHT) - i32::from(direction == LEFT);
+        self.round_x(x.wrapping_add(dx))
     }
 
     pub fn y_with_direction(&self, y: i32, direction: i32) -> i32 {
-        self.round_y(y + i32::from(direction == DOWN) - i32::from(direction == UP))
+        let dy = i32::from(direction == DOWN) - i32::from(direction == UP);
+        self.round_y(y.wrapping_add(dy))
     }
 
     /// Chip IDs of the lower and the upper layer, `None` outside of the map.
     pub fn tile_index(&self, x: i32, y: i32) -> Option<usize> {
-        self.is_valid(x, y)
-            .then_some((x + y * self.tiles_x()) as usize)
+        if !self.is_valid(x, y) {
+            return None;
+        }
+        // Without a map (a start on map 0) the size is there but no tiles
+        Some((x + y * self.tiles_x()) as usize).filter(|&index| index < self.data.lower_layer.len())
     }
 
     pub fn set_need_refresh(&mut self, refresh: bool) {
@@ -282,8 +287,10 @@ pub fn setup(game: &mut Game, map: lcf::Map) {
     setup_permissions(game, info);
 
     let player = &game.player.data;
-    let x = player.base.position_x * SCREEN_TILE_SIZE - player.pan_current_x;
-    let y = player.base.position_y * SCREEN_TILE_SIZE - player.pan_current_y;
+    let x = player.base.position_x.wrapping_mul(SCREEN_TILE_SIZE);
+    let x = x.wrapping_sub(player.pan_current_x);
+    let y = player.base.position_y.wrapping_mul(SCREEN_TILE_SIZE);
+    let y = y.wrapping_sub(player.pan_current_y);
     set_position_x(game, x, true);
     set_position_y(game, y, true);
 
@@ -339,10 +346,24 @@ pub fn dispose(game: &mut Game) {
     map.panorama = SavePanorama::default();
 }
 
+/// Limits for the size of a map, far above what the editor makes (500 by 500).
+const MAX_SIDE: i32 = 1 << 16;
+const MAX_TILES: i64 = 1 << 22;
+const EDITOR_SIDE: i32 = 500;
+
 fn setup_common(game: &mut Game, mut data: lcf::Map) {
+    // A damaged size would ask for any amount of memory, and the original ends. Such a map
+    // becomes at most as large as the editor makes them.
+    let tiles = |data: &lcf::Map| i64::from(data.width.max(0)) * i64::from(data.height.max(0));
+    if tiles(&data) > MAX_TILES || data.width.max(data.height) > MAX_SIDE {
+        data.width = data.width.min(EDITOR_SIDE);
+        data.height = data.height.min(EDITOR_SIDE);
+    }
+    data.width = data.width.max(0);
+    data.height = data.height.max(0);
     // Tiles that do not exist become the first of their layer. A layer that is too short
     // for the size of the map gets the same tiles, so that no index is out of range.
-    let count = usize::try_from(data.width.max(0) * data.height.max(0)).unwrap_or(0);
+    let count = usize::try_from(tiles(&data)).unwrap_or(0);
     data.lower_layer.resize(count, BLOCK_E as i16);
     data.upper_layer.resize(count, BLOCK_F as i16);
     for tile in &mut data.lower_layer {
@@ -830,7 +851,11 @@ fn alert_encounter(game: &mut Game, troop_id: i32) -> bool {
 
 pub fn play_bgm(game: &mut Game) {
     let mut info = map_info(game, game.map_id());
-    while info.music_type == MapInfo::MUSIC_TYPE_PARENT {
+    // The original does not end for parents in a circle
+    for _ in 0..=game.env.tree.maps.len() {
+        if info.music_type != MapInfo::MUSIC_TYPE_PARENT {
+            break;
+        }
         let parent = map_info(game, info.parent_map);
         if parent.id == info.id {
             break;

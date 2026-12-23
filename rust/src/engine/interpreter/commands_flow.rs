@@ -229,7 +229,7 @@ fn is_actor_condition_met(game: &Game, actor_id: i32, com: &Command) -> bool {
 pub fn command_else_branch(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     game.interpreter_mut(id).command_option_generic(
         com.indent,
-        OPTION_BRANCH_ELSE,
+        OPTION_BRANCH_ELSE.into(),
         &[EventCommand::END_BRANCH],
     )
 }
@@ -264,7 +264,7 @@ pub fn command_break_loop(game: &mut Game, id: InterpreterId, com: &Command) -> 
     let has_bug = !game.env.is_patch_maniac();
     let interpreter = game.interpreter_mut(id);
     if !has_bug {
-        interpreter.skip_to_next_conditional(&[EventCommand::END_LOOP], com.indent - 1);
+        interpreter.skip_to_next_conditional(&[EventCommand::END_LOOP], com.indent.wrapping_sub(1));
         interpreter.set_index(interpreter.index() + 1);
         return true;
     }
@@ -345,7 +345,7 @@ pub fn command_call_event(game: &mut Game, id: InterpreterId, com: &Command) -> 
         _ => return true,
     };
     if let Some(event_id) = common {
-        match usize::try_from(event_id - 1) {
+        match usize::try_from(event_id.wrapping_sub(1)) {
             Ok(index) if index < game.map.common_events.len() => {
                 push_common_event(game, id, index, ExecutionType::Call);
             }

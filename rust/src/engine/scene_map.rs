@@ -33,12 +33,17 @@ pub struct SceneMap {
     pub music_before_inn: Music,
     /// What goes on after an inn or a quick teleport
     pub map_async_continuation: Option<Continuation>,
+    pub teleports_in_frame: u32,
 }
 
 /// Where the update of the map goes on, `None` from the start
 type At = Option<MapUpdateAsyncContext>;
 
 const THIS: SceneKind = SceneKind::Map;
+
+/// With more the maps send the party to each other without end. The original calls itself until
+/// the stack is full.
+const MAX_TELEPORTS_IN_FRAME: u32 = 1000;
 
 /// `GetRunForegroundEvents`
 fn runs_foreground_events(kind: TeleportType) -> bool {
@@ -206,6 +211,11 @@ fn start_pending_teleport(game: &mut Game, tp: TeleportParams) {
 }
 
 pub fn finish_pending_teleport(game: &mut Game, tp: TeleportParams) {
+    game.scenes.map.teleports_in_frame += 1;
+    if game.scenes.map.teleports_in_frame > MAX_TELEPORTS_IN_FRAME {
+        game.error(format_args!("Teleports without end between maps."));
+        return;
+    }
     player::perform_teleport(game);
     if game.report.error.is_none() {
         finish_pending_teleport2(game, None, tp);

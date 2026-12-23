@@ -13,6 +13,8 @@ pub struct WindowNumberInput {
     /// Stays when the window is closed without an answer.
     number: i64,
     digits_max: u32,
+    /// The largest number that can be given to the window
+    limit: i64,
     /// Digit under the cursor, 0 is the first one
     index: u32,
     /// The keys go to this window.
@@ -25,6 +27,7 @@ impl Default for WindowNumberInput {
         Self {
             number: 0,
             digits_max: 10,
+            limit: 9_999_999_999,
             index: 9,
             active: false,
             visible: false,
@@ -37,12 +40,21 @@ impl WindowNumberInput {
     pub fn set_max_digits(&mut self, digits: i32) {
         // The editor has up to 7; the original has no limit that works
         self.digits_max = digits.clamp(1, 18) as u32;
+        // In 64 bits as the original computes it: for damaged data with more than 18 digits
+        // it wraps, and can be -1
+        self.limit = 10i64.wrapping_pow(digits.max(1) as u32).wrapping_sub(1);
         self.index = self.digits_max - 1;
     }
 
     /// Also puts the cursor on the last digit.
     pub fn set_number(&mut self, number: i32) {
-        self.number = i64::from(number.unsigned_abs()).min(10i64.pow(self.digits_max) - 1);
+        let number = i64::from(number.unsigned_abs());
+        // Not `clamp`: the limit can be below 0
+        self.number = if number > self.limit {
+            self.limit
+        } else {
+            number
+        };
         self.index = self.digits_max - 1;
     }
 

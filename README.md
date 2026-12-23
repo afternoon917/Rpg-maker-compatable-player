@@ -82,7 +82,7 @@ python3 reference/check_setup.py "$@"  # 게임을 시작할 때 정하는 것: 
 
 ### 원본을 빌드하지 않고 비교
 
-`rust/app-cases/`에는 원본이 낸 결과 447건이 기록되어 있어, 원본을 빌드하지 않고도 몇 초 안에 비교할 수 있습니다.
+`rust/app-cases/`에는 원본이 낸 결과 471건이 기록되어 있어, 원본을 빌드하지 않고도 몇 초 안에 비교할 수 있습니다.
 위의 스크립트보다 적은 경우만 확인하므로 큰 변경 뒤에는 스크립트도 실행해 주세요.
 방법은 [rust/app-cases/README.md](rust/app-cases/README.md)에 있습니다.
 

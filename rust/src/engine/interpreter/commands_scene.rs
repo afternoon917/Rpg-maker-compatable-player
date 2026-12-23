@@ -54,21 +54,21 @@ pub fn command_victory_handler(game: &mut Game, id: InterpreterId, com: &Command
         EventCommand::END_BATTLE,
     ];
     game.interpreter_mut(id)
-        .command_option_generic(com.indent, VICTORY, next)
+        .command_option_generic(com.indent, VICTORY.into(), next)
 }
 
 /// `CommandEscapeHandler`
 pub fn command_escape_handler(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::DEFEAT_HANDLER, EventCommand::END_BATTLE];
     game.interpreter_mut(id)
-        .command_option_generic(com.indent, ESCAPE, next)
+        .command_option_generic(com.indent, ESCAPE.into(), next)
 }
 
 /// `CommandDefeatHandler`
 pub fn command_defeat_handler(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::END_BATTLE];
     game.interpreter_mut(id)
-        .command_option_generic(com.indent, DEFEAT, next)
+        .command_option_generic(com.indent, DEFEAT.into(), next)
 }
 
 /// `CommandEndBattle`
@@ -92,14 +92,14 @@ pub fn command_open_shop(game: &mut Game, id: InterpreterId, com: &Command) -> b
 pub fn command_transaction(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::NO_TRANSACTION, EventCommand::END_SHOP];
     game.interpreter_mut(id)
-        .command_option_generic(com.indent, TRANSACTION, next)
+        .command_option_generic(com.indent, TRANSACTION.into(), next)
 }
 
 /// `CommandNoTransaction`
 pub fn command_no_transaction(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::END_SHOP];
     game.interpreter_mut(id)
-        .command_option_generic(com.indent, NO_TRANSACTION, next)
+        .command_option_generic(com.indent, NO_TRANSACTION.into(), next)
 }
 
 /// `CommandEndShop`
