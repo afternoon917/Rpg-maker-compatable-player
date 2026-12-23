@@ -1,0 +1,25 @@
+[package]
+name = "easyrpg"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+description = "RPG Maker 2000/2003 compatible engine, ported from EasyRPG Player"
+publish = false
+
+[[bin]]
+name = "headless"
+path = "src/bin/headless.rs"
+
+[[bench]]
+name = "ops"
+harness = false
+
+[dependencies]
+delharc = { version = "0.8", default-features = false, features = ["std", "lh1", "lz"] }
+encoding_rs = "0.8"
+flate2 = "1.1"
+unicode-normalization = "0.1"
+
+[profile.release]
+debug = 1

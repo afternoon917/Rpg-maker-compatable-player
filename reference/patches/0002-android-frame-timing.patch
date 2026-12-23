@@ -116,7 +116,7 @@
  <resources>
      <!--GameBrowser Activity-->
 -    <string name="app_name" translatable="false">EasyRPG Player</string>
-+    <string name="app_name" translatable="false">EasyRPG C++ timing</string>
++    <string name="app_name" translatable="false">EasyRPG fixed</string>
      <string name="autodetect">Autodetect Region (Recommended)</string>
      <string name="west_europe">Western European</string>
      <string name="east_europe">Central/Eastern European</string>

@@ -1,5 +1,5 @@
 /*
- * Headless reference driver for the original EasyRPG Player.
+ * headless play: runs a game in the original EasyRPG Player without a screen.
  *
  * Links the unmodified engine (libretro target), drives it with a virtual clock
  * and writes one line of state per logical frame. The Rust engine has a driver
@@ -20,6 +20,7 @@
  *   --timing FILE      CPU time per frame in microseconds (not deterministic)
  *   --log FILE         engine log
  */
+#include "host.h"
 #include "platform/libretro/ui.h"
 #include "platform/libretro/clock.h"
 #include "bitmap.h"
@@ -260,15 +261,11 @@ int Usage(const char* why) {
 }
 } // namespace
 
-int main(int argc, char** argv) {
-	setenv("TZ", "UTC", 1);
-	tzset();
-	if (argc < 2 || std::strcmp(argv[1], "play") != 0) return Usage("unknown command");
-
+int PlayMain(int argc, char** argv) {
 	int max_frames = 20000;
 	std::set<int> dumps;
 	std::vector<std::string> args{"easyrpg-player"};
-	for (int i = 2; i < argc; ++i) {
+	for (int i = 0; i < argc; ++i) {
 		std::string a = argv[i];
 		auto value = [&]() -> std::string {
 			if (i + 1 >= argc) std::exit(Usage((a + " needs a value").c_str()));

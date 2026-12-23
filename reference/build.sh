@@ -3,7 +3,7 @@
 # the headless reference driver and the tools for the test data.
 #
 # Needs: cmake, ninja, a C++17 compiler and the development packages of fmt, ICU,
-# inih, pixman, libpng, expat, zlib and nlohmann-json.
+# inih, pixman, libpng, expat, zlib, lhasa and nlohmann-json.
 set -eu
 
 PLAYER=63a773fa5ac5de9138e4d592c0267e8bc34ac8a4
@@ -32,7 +32,9 @@ fetch EasyRPG/TestGame "$TESTGAME" testgame
 fetch libretro/libretro-common "$LIBRETRO_COMMON" libretro-common
 
 if [ ! -e "$work/player/.patched" ]; then
-	patch -d "$work/player" -p1 < "$here/patches/0001-reference-hooks.patch"
+	for name in 0001-reference-hooks 0003-fixes; do
+		patch -d "$work/player" -p1 < "$here/patches/$name.patch"
+	done
 	mkdir -p "$work/player/lib" "$work/player/builds/libretro/libretro-common"
 	cp -R "$work/liblcf" "$work/player/lib/liblcf"
 	cp -R "$work/libretro-common/." "$work/player/builds/libretro/libretro-common/"
@@ -41,8 +43,8 @@ fi
 
 cmake -S "$work/player" -B "$work/build/player" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 	-DPLAYER_TARGET_PLATFORM=libretro -DBUILD_SHARED_LIBS=OFF -DPLAYER_BUILD_LIBLCF=ON \
-	-DPLAYER_WITH_FREETYPE=OFF -DPLAYER_WITH_LHASA=OFF \
-	-DREFERENCE_HOST="$here/host/headless.cpp"
+	-DPLAYER_WITH_FREETYPE=OFF -DPLAYER_WITH_LHASA=ON \
+	-DREFERENCE_HOST="$here/host"
 cmake --build "$work/build/player" --target headless
 cmake -S "$work/liblcf" -B "$work/build/liblcf" -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	-DBUILD_SHARED_LIBS=OFF -DLIBLCF_ENABLE_TOOLS=ON -DLIBLCF_ENABLE_TESTS=OFF

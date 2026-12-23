@@ -1,0 +1,33 @@
+--- a/src/bitmap.cpp
++++ b/src/bitmap.cpp
+@@ -700,6 +700,17 @@
+ 	if (ox < 0) ox += src_rect.width  * ((-ox + src_rect.width  - 1) / src_rect.width);
+ 	if (oy < 0) oy += src_rect.height * ((-oy + src_rect.height - 1) / src_rect.height);
+ 
++	if (src_rect.x < 0 || src_rect.y < 0
++		|| src_rect.x + src_rect.width > src.GetWidth()
++		|| src_rect.y + src_rect.height > src.GetHeight()) {
++		// The image is smaller than src_rect: treat the missing part as transparent
++		// instead of reading outside of the image.
++		auto padded = Bitmap::Create(src_rect.width, src_rect.height, true);
++		padded->BlitFast(0, 0, src, src_rect, Opacity::Opaque());
++		TiledBlit(ox, oy, padded->GetRect(), *padded, dst_rect, opacity, blend_mode);
++		return;
++	}
++
+ 	auto src_bm = GetSubimage(src, src_rect);
+ 
+ 	pixman_image_set_repeat(src_bm.get(), PIXMAN_REPEAT_NORMAL);
+--- a/src/dynrpg_textplugin.cpp
++++ b/src/dynrpg_textplugin.cpp
+@@ -557,7 +557,9 @@
+ 
+ 		save_data.push_back(',');
+ 	}
+-	save_data.pop_back();
++	if (!save_data.empty()) {
++		save_data.pop_back();
++	}
+ 
+ 	return DynRpgPlugin::Save();
+ }
