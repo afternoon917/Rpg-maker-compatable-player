@@ -1,1 +1,26 @@
 //! Files of a game in a folder or an archive, found without regard to case.
+//!
+//! `View` is a folder, on the disk or inside an archive; `GameFiles` holds the
+//! rules by which a game's pictures, sounds and texts are searched in it.
+//!
+//! Not ported yet: the detection of the encoding of names in archives, writing, the
+//! folders of translations and of the RTP.
+
+mod archive;
+mod game;
+mod lzh;
+pub mod path;
+mod stream;
+mod tar;
+mod tree;
+mod view;
+mod zip;
+
+pub use game::{
+    Extensions, Game, GameFiles, ProjectType, find_games, guess_extensions, guess_map_extension,
+    is_easyrpg_project, is_major_updated, is_rpg2k_project, is_valid_project, open_easyrpg_archive,
+    project_type,
+};
+pub use stream::Stream;
+pub use tree::{Entry, Listing};
+pub use view::View;
