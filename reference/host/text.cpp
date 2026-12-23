@@ -5,12 +5,208 @@
  * terms of the GNU General Public License as published by the Free Software
  * Foundation, either version 3 of the License, or (at your option) any later
  * version.
+ *
+ * Usage: headless text COMMAND, the cases come line by line on stdin, texts and
+ * bytes as hex in both directions
+ *   decode ENC      bytes in the encoding -> UTF-8 (lcf::Encoder)
+ *   encode ENC      UTF-8 -> bytes in the encoding
+ *   normalize       UTF-8 -> lcf::ReaderUtil::Normalize
+ *   characters      bytes -> all characters that Utils::UTF8Next finds, but NUL
+ *   lines           bytes -> one line for each Utils::ReadLine, then "end"
+ *   placeholders    template, letters, value of each letter -> Utils::ReplacePlaceholders;
+ *                   separated by tabs, the letters are not in hex
+ *   ini FILE        kind, section, name, default; separated by tabs and not in hex.
+ *                   get and string print hex, integer, boolean, has, section and error
+ *                   (number of the first bad line) a number
+ *   encoding FILE   no stdin; prints the encoding that an RPG_RT.ini sets and the title
+ *                   of the game in it (read as 1252 when no encoding is set)
  */
 #include "host.h"
 
-#include <cstdio>
+#include "options.h"
+#include "utils.h"
+#include <lcf/encoder.h>
+#include <lcf/inireader.h>
+#include <lcf/reader_util.h>
 
-int TextMain(int, char**) {
-	std::fputs("headless text: not written yet\n", stderr);
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+int Digit(char c) {
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+	return -1;
+}
+
+bool FromHex(const std::string& hex, std::string& out) {
+	out.clear();
+	if (hex.size() % 2) return false;
+	for (size_t i = 0; i < hex.size(); i += 2) {
+		int hi = Digit(hex[i]), lo = Digit(hex[i + 1]);
+		if (hi < 0 || lo < 0) return false;
+		out += static_cast<char>(hi << 4 | lo);
+	}
+	return true;
+}
+
+void PrintHex(std::string_view bytes) {
+	static std::string line;
+	line.clear();
+	for (unsigned char c : bytes) {
+		line += "0123456789abcdef"[c >> 4];
+		line += "0123456789abcdef"[c & 15];
+	}
+	line += '\n';
+	std::fwrite(line.data(), 1, line.size(), stdout);
+}
+
+int Refused(const char* why) {
+	std::fprintf(stderr, "%s\n", why);
+	return 1;
+}
+
+// Calls f(line) for every line of stdin until one returns false.
+template <typename F>
+int EachLine(F&& f) {
+	std::ios::sync_with_stdio(false);
+	std::string line;
+	while (std::getline(std::cin, line)) {
+		if (!f(line)) return Refused("bad line");
+	}
+	return 0;
+}
+
+// Calls f(bytes) for every line of stdin.
+template <typename F>
+int EachHexLine(F&& f) {
+	std::string bytes;
+	return EachLine([&](const std::string& line) {
+		if (!FromHex(line, bytes)) return false;
+		f(bytes);
+		return true;
+	});
+}
+
+std::vector<std::string> Fields(const std::string& line) {
+	std::vector<std::string> fields(1);
+	for (char c : line) {
+		if (c == '\t') {
+			fields.emplace_back();
+		} else {
+			fields.back() += c;
+		}
+	}
+	return fields;
+}
+
+void Characters(const std::string& text) {
+	std::u32string found;
+	const char* iter = text.data();
+	const char* const end = iter + text.size();
+	while (iter != end) {
+		auto next = Utils::UTF8Next(iter, end);
+		if (next) found += static_cast<char32_t>(next.ch);
+		iter = next.next;
+	}
+	PrintHex(Utils::EncodeUTF(found));
+}
+
+void Lines(const std::string& data) {
+	std::istringstream stream(data);
+	std::string line;
+	while (Utils::ReadLine(stream, line)) PrintHex(line);
+	std::puts("end");
+}
+
+bool Placeholders(const std::string& line) {
+	auto fields = Fields(line);
+	if (fields.size() < 2) fields.resize(2);
+	std::string text;
+	if (!FromHex(fields[0], text)) return false;
+	std::vector<std::string> values(fields.size() - 2);
+	for (size_t i = 0; i < values.size(); ++i) {
+		if (!FromHex(fields[i + 2], values[i])) return false;
+	}
+	const std::vector<std::string_view> views(values.begin(), values.end());
+	PrintHex(Utils::ReplacePlaceholders(text, Span<const char>(fields[1].data(), fields[1].size()),
+		Span<const std::string_view>(views.data(), views.size())));
+	return true;
+}
+
+bool Query(const lcf::INIReader& ini, const std::string& line) {
+	const auto fields = Fields(line);
+	if (fields.size() != 4) return false;
+	const auto &kind = fields[0], &section = fields[1], &name = fields[2], &def = fields[3];
+	if (kind == "get") {
+		PrintHex(ini.Get(section, name, def));
+	} else if (kind == "string") {
+		PrintHex(ini.GetString(section, name, def));
+	} else if (kind == "integer") {
+		std::printf("%ld\n", ini.GetInteger(section, name, std::strtol(def.c_str(), nullptr, 10)));
+	} else if (kind == "boolean") {
+		std::printf("%d\n", ini.GetBoolean(section, name, def == "1"));
+	} else if (kind == "has") {
+		std::printf("%d\n", ini.HasValue(section, name));
+	} else if (kind == "section") {
+		std::printf("%d\n", ini.HasSection(section));
+	} else if (kind == "error") {
+		std::printf("%d\n", ini.ParseError());
+	} else {
+		return false;
+	}
+	return true;
+}
+
+int EncodingAndTitle(std::istream& file) {
+	const auto encoding = lcf::ReaderUtil::GetEncoding(file);
+	file.clear();
+	file.seekg(0);
+	// As in Player::CreateGameObjects
+	lcf::INIReader ini(file);
+	const auto title = lcf::ReaderUtil::Recode(
+		ini.Get("RPG_RT", "GameTitle", GAME_TITLE), encoding.empty() ? "1252" : encoding);
+	std::printf("%s\n%s\n", encoding.c_str(), title.c_str());
+	return 0;
+}
+} // namespace
+
+int TextMain(int argc, char** argv) {
+	const std::string command = argc > 0 ? argv[0] : "";
+	if (argc == 2 && (command == "decode" || command == "encode")) {
+		lcf::Encoder encoder(argv[1]);
+		if (!encoder.IsOk()) return Refused("unknown encoding");
+		// The names in liblcf are the other way round: Encode is "to UTF-8".
+		const bool decode = command == "decode";
+		return EachHexLine([&](std::string& text) {
+			if (decode) {
+				encoder.Encode(text);
+			} else {
+				encoder.Decode(text);
+			}
+			PrintHex(text);
+		});
+	}
+	if (argc == 1 && command == "normalize") {
+		return EachHexLine([](const std::string& text) { PrintHex(lcf::ReaderUtil::Normalize(text)); });
+	}
+	if (argc == 1 && command == "characters") return EachHexLine(Characters);
+	if (argc == 1 && command == "lines") return EachHexLine(Lines);
+	if (argc == 1 && command == "placeholders") return EachLine(Placeholders);
+	if (argc == 2 && (command == "ini" || command == "encoding")) {
+		std::ifstream file(argv[1], std::ios::binary);
+		if (!file) return Refused("cannot open the file");
+		if (command == "encoding") return EncodingAndTitle(file);
+		const lcf::INIReader ini(file);
+		return EachLine([&](const std::string& line) { return Query(ini, line); });
+	}
+	std::fputs("usage: headless text decode|encode ENC\n"
+		"       headless text normalize|characters|lines|placeholders\n"
+		"       headless text ini|encoding FILE\n", stderr);
 	return 2;
 }
