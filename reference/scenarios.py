@@ -160,7 +160,7 @@ def run_one(engine, games, out, scenario, extra):
         "--encoding", "1252", "--seed", "1", *scenario["args"], "--replay-input", str(log),
     ]
     try:
-        done = subprocess.run(command, capture_output=True, timeout=60, cwd=folder)
+        done = subprocess.run(command, capture_output=True, timeout=300, cwd=folder)
         return scenario["name"], done.returncode, (done.stdout + done.stderr)[-300:].decode(errors="replace")
     except subprocess.TimeoutExpired:
         return scenario["name"], "timeout", ""

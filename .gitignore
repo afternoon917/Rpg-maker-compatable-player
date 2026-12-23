@@ -8,3 +8,4 @@ local.properties
 *.keystore
 # Test game or a game of one's own, see README
 android/app/src/main/assets/game.zip
+__pycache__/

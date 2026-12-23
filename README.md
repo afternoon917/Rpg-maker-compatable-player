@@ -3,18 +3,20 @@
 EasyRPG Player(RPG Maker 2000/2003 호환 플레이어)의 Android용 엔진을 Rust로 옮기는 프로젝트입니다.
 Java 화면과 SDL3는 원본을 그대로 쓰고, 네이티브 라이브러리만 Rust로 바꿉니다.
 
-**아직 게임을 실행할 수 없습니다.** 지금 있는 것은 원본과 비교하기 위한 기준 프로그램과,
-Rust 라이브러리가 원본 앱 안에서 동작하는지 확인하는 시험 앱입니다.
+**아직 게임을 실행할 수 없습니다.** 데이터를 다루는 부분은 Rust로 옮겼지만(`rust/`), 맵·이벤트·화면·소리·전투는
+아직 없고 앱에도 연결하지 않았습니다. 그 밖에 원본과 비교하기 위한 기준 프로그램과,
+Rust 라이브러리가 원본 앱 안에서 동작하는지 확인하는 시험 앱이 있습니다.
 
 | 폴더 | 내용 |
 |---|---|
 | `android/` | 원본 앱의 Java 코드와 Gradle 빌드 |
 | `android/native/` | `libeasyrpg_android.so`, `libgamebrowser.so`를 만드는 Rust 코드 |
-| `reference/` | 원본 엔진을 화면 없이 돌리는 프로그램, 원본에 적용하는 패치, 비교용 시나리오, 원본의 연산 속도 기준값(`benchmarks.md`) |
+| `rust/` | Rust로 옮긴 엔진. 지금까지 옮긴 것: 게임 데이터 파일(데이터베이스, 맵, 세이브) 읽기와 쓰기, 글자 인코딩 변환, INI 파일 읽기, 폴더와 압축 파일(ZIP·LZH·TAR)에서 게임과 파일 찾기, 변수·스위치·난수, 그리기의 기본 부분. 함께 빌드되는 `headless`는 원본과 비교할 때 쓰는 명령줄 프로그램입니다 |
+| `reference/` | 원본 엔진을 화면 없이 돌리는 프로그램, 원본에 적용하는 패치, 비교용 시나리오와 검사 스크립트, 속도 비교 스크립트, 원본의 연산 속도와 비교 결과(`benchmarks.md`) |
 
 ## 시험 APK 빌드
 
-필요한 것: JDK 17 이상, Android SDK(platform 37, build-tools 37, NDK 28.2.13676358), Rust 1.85 이상,
+필요한 것: JDK 17 이상, Android SDK(platform 37, build-tools 37, NDK 28.2.13676358), Rust 1.86 이상,
 `rustup target add aarch64-linux-android`, `cargo install cargo-ndk --version 4.1.2 --locked`.
 
 ```sh
@@ -25,17 +27,74 @@ cd android
 `android/app/src/main/assets/game.zip`이 있으면 게임 목록 없이 바로 시작합니다. 시험 앱은 파일이 있는지만 확인합니다.
 같은 서명으로 계속 업데이트하려면 `TEST_STORE_FILE`, `TEST_STORE_PASSWORD`, `TEST_KEY_ALIAS`를 `-P`로 넘깁니다.
 
+## Rust 엔진 빌드와 검사
+
+Rust 1.95 이상이 필요합니다. 시험 APK에 필요한 버전보다 높습니다.
+
+```sh
+cd rust
+cargo build --release                        # rust/target/release/headless가 생김
+cargo test                                   # 자체 테스트
+cargo clippy --all-targets -- -D warnings    # 코드 검사
+```
+
 ## 원본 엔진과 비교
+
+아래 명령은 저장소 맨 위 폴더에서 실행합니다. `WORK_DIR`는 저장소 밖의 작업 폴더 경로로 바꿔 주세요.
+내려받은 원본, 빌드 결과, 비교 결과가 모두 그 안에 들어갑니다. Python 3이 필요하고, 그 밖에 필요한
+시스템 패키지는 `reference/build.sh` 맨 위에 적혀 있습니다.
 
 ```sh
 reference/build.sh WORK_DIR      # 원본을 받아 패치하고 빌드, TestGame 데이터를 XML로 변환
 reference/scenarios.py run --data WORK_DIR/xml --games WORK_DIR/testgame \
     --engine WORK_DIR/build/player/headless --out WORK_DIR/run-a
+# 두 번째 실행: 위의 run 명령에서 --out만 WORK_DIR/run-b로 바꿔 한 번 더 실행
 reference/scenarios.py compare WORK_DIR/run-a WORK_DIR/run-b
 ```
 
-프레임마다 난수, 위치, 스위치, 변수, 파티, 화면 상태 등을 한 줄로 기록하고 두 실행을 비교합니다.
-다르면 처음 달라진 프레임과 항목을 알려 줍니다.
+시나리오는 시험용 게임을 정해진 입력으로 자동 실행하는 것입니다. 프레임마다 난수, 위치, 스위치, 변수, 파티,
+화면 상태 등을 한 줄로 기록하고 두 실행을 비교합니다. 다르면 처음 달라진 프레임과 항목을 알려 줍니다.
+지금은 원본 엔진만 이렇게 실행할 수 있습니다.
+
+### 원본과 Rust 결과 비교
+
+Rust로 옮긴 부분은 검사 스크립트 네 개로 비교합니다. 같은 입력을 원본과 Rust의 `headless`에 주고 결과가 같은지 봅니다.
+위의 `reference/build.sh`와 `cargo build --release`를 먼저 실행해 주세요.
+
+```sh
+set -- --cpp WORK_DIR/build/player/headless --rust rust/target/release/headless --data WORK_DIR/testgame
+python3 reference/check_text.py "$@"   # 글자 인코딩, 파일 이름 비교 규칙, INI 파일
+python3 reference/check_files.py "$@"  # 폴더와 압축 파일에서 찾기
+python3 reference/check_ops.py "$@"    # 변수, 스위치, 난수, 그리기
+python3 reference/check_lcf.py "$@"    # 게임 데이터 파일 읽기와 쓰기
+```
+
+마지막 줄이 `0 different`로 끝나면 통과입니다. 그 위의 숫자는 참고용입니다. 일부러 망가뜨린 파일에서는
+원본이 비정상 종료하거나 엉뚱한 결과를 내기도 하는데, 그런 경우는 개수만 세고 실패로 치지 않습니다.
+
+- `check_lcf.py`에 `--saves WORK_DIR/run-a`를 더하면 시나리오가 만든 세이브 파일도 비교합니다.
+- `check_files.py`가 `the driver uses an old Lhasa`라고 알리면, 원본이 쓰는 LZH 라이브러리(Lhasa)가 0.6보다 오래되어
+  무작위로 만든 LZH 헤더는 비교하지 않았다는 뜻입니다.
+- 다른 옵션은 `--help`로 볼 수 있습니다.
+
+### 원본을 빌드하지 않고 비교
+
+`rust/app-cases/`에는 원본이 낸 결과 447건이 기록되어 있어, 원본을 빌드하지 않고도 몇 초 안에 비교할 수 있습니다.
+위의 스크립트보다 적은 경우만 확인하므로 큰 변경 뒤에는 스크립트도 실행해 주세요.
+방법은 [rust/app-cases/README.md](rust/app-cases/README.md)에 있습니다.
+
+### 연산 속도 비교
+
+변수, 스위치, 그리기의 속도를 원본과 비교합니다. 지금까지의 결과는 [reference/benchmarks.md](reference/benchmarks.md)에 있습니다. `reference/build.sh` 외에 clang과 Google Benchmark 개발 패키지가 필요합니다.
+다른 작업이 없을 때 실행해 주세요.
+
+```sh
+reference/build_bench.sh WORK_DIR                # 원본의 측정 프로그램 빌드
+(cd rust && cargo bench --bench ops --no-run)    # Rust의 측정 프로그램 빌드, 만들어진 파일 이름(ops-…)이 나옴
+python3 reference/bench_ops.py --cpp WORK_DIR/build/bench/headless --rust rust/target/release/deps/ops-…
+```
+
+마지막 명령의 `ops-…`는 두 번째 명령이 알려 준 이름으로 바꿔 주세요.
 
 ## 라이선스
 
