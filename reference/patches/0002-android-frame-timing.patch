@@ -1,0 +1,122 @@
+--- a/src/player.cpp
++++ b/src/player.cpp
+@@ -231,8 +231,46 @@
+ #endif
+ }
+ 
++// CPU time of the main thread per frame, split into game logic and drawing.
++// The values of the last 300 frames are sorted once and shown in the FPS overlay
++// and in the log as "middle/99th percentile/longest" in microseconds.
++std::string g_frame_timing;
++
++namespace {
++	struct FrameTiming {
++		static constexpr size_t window = 300;
++		std::vector<int64_t> update, draw;
++
++		static int64_t Now() {
++			timespec ts;
++			clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++			return ts.tv_sec * 1000000ll + ts.tv_nsec / 1000;
++		}
++
++		static std::string Summary(std::vector<int64_t>& v) {
++			std::sort(v.begin(), v.end());
++			auto last = v.size() - 1;
++			auto text = fmt::format("{}/{}/{}", v[last / 2], v[last * 99 / 100], v[last]);
++			v.clear();
++			return text;
++		}
++
++		void Add(int64_t update_us, int64_t draw_us) {
++			update.push_back(update_us);
++			draw.push_back(draw_us);
++			if (update.size() == window) {
++				auto u = Summary(update);
++				g_frame_timing = fmt::format("U {} D {}", u, Summary(draw));
++				Output::Info("Frame time {} us, scene {}", g_frame_timing,
++					Scene::instance ? Scene::scene_names[Scene::instance->type] : "-");
++			}
++		}
++	} frame_timing;
++}
++
+ void Player::MainLoop() {
+ 	Instrumentation::FrameScope iframe;
++	const auto timing_begin = FrameTiming::Now();
+ 
+ 	const auto frame_time = Game_Clock::now();
+ 	Game_Clock::OnNextFrame(frame_time);
+@@ -269,7 +307,9 @@
+ 		Input::UpdateSystem();
+ 	}
+ 
++	const auto timing_updated = FrameTiming::Now();
+ 	Player::Draw();
++	frame_timing.Add(timing_updated - timing_begin, FrameTiming::Now() - timing_updated);
+ 
+ 	Scene::old_instances.clear();
+ 
+--- a/src/fps_overlay.cpp
++++ b/src/fps_overlay.cpp
+@@ -30,6 +30,8 @@
+ 
+ static constexpr auto refresh_frequency = 1s;
+ 
++extern std::string g_frame_timing;
++
+ FpsOverlay::FpsOverlay() :
+ 	Drawable(Priority_Overlay + 100, Drawable::Flags::Global)
+ {
+@@ -40,7 +42,7 @@
+ 
+ void FpsOverlay::UpdateText() {
+ 	auto fps = Utils::RoundTo<int>(Game_Clock::GetFPS());
+-	text = fmt::format("FPS: {}", fps);
++	text = fmt::format("FPS: {} {}", fps, g_frame_timing);
+ 
+ 	if (Game_Clock::GetTargetGameFps() != DEFAULT_FPS) {
+ 		text += fmt::format(" | TPS: {}", Game_Clock::GetTargetGameFps());
+--- a/builds/android/app/build.gradle
++++ b/builds/android/app/build.gradle
+@@ -8,7 +8,7 @@
+         prefab = true
+     }
+     defaultConfig {
+-        applicationId "org.easyrpg.player"
++        applicationId "org.easyrpg.player.cppref"
+         compileSdkVersion 37
+         minSdkVersion 23
+         targetSdkVersion 37
+@@ -16,6 +16,12 @@
+         versionCode Integer.parseInt(VERSION_CODE)
+     }
+     signingConfigs {
++        test {
++            storeFile file(TEST_STORE_FILE)
++            storePassword TEST_STORE_PASSWORD
++            keyAlias TEST_KEY_ALIAS
++            keyPassword TEST_STORE_PASSWORD
++        }
+         release {
+             storeFile file(RELEASE_STORE_FILE)
+             storePassword RELEASE_STORE_PASSWORD
+@@ -25,6 +31,7 @@
+     }
+     buildTypes {
+         debug {
++            signingConfig = signingConfigs.test
+             ndk {
+                 abiFilters = []
+                 abiFilters.addAll(ABI_FILTERS_DEBUG.split(','))
+--- a/builds/android/app/src/main/res/values/strings.xml
++++ b/builds/android/app/src/main/res/values/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <!--GameBrowser Activity-->
+-    <string name="app_name" translatable="false">EasyRPG Player</string>
++    <string name="app_name" translatable="false">EasyRPG C++ timing</string>
+     <string name="autodetect">Autodetect Region (Recommended)</string>
+     <string name="west_europe">Western European</string>
+     <string name="east_europe">Central/Eastern European</string>

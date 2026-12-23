@@ -1,0 +1,336 @@
+/*
+ * Headless reference driver for the original EasyRPG Player.
+ *
+ * Links the unmodified engine (libretro target), drives it with a virtual clock
+ * and writes one line of state per logical frame. The Rust engine has a driver
+ * with the same command line and the same output, so both can be compared.
+ *
+ * This file is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version.
+ *
+ * Usage: headless play [driver options] [EasyRPG Player options]
+ *   --trace FILE       per-frame trace
+ *   --layers LIST      state, pixels or state,pixels (default: state)
+ *   --state-every N    write the save data hashes only every N frames (default: 1)
+ *   --max-frames N     stop with exit code 3 after N frames (default: 20000)
+ *   --dump-frame N     write FILE.N.xml (state) and FILE.N.ppm (screen); repeatable
+ *   --coverage FILE    event command codes that were executed, with counts
+ *   --timing FILE      CPU time per frame in microseconds (not deterministic)
+ *   --log FILE         engine log
+ */
+#include "platform/libretro/ui.h"
+#include "platform/libretro/clock.h"
+#include "bitmap.h"
+#include "game_actor.h"
+#include "game_actors.h"
+#include "game_battle.h"
+#include "game_enemy.h"
+#include "game_enemyparty.h"
+#include "game_map.h"
+#include "game_party.h"
+#include "game_pictures.h"
+#include "game_player.h"
+#include "game_screen.h"
+#include "game_strings.h"
+#include "game_switches.h"
+#include "game_system.h"
+#include "game_targets.h"
+#include "game_variables.h"
+#include "game_windows.h"
+#include "main_data.h"
+#include "output.h"
+#include "player.h"
+#include "rand.h"
+#include "scene.h"
+#include <lcf/lsd/reader.h>
+#include <lcf/rpg/save.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <unistd.h>
+
+// 2020-01-01 00:00:00 UTC. The executable's definition wins over libc's, so
+// saves, the logo and date variables see the same moment in every run.
+extern "C" time_t time(time_t* out) noexcept {
+	constexpr time_t fixed = 1577836800;
+	if (out) *out = fixed;
+	return fixed;
+}
+
+// Set by reference/patches/0001-reference-hooks.patch
+extern void (*g_reference_command_hook)(int code);
+
+namespace {
+constexpr int64_t kFrameUsec = 16666;
+constexpr int kExitFrameLimit = 3;
+
+std::ofstream trace, timing, log_out;
+std::map<int, uint64_t> coverage;
+bool shutdown_requested = false;
+bool layer_state = true, layer_pixels = false;
+int state_every = 1;
+std::string trace_path, coverage_path;
+char config_dir[] = "/tmp/rpg-headless-XXXXXX";
+
+struct Screen {
+	const uint8_t* data = nullptr;
+	unsigned w = 0, h = 0;
+	size_t pitch = 0;
+} screen;
+
+struct Fnv {
+	uint64_t h = 0xcbf29ce484222325ull;
+	void Add(const void* p, size_t n) {
+		auto* b = static_cast<const uint8_t*>(p);
+		for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 0x100000001b3ull;
+	}
+	void AddWord(uint32_t v) { h = (h ^ v) * 0x100000001b3ull; }
+};
+
+bool Environment(unsigned cmd, void* data) {
+	switch (cmd) {
+		case RETRO_ENVIRONMENT_GET_VARIABLE:
+			static_cast<retro_variable*>(data)->value = "Disabled";
+			return true;
+		case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+			*static_cast<bool*>(data) = false;
+			return true;
+		case RETRO_ENVIRONMENT_SET_GEOMETRY:
+			return true;
+		case RETRO_ENVIRONMENT_SHUTDOWN:
+			shutdown_requested = true;
+			return true;
+	}
+	return false;
+}
+
+void Video(const void* data, unsigned w, unsigned h, size_t pitch) {
+	screen = {static_cast<const uint8_t*>(data), w, h, pitch};
+}
+int16_t InputState(unsigned, unsigned, unsigned, unsigned) { return 0; }
+void InputPoll() {}
+
+void Log(LogLevel lvl, std::string const& msg, LogCallbackUserData) {
+	if (log_out) log_out << static_cast<int>(lvl) << ' ' << msg << '\n';
+	if (lvl == LogLevel::Error && trace) trace << "ERROR " << msg << '\n' << std::flush;
+}
+
+lcf::EngineVersion Engine() {
+	return Player::IsRPG2k3() ? lcf::EngineVersion::e2k3 : lcf::EngineVersion::e2k;
+}
+
+void FillAll(lcf::rpg::Save& s) {
+	s.party_location = Main_Data::game_player->GetSaveData();
+	Game_Map::PrepareSave(s);
+	s.targets = Main_Data::game_targets->GetSaveData();
+	s.system = Main_Data::game_system->GetSaveData();
+	s.system.switches = Main_Data::game_switches->GetData();
+	s.system.variables = Main_Data::game_variables->GetData();
+	s.system.maniac_strings = Main_Data::game_strings->GetLcfData();
+	s.inventory = Main_Data::game_party->GetSaveData();
+	s.actors = Main_Data::game_actors->GetSaveData();
+	s.screen = Main_Data::game_screen->GetSaveData();
+	s.pictures = Main_Data::game_pictures->GetSaveData();
+	s.easyrpg_data.windows = Main_Data::game_windows->GetSaveData();
+}
+
+// The state is written like a saved game, once per frame, and every top level
+// chunk of that file gets its own hash. The bytes are fully defined by the file
+// format and the chunk number tells which subsystem went wrong:
+//   65 system (switches, variables)  66 screen     67 pictures   68 party position
+//   69 6a 6b vehicles                6c actors     6d inventory  6e teleport targets
+//   6f map events                    72 73 running events        c8 EasyRPG extras
+void TraceSave() {
+	lcf::rpg::Save save;
+	FillAll(save);
+	std::ostringstream os;
+	lcf::LSD_Reader::Save(os, save, Engine(), "UTF-8");
+	const auto bytes = os.str();
+	size_t pos = 0;
+	auto number = [&]() {
+		uint32_t v = 0;
+		while (pos < bytes.size()) {
+			auto c = static_cast<uint8_t>(bytes[pos++]);
+			v = (v << 7) | (c & 0x7f);
+			if (!(c & 0x80)) break;
+		}
+		return v;
+	};
+	pos += number(); // file header
+	trace << std::hex;
+	while (pos < bytes.size()) {
+		auto id = number();
+		if (id == 0) break;
+		size_t size = std::min<size_t>(number(), bytes.size() - pos);
+		Fnv f;
+		f.Add(bytes.data() + pos, size);
+		pos += size;
+		trace << ' ' << id << '=' << f.h;
+	}
+	trace << std::dec;
+}
+
+void TraceBattler(const char* tag, int id, const Game_Battler& b) {
+	Fnv st;
+	for (int16_t v : b.GetStates()) st.Add(&v, sizeof v);
+	trace << ' ' << tag << id << '=' << b.GetHp() << '/' << b.GetSp() << '/' << b.GetAtbGauge()
+		<< '/' << b.IsHidden() << '/' << std::hex << (st.h & 0xffffffff) << std::dec;
+}
+
+void TraceState(int frame) {
+	auto rng = Rand::GetRNG();
+	trace << " scene=" << (Scene::instance ? Scene::scene_names[Scene::instance->type] : "-");
+	trace << " rng=" << std::hex << rng() << std::dec;
+	if (!Main_Data::game_system || !Main_Data::game_player || !Scene::Find(Scene::Map)) return;
+
+	trace << " gf=" << Main_Data::game_system->GetFrameCounter();
+	trace << " map=" << Game_Map::GetMapId() << ':' << Main_Data::game_player->GetX() << ',' << Main_Data::game_player->GetY();
+	if (frame % state_every == 0) TraceSave();
+
+	if (Scene::instance && Scene::instance->type == Scene::Battle) {
+		for (auto* a : Main_Data::game_party->GetActors()) TraceBattler("a", a->GetId(), *a);
+		int i = 0;
+		for (auto* e : Main_Data::game_enemyparty->GetEnemies()) TraceBattler("e", ++i, *e);
+	}
+}
+
+void TracePixels() {
+	Fnv f;
+	for (unsigned y = 0; y < screen.h && screen.data; ++y) {
+		auto* row = reinterpret_cast<const uint32_t*>(screen.data + y * screen.pitch);
+		for (unsigned x = 0; x < screen.w; ++x) {
+			f.AddWord(row[x] & 0xffffff);
+		}
+	}
+	trace << " px=" << screen.w << 'x' << screen.h << ':' << std::hex << f.h << std::dec;
+}
+
+void Dump(int frame) {
+	auto base = trace_path + "." + std::to_string(frame);
+	if (Main_Data::game_player && Scene::Find(Scene::Map)) {
+		lcf::rpg::Save save;
+		FillAll(save);
+		std::ofstream xml(base + ".xml", std::ios::binary);
+		lcf::LSD_Reader::SaveXml(xml, save, Engine());
+	}
+	std::ofstream ppm(base + ".ppm", std::ios::binary);
+	ppm << "P6\n" << screen.w << ' ' << screen.h << "\n255\n";
+	for (unsigned y = 0; y < screen.h && screen.data; ++y) {
+		auto* row = reinterpret_cast<const uint32_t*>(screen.data + y * screen.pitch);
+		for (unsigned x = 0; x < screen.w; ++x) {
+			char rgb[3] = {char(row[x] >> 16), char(row[x] >> 8), char(row[x])};
+			ppm.write(rgb, 3);
+		}
+	}
+}
+
+int64_t CpuUsec() {
+	timespec ts;
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+	return ts.tv_sec * 1000000ll + ts.tv_nsec / 1000;
+}
+
+// Also runs when the engine ends the process itself after a fatal error.
+void Finish() {
+	trace.flush();
+	timing.flush();
+	log_out.flush();
+	if (!coverage_path.empty()) {
+		std::ofstream out(coverage_path);
+		for (auto& [code, n] : coverage) out << code << ' ' << n << '\n';
+	}
+	rmdir(config_dir);
+}
+
+int Usage(const char* why) {
+	std::fprintf(stderr, "headless: %s\nusage: headless play --trace FILE [--layers state,pixels] [player options]\n", why);
+	return 2;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+	setenv("TZ", "UTC", 1);
+	tzset();
+	if (argc < 2 || std::strcmp(argv[1], "play") != 0) return Usage("unknown command");
+
+	int max_frames = 20000;
+	std::set<int> dumps;
+	std::vector<std::string> args{"easyrpg-player"};
+	for (int i = 2; i < argc; ++i) {
+		std::string a = argv[i];
+		auto value = [&]() -> std::string {
+			if (i + 1 >= argc) std::exit(Usage((a + " needs a value").c_str()));
+			return argv[++i];
+		};
+		if (a == "--trace") trace_path = value();
+		else if (a == "--layers") {
+			auto v = value();
+			layer_state = v.find("state") != std::string::npos;
+			layer_pixels = v.find("pixels") != std::string::npos;
+		}
+		else if (a == "--state-every") state_every = std::max(1, std::atoi(value().c_str()));
+		else if (a == "--max-frames") max_frames = std::atoi(value().c_str());
+		else if (a == "--dump-frame") dumps.insert(std::atoi(value().c_str()));
+		else if (a == "--coverage") coverage_path = value();
+		else if (a == "--timing") timing.open(value());
+		else if (a == "--log") log_out.open(value());
+		else args.push_back(a);
+	}
+	if (trace_path.empty()) return Usage("--trace is required");
+	trace.open(trace_path, std::ios::binary);
+	if (!trace) return Usage("cannot write the trace file");
+
+	// An empty configuration folder of its own keeps the user's settings out.
+	if (!mkdtemp(config_dir)) return Usage("cannot create a configuration folder");
+	std::atexit(Finish);
+	args.insert(args.end(), {"--config-path", config_dir, "--no-audio", "--no-log-color"});
+
+	LibretroUi::environ_cb = Environment;
+	LibretroUi::input_poll_cb = InputPoll;
+	LibretroUi::SetRetroVideoCallback(Video);
+	LibretroUi::SetRetroInputStateCallback(InputState);
+	Output::SetLogCallback(Log);
+	Output::IgnorePause(true);
+	g_reference_command_hook = [](int code) { ++coverage[code]; };
+
+	Player::Init(args);
+	Player::Run(); // returns at once on this target
+
+	int exit_code = 0;
+	int frame = 0;
+	while (true) {
+		if (frame >= max_frames) {
+			trace << "FRAME LIMIT\n";
+			exit_code = kExitFrameLimit;
+			break;
+		}
+		LibretroClock::time_in_microseconds += kFrameUsec;
+		auto begin = CpuUsec();
+		Player::MainLoop();
+		auto used = CpuUsec() - begin;
+		if (!DisplayUi || shutdown_requested) break;
+		++frame;
+		trace << "F " << frame;
+		if (layer_state) TraceState(frame);
+		if (layer_pixels) TracePixels();
+		trace << '\n';
+		if (timing) timing << frame << ' ' << Scene::scene_names[Scene::instance->type] << ' ' << used << '\n';
+		if (dumps.count(frame)) Dump(frame);
+	}
+	trace << "END " << frame << '\n';
+	Finish();
+	// Skip static destructors: the engine is already shut down.
+	std::_Exit(exit_code);
+}
