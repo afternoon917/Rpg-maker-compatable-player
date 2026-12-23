@@ -46,6 +46,7 @@ pub struct View {
 impl View {
     /// The disk; relative paths start at the current folder. `encoding` is the one
     /// of names in archives that are not marked as UTF-8, `None` stands for UTF-8.
+    /// Bytes that are not valid there become U+FFFD, so that names stay different.
     ///
     /// The original detects the encoding for each archive. When that is ported,
     /// it belongs into `Zip::open` and `Lzh::open`.
@@ -54,7 +55,7 @@ impl View {
             kind: Kind::Disk,
             name: String::new(),
             parent: None,
-            encoding,
+            encoding: encoding.filter(|encoding| !encoding.is_utf8()),
             cache: RefCell::default(),
         };
         Self {

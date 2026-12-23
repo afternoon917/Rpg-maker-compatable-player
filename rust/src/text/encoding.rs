@@ -26,13 +26,16 @@ enum Kind {
 impl Encoding {
     /// `name` is a Windows code page such as `1252` or `932`, or a name such as `UTF-8`
     /// or one that liblcf itself uses, such as `windows-949-2000`.
+    ///
+    /// `None` for an empty name too: liblcf does not convert the texts then, but the
+    /// player takes it for an encoding that has to be detected.
     pub fn for_name(name: &str) -> Option<Self> {
         // Like ICU, compare only letters and digits, without case
         let plain = |name: &str| {
             let name = name.replace(|c: char| !c.is_ascii_alphanumeric(), "");
             name.to_ascii_lowercase()
         };
-        if name.is_empty() || name == "65001" || plain(name) == "utf8" {
+        if name == "65001" || plain(name) == "utf8" {
             return Some(Self(Kind::Utf8));
         }
         let key = match atoi(name.as_bytes()) {
@@ -49,6 +52,11 @@ impl Encoding {
                     || page.names.iter().any(|&name| key == plain(name))
             })
             .map(|page| Self(Kind::Page(page)))
+    }
+
+    /// Whether this is UTF-8 in either form.
+    pub fn is_utf8(&self) -> bool {
+        !matches!(self.0, Kind::Page(_))
     }
 
     /// Text of `bytes`. An invalid sequence becomes a replacement character: U+FFFD, or
@@ -446,7 +454,7 @@ mod tests {
         assert_eq!(named(&encoding_name(932)).encode("カ"), [0x83, 0x4a]);
         assert_eq!(named("Windows-1252").decode(b"\x80"), "€");
         assert_eq!(encoding_name(0), "");
-        for unknown in ["0", "1", "-932", "auto", "---", "99999999999"] {
+        for unknown in ["", "0", "1", "-932", "auto", "---", "99999999999"] {
             assert!(Encoding::for_name(unknown).is_none(), "{unknown}");
         }
     }
@@ -458,7 +466,7 @@ mod tests {
             named("windows-65001").decode(b"\xea\xb0\x80\xff"),
             "가\u{fffd}"
         );
-        assert_eq!(named("").encode("가"), "가".as_bytes());
+        assert_eq!(named("utf8").encode("가"), "가".as_bytes());
     }
 
     #[test]

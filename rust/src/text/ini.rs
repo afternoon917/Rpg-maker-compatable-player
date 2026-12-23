@@ -124,10 +124,12 @@ impl Ini {
         self.sections.contains(section.as_bytes())
     }
 
-    /// Name of the encoding that `RPG_RT.ini` sets for the game, empty when it sets none.
-    /// It is a number there; a name such as `UTF-8` is ignored.
-    pub fn encoding(&self) -> String {
-        encoding_name(self.get("EasyRPG", "Encoding").map_or(0, atoi))
+    /// Name of the encoding that `RPG_RT.ini` sets for the game. It is a number there; a
+    /// name such as `UTF-8` is ignored. `None` when it sets none: most games do not, and
+    /// the encoding has to be detected.
+    pub fn encoding(&self) -> Option<String> {
+        let code_page = atoi(self.get("EasyRPG", "Encoding")?);
+        (code_page != 0).then(|| encoding_name(code_page))
     }
 
     /// Title of the game in `RPG_RT.ini`.
@@ -169,8 +171,8 @@ mod tests {
               [EasyRPG]\nEncoding=949\n",
         );
         assert_eq!(ini.error_line(), 0);
-        assert_eq!(ini.encoding(), "windows-949-2000");
-        let korean = Encoding::for_name(&ini.encoding()).unwrap();
+        assert_eq!(ini.encoding().unwrap(), "windows-949-2000");
+        let korean = Encoding::for_name("windows-949-2000").unwrap();
         assert_eq!(ini.game_title(korean).unwrap(), "가");
         assert_eq!(ini.get_integer("rpg_rt", "winw"), Some(640));
         assert_eq!(ini.get_boolean("RPG_RT", "full"), Some(true));
@@ -183,6 +185,7 @@ mod tests {
         let ini = Ini::parse(b"a=1\n b ; no comment here\nA=\n[open\nnothing\n[s] x\n =2\nc=;3");
         assert_eq!(ini.get("", "a").unwrap(), b"1\nb ; no comment here\n");
         assert_eq!(ini.error_line(), 4);
+        assert_eq!(ini.encoding(), None);
         assert_eq!(ini.get("s", "").unwrap(), b"2");
         assert_eq!(ini.get("s", "c").unwrap(), b";3");
         assert_eq!(ini.get_string("s", "d"), None);

@@ -29,7 +29,7 @@ fn convert(text: &str, change: impl Fn(&str) -> String) -> String {
     result
 }
 
-/// Characters that Unicode 15.1, the version of the original's ICU 74, does not have and
+/// Characters that Unicode 15.1 (ICU 74, in the reference build on the PC) does not have and
 /// that therefore stay as they are. Rust and `unicode-normalization` have newer tables.
 /// Only those that would change or influence their neighbours are listed.
 fn is_too_new(character: char) -> bool {

@@ -59,6 +59,7 @@ impl Zip {
     fn read_directory(&mut self, offset: u32, encoding: Option<Encoding>) -> io::Result<()> {
         let stream = self.stream.get_mut();
         stream.seek(SeekFrom::Start(offset.into()))?;
+        let cp437 = Encoding::for_name("437");
         loop {
             let mut header = [0; 46];
             stream.read_exact(&mut header)?;
@@ -87,9 +88,9 @@ impl Zip {
                 continue;
             }
             self.contents.add_file(&path, location);
-            if encoding.is_some() {
-                self.cp437
-                    .insert(decode_cp437(&name).replace('\\', "/"), location);
+            if let Some(cp437) = cp437.filter(|_| encoding.is_some()) {
+                let name = cp437.decode(&name).replace('\\', "/");
+                self.cp437.insert(name, location);
             }
         }
     }
@@ -214,32 +215,9 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-/// Code page 437 as ICU decodes it, which swaps three control characters.
-fn decode_cp437(bytes: &[u8]) -> String {
-    const HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐\
-                        └┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσμτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
-    let high: Vec<char> = HIGH.chars().collect();
-    let decode = |&byte: &u8| match byte {
-        0x1a => '\x1c',
-        0x1c => '\x7f',
-        0x7f => '\x1a',
-        0x80.. => high[usize::from(byte) - 0x80],
-        _ => char::from(byte),
-    };
-    bytes.iter().map(decode).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cp437_has_all_characters() {
-        let all: Vec<u8> = (0..=255).collect();
-        let text: Vec<char> = decode_cp437(&all).chars().collect();
-        assert_eq!(text.len(), 256);
-        assert_eq!((text[0x80], text[0xe1], text[0xff]), ('Ç', 'ß', '\u{a0}'));
-    }
 
     #[test]
     fn inflate_checks_the_size() {

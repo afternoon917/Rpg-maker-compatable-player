@@ -101,7 +101,8 @@ impl Lzh {
         self.contents.list(path)
     }
 
-    /// Unpacks a file. Its checksum is not compared.
+    /// Unpacks a file. Its checksum is not compared. Unlike in the original, a file with
+    /// a damaged code cannot be opened at all; it would get what was unpacked until then.
     pub fn read(&self, path: &str) -> io::Result<Stream> {
         let file = self.contents.file(path).ok_or(io::ErrorKind::NotFound)?;
         check_size(file.size)?;

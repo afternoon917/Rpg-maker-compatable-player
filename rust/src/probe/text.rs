@@ -41,8 +41,8 @@ pub fn run(args: &[String]) -> Outcome {
         ["encoding", file] => {
             let ini = Ini::parse(&std::fs::read(file)?);
             let name = ini.encoding();
-            println!("{name}");
-            let used = if name.is_empty() { "1252" } else { &name };
+            println!("{}", name.as_deref().unwrap_or_default());
+            let used = name.as_deref().unwrap_or("1252");
             let title = Encoding::for_name(used).map_or(Some(String::new()), |e| ini.game_title(e));
             println!("{}", title.as_deref().unwrap_or("EasyRPG Player"));
             Ok(())
@@ -61,6 +61,8 @@ fn refused(why: &str) -> Failure {
 }
 
 fn encoding(name: &str) -> Result<Encoding, Failure> {
+    // liblcf leaves texts as they are without a name
+    let name = if name.is_empty() { "UTF-8" } else { name };
     Encoding::for_name(name).ok_or_else(|| refused("unknown encoding"))
 }
 
