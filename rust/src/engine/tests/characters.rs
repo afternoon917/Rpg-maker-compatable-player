@@ -1,15 +1,15 @@
 //! Commands for characters, the system and other scenes.
 
 use super::*;
-use std::io::Write;
+use crate::engine::interpreter::commands_scene::request_main_menu;
+use crate::gfx::image::files;
 
 use EventCommand as C;
 use EventPage as P;
 
 /// The commands with a frame after each, so that the trace shows what every one does
 fn slowly(commands: Vec<EventCommand>) -> Vec<EventCommand> {
-    let wait = || command(C::WAIT, &[0]);
-    let mut slow: Vec<_> = commands.into_iter().flat_map(|c| [c, wait()]).collect();
+    let mut slow: Vec<_> = commands.into_iter().flat_map(|c| [c, wait(0)]).collect();
     slow.push(command(C::ERASE_EVENT, &[]));
     slow
 }
@@ -21,16 +21,6 @@ fn script(commands: Vec<EventCommand>) -> Event {
 
 fn named(code: i32, name: &str, parameters: &[i32]) -> EventCommand {
     text_command(code, 0, name, parameters)
-}
-
-fn set_variable(id: i32, value: i32) -> EventCommand {
-    command(C::CONTROL_VARS, &[0, id, id, 0, 0, value, 0])
-}
-
-fn database_of(ldb_id: i32) -> Database {
-    let mut database = database();
-    database.system.ldb_id = ldb_id;
-    database
 }
 
 /// Every command that changes what the system remembers
@@ -327,29 +317,8 @@ fn troops(database: &mut Database) {
 
 /// A system graphic: the original crashes in the save menu of a game without one
 fn system_graphic(database: &mut Database) -> (&'static str, Vec<u8>) {
-    let (width, height) = (160u32, 80u32);
-    let row = [&[0u8][..], &[64; 160 * 3]].concat();
-    let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), Default::default());
-    for _ in 0..height {
-        zlib.write_all(&row).unwrap();
-    }
-    let header = [width.to_be_bytes(), height.to_be_bytes()].concat();
-    let chunks = [
-        (b"IHDR", [header, vec![8, 2, 0, 0, 0]].concat()),
-        (b"IDAT", zlib.finish().unwrap()),
-        (b"IEND", Vec::new()),
-    ];
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    for (kind, data) in chunks {
-        let checked = [&kind[..], &data].concat();
-        let mut crc = flate2::Crc::new();
-        crc.update(&checked);
-        png.extend((data.len() as u32).to_be_bytes());
-        png.extend(&checked);
-        png.extend(crc.sum().to_be_bytes());
-    }
     database.system.system_name = "window".into();
-    ("System/window.png", png)
+    ("System/window.png", files::png(160, 80))
 }
 
 /// Plays a script that asks for a scene, and tells which one
@@ -539,7 +508,6 @@ fn menu_key() {
 #[test]
 fn questions_about_music() {
     let ticks = |variable| command(C::CONTROL_VARS, &[0, variable, variable, 0, 7, 8, 0]);
-    let wait = |tenths| command(C::WAIT, &[tenths]);
     // Adds 1 to `variable` when the music has played once, to the next one when not
     let ask = |variable| {
         [
@@ -599,7 +567,7 @@ fn pages_of_timers() {
     ];
     let watcher = |id, second: bool| {
         let mut watcher = event(id, id, 5, P::TRIGGER_ACTION, Vec::new());
-        let mut page = event(id, id, 5, P::TRIGGER_PARALLEL, vec![count(id), wait_long()]);
+        let mut page = event(id, id, 5, P::TRIGGER_PARALLEL, vec![count(id), wait(100)]);
         let mut page = page.pages.remove(0);
         page.id = 2;
         page.condition.flags.timer = !second;
@@ -623,10 +591,6 @@ fn pages_of_timers() {
     }
 }
 
-fn wait_long() -> EventCommand {
-    command(C::WAIT, &[100])
-}
-
 /// Scenes that need an actor
 #[test]
 fn name_input() {
@@ -647,23 +611,17 @@ fn name_input() {
     }
 }
 
-#[cfg(test)]
-mod without_original {
-    use super::*;
-    use crate::engine::interpreter::commands_scene::request_main_menu;
-
-    /// The patch "direct menu" takes the subscreen from a variable
-    #[test]
-    fn direct_menu_patch() {
-        let mut game = game(Vec::new());
-        game.env.config.patch_direct_menu = 1;
-        game.variables.range_mut(1, 1).fill(1);
-        assert!(request_main_menu(&mut game));
-        // No scene on the stack keeps the request; an invalid actor is refused
-        game.variables.range_mut(1, 1).fill(2);
-        game.variables.range_mut(2, 1).fill(-99);
-        assert!(!request_main_menu(&mut game));
-        game.variables.range_mut(2, 1).fill(1);
-        assert!(!request_main_menu(&mut game), "an empty party");
-    }
+/// The patch "direct menu" takes the subscreen from a variable
+#[test]
+fn direct_menu_patch() {
+    let mut game = game(Vec::new());
+    game.env.config.patch_direct_menu = 1;
+    game.variables.range_mut(1, 1).fill(1);
+    assert!(request_main_menu(&mut game));
+    // No scene on the stack keeps the request; an invalid actor is refused
+    game.variables.range_mut(1, 1).fill(2);
+    game.variables.range_mut(2, 1).fill(-99);
+    assert!(!request_main_menu(&mut game));
+    game.variables.range_mut(2, 1).fill(1);
+    assert!(!request_main_menu(&mut game), "an empty party");
 }

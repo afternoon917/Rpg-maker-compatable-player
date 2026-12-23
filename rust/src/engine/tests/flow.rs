@@ -11,7 +11,7 @@ fn play_only_here(case: &Case, frames: i32) -> Game {
     let path = folder.0.to_str().unwrap();
     let arguments = ["--project-path", path, "--new-game"].map(String::from);
     let mut game = play::load(&arguments).unwrap();
-    play::play(&mut game, frames, 1, |_, _, _| {});
+    play::play(&mut game, frames, 1, |_, _, _, _| {});
     game
 }
 

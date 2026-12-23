@@ -34,20 +34,20 @@ mod directions {
 
 // Numbers of characters in event commands
 pub const CHAR_PLAYER: i32 = 10001;
-pub const CHAR_BOAT: i32 = 10002;
-pub const CHAR_SHIP: i32 = 10003;
+const CHAR_BOAT: i32 = 10002;
+const CHAR_SHIP: i32 = 10003;
 pub const CHAR_AIRSHIP: i32 = 10004;
 pub const CHAR_THIS_EVENT: i32 = 10005;
 
-pub fn direction_90_degree_left(direction: i32) -> i32 {
+fn direction_90_degree_left(direction: i32) -> i32 {
     direction.wrapping_add(3) % 4
 }
 
-pub fn direction_90_degree_right(direction: i32) -> i32 {
+fn direction_90_degree_right(direction: i32) -> i32 {
     direction.wrapping_add(1) % 4
 }
 
-pub fn direction_180_degree(direction: i32) -> i32 {
+fn direction_180_degree(direction: i32) -> i32 {
     direction.wrapping_add(2) % 4
 }
 
@@ -93,15 +93,15 @@ pub fn max_stop_count_for_step(frequency: i32) -> i32 {
     frames_for(frequency, 9)
 }
 
-pub fn max_stop_count_for_turn(frequency: i32) -> i32 {
+fn max_stop_count_for_turn(frequency: i32) -> i32 {
     frames_for(frequency, 8)
 }
 
-pub fn max_stop_count_for_wait(frequency: i32) -> i32 {
+fn max_stop_count_for_wait(frequency: i32) -> i32 {
     max_stop_count_for_turn(frequency).wrapping_add(20)
 }
 
-pub fn is_direction_fixed_animation_type(animation_type: i32) -> bool {
+fn is_direction_fixed_animation_type(animation_type: i32) -> bool {
     matches!(
         animation_type,
         EventPage::ANIM_TYPE_FIXED_CONTINUOUS
@@ -137,7 +137,7 @@ impl SaveMapEventBase {
             && self.animation_type != EventPage::ANIM_TYPE_STEP_FRAME_FIX
     }
 
-    pub fn is_continuous(&self) -> bool {
+    fn is_continuous(&self) -> bool {
         matches!(
             self.animation_type,
             EventPage::ANIM_TYPE_CONTINUOUS | EventPage::ANIM_TYPE_FIXED_CONTINUOUS
@@ -294,7 +294,7 @@ impl SaveMapEventBase {
 }
 
 /// `name` is the text before the chunk in the warning, such as `Event 5`.
-pub fn sanitize_move_route(name: &str, route: &MoveRoute, index: &mut i32, chunk: &str) {
+fn sanitize_move_route(name: &str, route: &MoveRoute, index: &mut i32, chunk: &str) {
     let count = route.move_commands.len() as i32;
     if !(0..=count).contains(index) {
         *index = count;
@@ -371,7 +371,7 @@ fn update_movement(game: &mut Game, id: CharId, amount: i32) {
 
 pub fn base_update_movement(game: &mut Game, id: CharId, amount: i32) {
     let character = game.character_mut(id);
-    character.remaining_step -= amount;
+    character.remaining_step = character.remaining_step.wrapping_sub(amount);
     if character.remaining_step <= 0 {
         character.remaining_step = 0;
         character.jumping = false;
@@ -505,7 +505,7 @@ pub fn turn_random(game: &mut Game, id: CharId) {
 
 pub fn direction_to_character(game: &Game, id: CharId, target: CharId) -> i32 {
     let (dx, dy) = distance(game, id, target);
-    match dx.abs() > dy.abs() {
+    match dx.wrapping_abs() > dy.wrapping_abs() {
         true if dx > 0 => LEFT,
         true => RIGHT,
         false if dy > 0 => UP,

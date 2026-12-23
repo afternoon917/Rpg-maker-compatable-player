@@ -27,7 +27,8 @@ pub fn command_flash_sprite(game: &mut Game, id: InterpreterId, com: &Command) -
     );
     let tenths = com.param(5);
     if let Some(character) = get_character(game, id, event_id, "FlashSprite") {
-        let frames = tenths.wrapping_mul(60) / 10;
+        // Multiplied by 6, as the original is compiled
+        let frames = tenths.wrapping_mul(6);
         game.character_mut(character).flash(r, g, b, power, frames);
         if com.param(6) > 0 {
             game.interpreter_mut(id).setup_wait(tenths);

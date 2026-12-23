@@ -5,7 +5,7 @@ use super::command::Command;
 use super::{
     commands_character, commands_flow, commands_map, commands_message, commands_party,
     commands_patch, commands_picture, commands_scene, commands_screen, commands_system,
-    commands_values,
+    commands_values, key_input,
 };
 use crate::engine::game::{Game, InterpreterId};
 use crate::lcf::EventCommand;
@@ -130,7 +130,7 @@ pub fn handler(code: i32, is_rpg2k: bool) -> Option<(Handler, usize)> {
         EventCommand::MOVE_EVENT => (commands_character::command_move_event, 4),
         EventCommand::MEMORIZE_BGM => (commands_system::command_memorize_bgm, 0),
         EventCommand::PLAY_MEMORIZED_BGM => (commands_system::command_play_memorized_bgm, 0),
-        EventCommand::KEY_INPUT_PROC => (commands_flow::command_key_input_proc, 5),
+        EventCommand::KEY_INPUT_PROC => (key_input::command_key_input_proc, 5),
         EventCommand::CHANGE_MAP_TILESET => (commands_map::command_change_map_tileset, 1),
         EventCommand::CHANGE_PBG => (commands_map::command_change_pbg, 6),
         EventCommand::CHANGE_ENCOUNTER_STEPS => (commands_map::command_change_encounter_steps, 1),

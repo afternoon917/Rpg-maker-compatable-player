@@ -75,12 +75,21 @@ pub enum Parameter {
     Agility,
 }
 
+impl Parameter {
+    pub const ALL: [Parameter; 6] = {
+        use Parameter::*;
+        [MaxHp, MaxSp, Attack, Defense, Spirit, Agility]
+    };
+}
+
 /// `ClassChangeSkillMode`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkillMode {
     NoChange,
     Reset,
     Add,
+    /// A number no editor writes: the skills stay, but the level-up is told
+    Unknown,
 }
 
 /// `ClassChangeParamMode`
@@ -106,8 +115,25 @@ fn clamp(value: i32, min: i32, max: i32) -> i32 {
     }
 }
 
+fn reset_modifiers(data: &mut SaveActor) {
+    data.hp_mod = 0;
+    data.sp_mod = 0;
+    data.attack_mod = 0;
+    data.defense_mod = 0;
+    data.spirit_mod = 0;
+    data.agility_mod = 0;
+}
+
 fn is_armor(item: &Item) -> bool {
     (Item::TYPE_SHIELD..=Item::TYPE_ACCESSORY).contains(&item.r#type)
+}
+
+fn base_limit(env: &Env, parameter: Parameter) -> i32 {
+    match parameter {
+        Parameter::MaxHp => env.max_actor_hp_value(),
+        Parameter::MaxSp => env.max_actor_sp_value(),
+        _ => env.max_stat_base_value(),
+    }
 }
 
 impl Actor {
@@ -127,12 +153,7 @@ impl Actor {
         data.lock_equipment = db.lock_equipment;
         data.auto_battle = db.auto_battle;
         data.super_guard = db.super_guard;
-        data.hp_mod = 0;
-        data.sp_mod = 0;
-        data.attack_mod = 0;
-        data.defense_mod = 0;
-        data.spirit_mod = 0;
-        data.agility_mod = 0;
+        reset_modifiers(data);
 
         actor.make_exp_list(env);
 
@@ -348,22 +369,15 @@ impl Actor {
                 });
             }
         }
-        match parameter {
-            P::MaxHp => clamp(value, 1, env.max_actor_hp_value()),
-            P::MaxSp => clamp(value, 0, env.max_actor_sp_value()),
-            _ => clamp(value, 1, env.max_stat_base_value()),
-        }
+        let least = i32::from(parameter != P::MaxSp);
+        clamp(value, least, base_limit(env, parameter))
     }
 
     /// `SetBaseMaxHp`, `SetBaseAtk` and so on: changes the difference to the database.
     pub fn set_base(&mut self, env: &Env, parameter: Parameter, value: i32) {
         use Parameter as P;
         let difference = value.wrapping_sub(self.base(env, parameter));
-        let limit = match parameter {
-            P::MaxHp => env.max_actor_hp_value(),
-            P::MaxSp => env.max_actor_sp_value(),
-            _ => env.max_stat_base_value(),
-        };
+        let limit = base_limit(env, parameter);
         let data = &mut self.data;
         let modifier = match parameter {
             P::MaxHp => &mut data.hp_mod,
@@ -374,7 +388,7 @@ impl Actor {
             P::Agility => &mut data.agility_mod,
         };
         let changed = modifier.wrapping_add(difference);
-        *modifier = clamp(changed, limit.saturating_neg(), limit);
+        *modifier = clamp(changed, limit.wrapping_neg(), limit);
         match parameter {
             P::MaxHp => self.set_hp(env, self.hp()),
             P::MaxSp => self.set_sp(env, self.sp()),
@@ -693,28 +707,30 @@ impl Actor {
             _ if env.is_rpg2k() => 1,
             _ => 2,
         };
-        let (mut base, mut inflation, correction) = match self.changed_class(env) {
-            Some(class) => (class.exp_base, class.exp_inflation, class.exp_correction),
-            None => self.db_actor(env).map_or((0, 0, 0), |actor| {
-                (actor.exp_base, actor.exp_inflation, actor.exp_correction)
+        let numbers = match self.changed_class(env) {
+            Some(class) => [class.exp_base, class.exp_inflation, class.exp_correction],
+            None => self.db_actor(env).map_or([0; 3], |actor| {
+                [actor.exp_base, actor.exp_inflation, actor.exp_correction]
             }),
-        }
-        .into_floats();
+        };
+        let [mut base, mut inflation, correction] = numbers.map(f64::from);
 
+        let level = level.max(0);
         let mut result = 0i32;
         if curve == 1 {
             inflation = 1.5 + (inflation * 0.01);
-            for _ in 0..level.max(0) {
+            for _ in 0..level {
                 result = result.wrapping_add((correction + base) as i32);
                 base *= inflation;
                 inflation = (f64::from(level + 1) * 0.002 + 0.8) * (inflation - 1.0) + 1.0;
             }
         } else {
-            for i in 1..=level {
-                result = result.wrapping_add(base as i32);
-                result = result.wrapping_add(i.wrapping_mul(inflation as i32));
-                result = result.wrapping_add(correction as i32);
-            }
+            // The original adds up `base + i * inflation + correction` for i from 1 to the level
+            let sum = i64::from(level) * (i64::from(level) + 1) / 2;
+            result = (base as i32)
+                .wrapping_add(correction as i32)
+                .wrapping_mul(level)
+                .wrapping_add((inflation as i32).wrapping_mul(sum as i32));
         }
         result.min(env.max_exp_value())
     }
@@ -894,17 +910,6 @@ impl Actor {
     }
 }
 
-/// The three numbers of an experience curve as the original computes with them.
-trait IntoFloats {
-    fn into_floats(self) -> (f64, f64, f64);
-}
-
-impl IntoFloats for (i32, i32, i32) {
-    fn into_floats(self) -> (f64, f64, f64) {
-        (f64::from(self.0), f64::from(self.1), f64::from(self.2))
-    }
-}
-
 fn push_lines(game: &Game, message: &mut PendingMessage, lines: Lines) {
     for line in lines {
         match line {
@@ -1046,27 +1051,13 @@ impl Actor {
         params: ParamMode,
         mut lines: Option<&mut Lines>,
     ) {
-        use Parameter as P;
-        const PARAMETERS: [Parameter; 6] = [
-            P::MaxHp,
-            P::MaxSp,
-            P::Attack,
-            P::Defense,
-            P::Spirit,
-            P::Agility,
-        ];
         let old_level = self.level();
         let (hp, sp) = (self.hp(), self.sp());
-        let mut values = PARAMETERS.map(|p| self.base(env, p));
+        let mut values = Parameter::ALL.map(|p| self.base(env, p));
 
         self.set_level(env, 1);
         let data = &mut self.data;
-        data.hp_mod = 0;
-        data.sp_mod = 0;
-        data.attack_mod = 0;
-        data.defense_mod = 0;
-        data.spirit_mod = 0;
-        data.agility_mod = 0;
+        reset_modifiers(data);
         data.class_id = class_id;
         data.changed_battle_commands = true;
 
@@ -1093,7 +1084,7 @@ impl Actor {
         match params {
             ParamMode::NoChange | ParamMode::Reset => {}
             ParamMode::Half => values = values.map(|value| value / 2),
-            ParamMode::ResetLevel1 => values = PARAMETERS.map(|p| self.base(env, p)),
+            ParamMode::ResetLevel1 => values = Parameter::ALL.map(|p| self.base(env, p)),
         }
 
         self.set_level(env, level);
@@ -1108,14 +1099,14 @@ impl Actor {
         self.set_exp(env, self.base_exp(env));
 
         if params != ParamMode::Reset {
-            for (parameter, value) in PARAMETERS.into_iter().zip(values) {
+            for (parameter, value) in Parameter::ALL.into_iter().zip(values) {
                 self.set_base(env, parameter, value);
             }
         }
         self.set_hp(env, hp);
         self.set_sp(env, sp);
 
-        if skills != SkillMode::NoChange {
+        if matches!(skills, SkillMode::Reset | SkillMode::Add) {
             if skills == SkillMode::Reset {
                 self.data.skills.clear();
             }
@@ -1132,15 +1123,6 @@ mod tests {
     use crate::engine::game::Game;
     use crate::engine::testing::{database, game_with, map_with};
     use crate::lcf::{Database, Engine, Parameters};
-
-    const ALL: [Parameter; 6] = [
-        Parameter::MaxHp,
-        Parameter::MaxSp,
-        Parameter::Attack,
-        Parameter::Defense,
-        Parameter::Spirit,
-        Parameter::Agility,
-    ];
 
     /// A game with one actor whose values are the same at all levels
     fn game(values: [i16; 6], change: impl FnOnce(&mut Database)) -> Game {
@@ -1179,7 +1161,7 @@ mod tests {
     }
 
     fn values(actor: &Actor, env: &Env) -> [i32; 6] {
-        ALL.map(|parameter| actor.base(env, parameter))
+        Parameter::ALL.map(|parameter| actor.base(env, parameter))
     }
 
     #[test]
@@ -1205,12 +1187,12 @@ mod tests {
             game.env.config.engine = engine;
             let env = &game.env;
             let actor = game.actors.get_mut(1).unwrap();
-            for parameter in ALL {
+            for parameter in Parameter::ALL {
                 actor.set_base(env, parameter, 999_999);
             }
             assert_eq!(values(actor, env), [hp, 999, 999, 999, 999, 999]);
             assert_eq!((actor.data.hp_mod, actor.data.attack_mod), (hp, 999));
-            for parameter in ALL {
+            for parameter in Parameter::ALL {
                 actor.set_base(env, parameter, -999_999);
             }
             assert_eq!(values(actor, env), [1, 0, 1, 1, 1, 1]);

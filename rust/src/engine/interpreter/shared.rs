@@ -8,7 +8,6 @@ use crate::lcf::MoveCommand;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TargetSupport {
     pub range_indirect: bool,
-    pub expressions: bool,
 }
 
 /// `DecodeTargetEvaluationMode`: the first and the last ID that a command is for, from its
@@ -75,16 +74,6 @@ pub fn maniac_bitmask(game: &Game, value: i32, mask: i32) -> i32 {
     } else {
         value
     }
-}
-
-/// `CommandStringOrVariable`. M6 reads string variables here.
-pub fn command_string_or_variable<'a>(
-    _game: &Game,
-    com: &Command<'a>,
-    _mode_index: usize,
-    _value_index: usize,
-) -> &'a str {
-    com.string
 }
 
 /// `CommandStringOrVariableBitfield`. M6 reads string variables here.

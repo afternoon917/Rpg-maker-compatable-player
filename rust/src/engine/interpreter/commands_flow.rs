@@ -1,8 +1,6 @@
 //! Commands that change where the interpreter goes on.
 
 use super::command::Command;
-use super::control_variables::equipment;
-pub use super::key_input::command_key_input_proc;
 use super::shared::*;
 use super::{
     EventType, ExecutionType, SUBCOMMAND_SENTINEL, get_character, push, push_common_event,
@@ -47,7 +45,7 @@ pub fn command_wait(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     // Waits from the next frame on, so that a key pressed before does not count
     let interpreter = game.interpreter_mut(id);
     interpreter.state.wait_key_enter = true;
-    interpreter.set_index(interpreter.index() + 1);
+    interpreter.go_behind_command();
     false
 }
 
@@ -219,7 +217,7 @@ fn is_actor_condition_met(game: &Game, actor_id: i32, com: &Command) -> bool {
         2 => actor.data.level >= value,
         3 => actor.data.current_hp >= value,
         4 => actor.is_skill_learned(value),
-        5 => (0..5).any(|slot| equipment(env, actor, slot) == value),
+        5 => (1..=5).any(|slot| actor.equipment_id(env, slot) == value),
         6 => actor.has_state(value),
         _ => false,
     }
@@ -265,7 +263,7 @@ pub fn command_break_loop(game: &mut Game, id: InterpreterId, com: &Command) -> 
     let interpreter = game.interpreter_mut(id);
     if !has_bug {
         interpreter.skip_to_next_conditional(&[EventCommand::END_LOOP], com.indent.wrapping_sub(1));
-        interpreter.set_index(interpreter.index() + 1);
+        interpreter.go_behind_command();
         return true;
     }
     // RPG_RT goes behind the next end of any loop, also of one inside or beside this one.
@@ -326,7 +324,7 @@ pub fn command_erase_event(game: &mut Game, id: InterpreterId, com: &Command) ->
         if !interpreter.main_flag {
             // A parallel event stops at once. If it was called by another one, that goes
             // on in the next frame after this command.
-            interpreter.set_index(interpreter.index() + 1);
+            interpreter.go_behind_command();
             return false;
         }
     }

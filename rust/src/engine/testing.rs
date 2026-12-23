@@ -44,6 +44,13 @@ pub fn database() -> Database {
     }
 }
 
+/// The same for RPG Maker 2000 or 2003
+pub fn database_of(ldb_id: i32) -> Database {
+    let mut database = database();
+    database.system.ldb_id = ldb_id;
+    database
+}
+
 /// 20x15 passable tiles, the size of the screen
 pub fn map_with(events: Vec<lcf::Event>) -> lcf::Map {
     map_of_size(20, 15, events)
@@ -97,6 +104,14 @@ pub fn text_command(code: i32, indent: i32, string: &str, parameters: &[i32]) ->
         string: string.into(),
         ..command(code, parameters)
     }
+}
+
+pub fn wait(tenths: i32) -> EventCommand {
+    command(EventCommand::WAIT, &[tenths])
+}
+
+pub fn set_variable(id: i32, value: i32) -> EventCommand {
+    command(EventCommand::CONTROL_VARS, &[0, id, id, 0, 0, value, 0])
 }
 
 /// Adds 1 to a variable.
@@ -325,7 +340,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         .map(|trace| trace.split_inclusive('\n').peekable());
 
     let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
-    let end = play::play(&mut game, max_frames, 1, |game, frame, line| {
+    let end = play::play(&mut game, max_frames, 1, |game, frame, line, _| {
         let (Some(original), Some(lines)) = (&original, &mut lines) else {
             return;
         };

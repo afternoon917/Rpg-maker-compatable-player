@@ -39,7 +39,7 @@ pub fn add(
     // Ends the states that matter much less than the most important one. The original
     // crashes if all priorities are negative.
     let priority = significant_state(env, states).map_or(0, |state| state.priority);
-    let limit = priority.saturating_sub(10);
+    let limit = priority.wrapping_sub(10);
     for (i, state) in env.db.states.iter().enumerate().take(states.len()) {
         if state.priority <= limit && !permanent.contains(&(i as i32 + 1)) {
             states[i] = 0;
@@ -85,7 +85,7 @@ pub fn remove_all(env: &Env, states: &mut [i16], permanent: &PermanentStates) ->
 }
 
 /// `GetSignificantState`: the one that is shown.
-pub fn significant_state<'a>(env: &'a Env, states: &[i16]) -> Option<&'a lcf::State> {
+fn significant_state<'a>(env: &'a Env, states: &[i16]) -> Option<&'a lcf::State> {
     let mut priority = 0;
     let mut significant = None;
     for (state, turns) in env.db.states.iter().zip(states) {

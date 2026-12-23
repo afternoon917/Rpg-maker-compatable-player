@@ -221,8 +221,7 @@ pub fn command_show_choices(game: &mut Game, id: InterpreterId, com: &Command) -
     setup_choices(game, id, com, &choices, &mut pending);
     show(game, id, pending);
     // The event goes on with the options in the next frame, also without a window
-    let interpreter = game.interpreter_mut(id);
-    interpreter.set_index(interpreter.index() + 1);
+    game.interpreter_mut(id).go_behind_command();
     false
 }
 
@@ -270,7 +269,7 @@ fn continue_after_inn(
         return None;
     }
     if price != 0 {
-        game.party.gain_gold(&game.env, price.saturating_neg());
+        game.party.gain_gold(&game.env, price.wrapping_neg());
     }
     Some(AsyncOp::CallInn)
 }

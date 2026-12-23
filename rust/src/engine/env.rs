@@ -11,6 +11,9 @@ use super::constants::ConstantOverrides;
 use crate::lcf::{self, Database, EasyRpgStateRuntimeFlags, TreeMap};
 use crate::text::Encoding;
 
+/// Frames in a second (`DEFAULT_FPS`)
+pub const FPS: i32 = 60;
+
 /// Bits of `GameConfig::engine` (`Player::EngineType`).
 pub mod engine_type {
     pub const NONE: i32 = 0;
@@ -198,14 +201,6 @@ impl Env {
 
     pub fn is_english(&self) -> bool {
         self.has_engine(engine_type::ENGLISH)
-    }
-
-    pub fn is_rpg2k_updated(&self) -> bool {
-        self.is_rpg2k() && self.is_major_updated_version()
-    }
-
-    pub fn is_rpg2k3_updated(&self) -> bool {
-        self.is_rpg2k3() && self.is_major_updated_version()
     }
 
     pub fn is_rpg2k_e(&self) -> bool {

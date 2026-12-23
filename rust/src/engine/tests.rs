@@ -11,68 +11,38 @@ mod scenes;
 mod state;
 mod world;
 
-use super::game::{CharId, InterpreterId};
+use super::game::CharId;
 use super::input::Button;
 use super::testing::*;
 use crate::lcf::{self, CommonEvent, Database, Event, EventCommand, EventPage, MoveCommand};
-
-fn slice() -> Vec<Event> {
-    let commands = vec![
-        command(EventCommand::CONTROL_VARS, &[0, 1, 1, 0, 0, 7, 0]),
-        command(EventCommand::WAIT, &[1]),
-        command(
-            EventCommand::MOVE_EVENT,
-            &[2, 8, 0, 1, MoveCommand::MOVE_RIGHT, MoveCommand::MOVE_DOWN],
-        ),
-        command(EventCommand::ERASE_EVENT, &[]),
-        command(EventCommand::CONTROL_VARS, &[0, 2, 2, 0, 0, 1, 0]),
-    ];
-    vec![
-        event(1, 3, 3, EventPage::TRIGGER_PARALLEL, commands),
-        event(2, 5, 5, EventPage::TRIGGER_ACTION, Vec::new()),
-    ]
-}
 
 /// The interpreter of an event changes a variable, waits, moves another event and erases
 /// the event it belongs to.
 #[test]
 fn parallel_event_moves_another_one_and_erases_itself() {
-    let mut game = game(slice());
-
-    update_map(&mut game);
-    assert_eq!(game.variables.get(1), 7);
-    assert!(game.interpreter(InterpreterId::Event(0)).is_running());
-    assert!(!game.event(1).data.base.move_route_overwrite);
-
-    let mut frames = 1;
-    while !game.event(1).data.base.move_route_overwrite {
-        update_map(&mut game);
-        frames += 1;
-        assert!(frames < 60);
-    }
-    // 0.1 seconds are 6 frames, then come the rest of the commands
-    println!("moved in frame {frames}");
+    let commands = vec![
+        set_variable(1, 7),
+        wait(1),
+        command(
+            EventCommand::MOVE_EVENT,
+            &[2, 8, 0, 1, MoveCommand::MOVE_RIGHT, MoveCommand::MOVE_DOWN],
+        ),
+        command(EventCommand::ERASE_EVENT, &[]),
+        set_variable(2, 1),
+    ];
+    let events = vec![
+        event(1, 3, 3, EventPage::TRIGGER_PARALLEL, commands),
+        event(2, 5, 5, EventPage::TRIGGER_ACTION, Vec::new()),
+    ];
+    let game = compare_with_original(&Case {
+        frames: 80,
+        ..Case::new("parallel_event", &database(), vec![map_with(events)])
+    });
+    assert_eq!([1, 2].map(|id| game.variables.get(id)), [7, 0]);
     assert!(!game.event(0).data.base.active, "erased");
-
-    for _ in 0..60 {
-        update_map(&mut game);
-    }
     let moved = game.character(CharId::Event(1));
     assert_eq!((moved.position_x, moved.position_y), (6, 6));
     assert!(!moved.move_route_overwrite);
-    assert_eq!(game.report.error, None);
-    assert_eq!(game.variables.get(2), 0);
-}
-
-/// The same against the original, every frame until all came to rest.
-#[test]
-fn parallel_event_is_like_in_the_original() {
-    let map = map_with(slice());
-    let game = compare_with_original(&Case {
-        frames: 80,
-        ..Case::new("parallel_event", &database(), vec![map.clone()])
-    });
-    assert_eq!(game.character(CharId::Event(1)).position_x, 6);
 }
 
 /// Movement of many events that get in each other's way: random numbers, jumps, speeds,
@@ -155,7 +125,7 @@ fn crowd_is_like_in_the_original() {
     database.system.ldb_id = 2000;
     compare_with_original(&Case {
         frames: 1000,
-        ..Case::new("crowd_2000", &database, vec![map.clone()])
+        ..Case::new("crowd_2000", &database, vec![map])
     });
 }
 
@@ -163,12 +133,6 @@ fn crowd_is_like_in_the_original() {
 /// and talking to them, encounters are off.
 #[test]
 fn walk_is_like_in_the_original() {
-    let count = |id: i32| {
-        vec![
-            command(EventCommand::CONTROL_VARS, &[0, id, id, 1, 0, 1, 0]),
-            command(EventCommand::WAIT, &[1]),
-        ]
-    };
     let triggers = [
         EventPage::TRIGGER_ACTION,
         EventPage::TRIGGER_TOUCHED,
@@ -177,7 +141,8 @@ fn walk_is_like_in_the_original() {
     let mut events = Vec::new();
     for id in 1..=30 {
         let (x, y) = (id * 7 % 39, id * 11 % 29);
-        let mut event = event(id, x, y, triggers[id as usize % 3], count(id));
+        let commands = vec![count(id), wait(1)];
+        let mut event = event(id, x, y, triggers[id as usize % 3], commands);
         event.pages[0].move_type = id % 3;
         event.pages[0].layer = id % 2;
         event.pages[0].move_frequency = 6;
@@ -205,7 +170,7 @@ fn walk_is_like_in_the_original() {
     let game = compare_with_original(&Case {
         frames: 3000,
         keys,
-        ..Case::new("walk", &database(), vec![map.clone()])
+        ..Case::new("walk", &database(), vec![map])
     });
     let talked: i32 = (1..=30).map(|id| game.variables.get(id)).sum();
     assert!(talked > 3, "{talked} events were met");

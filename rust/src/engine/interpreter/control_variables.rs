@@ -1,9 +1,7 @@
 //! Values that `Control variables` can read: `src/game_interpreter_control_variables.cpp`.
 
 use super::get_character;
-use crate::engine::actors::Actor;
 use crate::engine::audio::FREQUENCY;
-use crate::engine::env::Env;
 use crate::engine::game::{CharId, Game, InterpreterId};
 use crate::engine::{character, output, party};
 use crate::lcf::EventCommand;
@@ -21,16 +19,6 @@ pub fn item(game: &Game, op: i32, item_id: i32) -> i32 {
             output::warning(format_args!("ControlVariables::Item: Unknown op {op}"));
             0
         }
-    }
-}
-
-/// `GetWeaponId`, `GetShieldId`, armor, helmet and accessory: 0 if the item does not exist.
-pub fn equipment(env: &Env, actor: &Actor, slot: usize) -> i32 {
-    let item_id = actor.data.equipped.get(slot).copied();
-    let item_id = item_id.map_or(0, i32::from);
-    match usize::try_from(item_id) {
-        Ok(index) if index > env.db.items.len() => 0,
-        _ => item_id,
     }
 }
 
@@ -54,7 +42,7 @@ pub fn actor(game: &mut Game, op: i32, actor_id: i32) -> i32 {
         7 => actor.def(env),
         8 => actor.spi(env),
         9 => actor.agi(env),
-        10..=14 => equipment(env, actor, op as usize - 10),
+        10..=14 => actor.equipment_id(env, op - 9),
         15 if maniac => actor.data.id,
         // Time gauge and experience for the next level: M6
         16 | 17 if maniac => {

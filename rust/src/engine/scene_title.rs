@@ -10,8 +10,8 @@ use super::{output, program};
 
 #[derive(Debug, Default)]
 pub struct SceneTitle {
-    /// `restart_title_cache`: a game was started or the language left the title, so everything begins anew when the title
-    /// comes back.
+    /// `restart_title_cache`: a game was started or the language was changed, so everything
+    /// begins anew when the title comes back.
     pub game_was_started: bool,
     pub window: Option<TitleWindow>,
 }

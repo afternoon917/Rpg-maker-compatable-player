@@ -105,14 +105,7 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     };
     let (db, tree) = load_database(&folder, &extensions, encoding)?;
     let ini = read_ini(&folder, "RPG_RT.ini");
-    // Without the file nothing is known. That it lacks a title has another answer
-    let title = ini.as_ref().map(|ini| ini.game_title(encoding));
-    let title = title.map(|title| title.unwrap_or_else(|| "EasyRPG Player".into()));
-    let title = title.unwrap_or_default();
-    match title.as_str() {
-        "" => output::debug(format_args!("Could not read game title.")),
-        title => output::debug(format_args!("Loading game {title}")),
-    }
+    let title = game_title(ini.as_ref(), encoding);
     let ini = ini.unwrap_or_default();
     let constants = detect_engine(&mut config, &folder, &db, encoding);
     detect_patches(&mut config, &folder);
@@ -120,21 +113,16 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
         "Patch configuration: {}",
         config::describe_patches(&mut config)
     ));
-
     let limits = constants.iter();
-    let limits: Vec<_> = limits
-        .map(|(name, value)| format!("{name}: {value}"))
-        .collect();
+    let limits = limits.map(|(name, value)| format!("{name}: {value}"));
+    let limits = limits.collect::<Vec<_>>().join(", ");
     if !limits.is_empty() {
-        output::debug(format_args!(
-            "Overridden Game Constants: {}",
-            limits.join(", ")
-        ));
+        output::debug(format_args!("Overridden Game Constants: {limits}"));
     }
 
     let map_id = command_line.start.start_map_id;
     let map_id = map_id.unwrap_or(tree.start.party_map_id);
-    let map_extension = match folder.find(&format!("Map{map_id:04}.lmu"), &[]) {
+    let map_extension = match folder.find(&format!("Map{:0>4}.lmu", map_id.to_string()), &[]) {
         Some(_) => None,
         None => files::guess_map_extension(&folder),
     };
@@ -146,33 +134,47 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     // `¥` or `₩` in some encodings
     env.escape_char = encoding.decode(b"\\").chars().next().unwrap_or('\\');
     env.debug_flag = command_line.test_play;
-    if ini.get("RPG_RT", "WinW").is_some() || ini.get("RPG_RT", "WinH").is_some() {
-        // Far more than an image can have, and still possible to calculate with
-        const LIMIT: i32 = 1 << 20;
-        let size = |name, default| {
-            let size = ini.get_integer("RPG_RT", name);
-            size.map_or(default, |size| (size as i32).clamp(-LIMIT, LIMIT))
-        };
-        env.screen_width = size("WinW", env.screen_width);
-        env.screen_height = size("WinH", env.screen_height);
-    }
+    // Far more than an image can have, and still possible to calculate with
+    const LIMIT: i32 = 1 << 20;
+    let size = |name, default| {
+        let size = ini.get_integer("RPG_RT", name);
+        size.map_or(default, |size| (size as i32).clamp(-LIMIT, LIMIT))
+    };
+    env.screen_width = size("WinW", env.screen_width);
+    env.screen_height = size("WinH", env.screen_height);
 
     let has_savegame = save_folder.is_some_and(|folder| has_savegame(&folder));
     let files = GameFiles::new(folder);
-    let is_logo = |number: &usize| files.find_image("Logo", &format!("LOGO{number}")).is_some();
-    let mut extra_logos = (1..100).take_while(is_logo).count();
-    if extra_logos == 0
-        && let Some(program) = read(files.folder(), PROGRAM)
-    {
-        extra_logos = ExeReader::new(&program).logos().len();
-    }
     Ok(GameSetup {
         env,
         has_savegame,
-        extra_logos,
+        extra_logos: count_logos(&files),
         title,
         files,
     })
+}
+
+/// `Player::game_title`. Without the file nothing is known. That it lacks a title has another
+/// answer.
+fn game_title(ini: Option<&Ini>, encoding: Encoding) -> String {
+    let title = ini.map(|ini| ini.game_title(encoding));
+    let title = title.map(|title| title.unwrap_or_else(|| "EasyRPG Player".into()));
+    let title = title.unwrap_or_default();
+    match title.as_str() {
+        "" => output::debug(format_args!("Could not read game title.")),
+        title => output::debug(format_args!("Loading game {title}")),
+    }
+    title
+}
+
+/// See [`GameSetup::extra_logos`].
+fn count_logos(files: &GameFiles) -> usize {
+    let is_logo = |number: &usize| files.find_image("Logo", &format!("LOGO{number}")).is_some();
+    match (1..100).take_while(is_logo).count() {
+        0 => read(files.folder(), PROGRAM)
+            .map_or(0, |program| ExeReader::new(&program).logos().len()),
+        count => count,
+    }
 }
 
 fn read(folder: &View, name: &str) -> Option<Vec<u8>> {
@@ -184,11 +186,7 @@ fn read_ini(folder: &View, name: &str) -> Option<Ini> {
 }
 
 /// `GetEncoding`: command line, then `RPG_RT.ini`, then detection with a trial of file names.
-pub fn find_encoding(
-    folder: &View,
-    extensions: &Extensions,
-    forced: &str,
-) -> Result<Encoding, String> {
+fn find_encoding(folder: &View, extensions: &Extensions, forced: &str) -> Result<Encoding, String> {
     let mut name = forced.to_owned();
     if name.is_empty()
         && let Some(ini) = read_ini(folder, "RPG_RT.ini")
@@ -278,7 +276,7 @@ fn find_languages(folder: &View, language_folder: Option<View>) -> Vec<String> {
 }
 
 /// `LoadDatabase`
-pub fn load_database(
+fn load_database(
     folder: &View,
     extensions: &Extensions,
     encoding: Encoding,

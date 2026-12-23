@@ -154,7 +154,7 @@ pub fn init_graphics(game: &mut Game) {
 
 /// `OnWeatherChanged`: more particles when the weather needs them, never less. Each new one
 /// takes three random numbers.
-pub fn init_particles(game: &mut Game) {
+fn init_particles(game: &mut Game) {
     let count = match game.screen.data.weather {
         RAIN | SNOW => 100,
         FOG => 2,
@@ -387,8 +387,11 @@ pub fn on_map_scrolled(game: &mut Game, dx: i32, dy: i32) {
     let (limit_x, limit_y) = pan_limits(&game.env);
     let data = &mut game.screen.data;
     // A screen without lines or columns crashes the original
-    data.pan_x = (data.pan_x - dx + limit_x) % limit_x.max(1);
-    data.pan_y = (data.pan_y - dy + limit_y) % limit_y.max(1);
+    let pan = |pan: i32, moved: i32, limit: i32| {
+        pan.wrapping_sub(moved).wrapping_add(limit) % limit.max(1)
+    };
+    data.pan_x = pan(data.pan_x, dx, limit_x);
+    data.pan_y = pan(data.pan_y, dy, limit_y);
 }
 
 /// Called by the program where the original draws the map for the player to see: at the end

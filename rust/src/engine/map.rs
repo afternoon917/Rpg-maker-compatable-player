@@ -88,7 +88,7 @@ impl Map {
         map
     }
 
-    pub fn init_common_events(&mut self, env: &Env) {
+    fn init_common_events(&mut self, env: &Env) {
         self.common_events = (env.db.commonevents.iter())
             .map(|event| CommonEvent::new(env, event.id))
             .collect();
@@ -129,7 +129,7 @@ impl Map {
         self.round_y_units(y, 1)
     }
 
-    pub fn round_x_units(&self, x: i32, units: i32) -> i32 {
+    fn round_x_units(&self, x: i32, units: i32) -> i32 {
         if self.loop_horizontal() {
             x.rem_euclid((self.tiles_x() * units).max(1))
         } else {
@@ -137,7 +137,7 @@ impl Map {
         }
     }
 
-    pub fn round_y_units(&self, y: i32, units: i32) -> i32 {
+    fn round_y_units(&self, y: i32, units: i32) -> i32 {
         if self.loop_vertical() {
             y.rem_euclid((self.tiles_y() * units).max(1))
         } else {
@@ -227,7 +227,8 @@ pub fn map_info(game: &Game, map_id: i32) -> MapInfo {
 pub fn load_map_file(game: &mut Game, map_id: i32) -> Option<lcf::Map> {
     // The original first looks for `Map0001.emu`, a map of the editor of EasyRPG in XML.
     // That comes with a reader for XML.
-    let name = format!("Map{map_id:04}.{}", game.env.map_extension);
+    // As the original's stream pads: "00-1" for -1
+    let name = format!("Map{:0>4}.{}", map_id.to_string(), game.env.map_extension);
     let folder = game.files.folder();
     if folder.find(&name, &[]).is_none() {
         game.error(format_args!(
@@ -597,13 +598,19 @@ pub fn update_foreground_events(game: &mut Game, resume: bool) -> Option<AsyncOp
         if let Some(index) = next_waiting_event(game) {
             let event = game.event(index);
             let execution = match event.trigger() {
-                _ if event.data.triggered_by_decision_key => ExecutionType::Action,
-                Some(EventPage::TRIGGER_TOUCHED) => ExecutionType::Touch,
-                Some(EventPage::TRIGGER_COLLISION) => ExecutionType::Collision,
-                Some(EventPage::TRIGGER_AUTO_START) => ExecutionType::AutoStart,
-                _ => ExecutionType::Action,
+                _ if event.data.triggered_by_decision_key => Some(ExecutionType::Action),
+                Some(EventPage::TRIGGER_TOUCHED) => Some(ExecutionType::Touch),
+                Some(EventPage::TRIGGER_COLLISION) => Some(ExecutionType::Collision),
+                Some(EventPage::TRIGGER_AUTO_START) => Some(ExecutionType::AutoStart),
+                Some(EventPage::TRIGGER_ACTION | EventPage::TRIGGER_PARALLEL) | None => {
+                    Some(ExecutionType::Action)
+                }
+                // A trigger that does not exist starts nothing
+                Some(_) => None,
             };
-            interpreter::push_event(game, ID, index, execution);
+            if let Some(execution) = execution {
+                interpreter::push_event(game, ID, index, execution);
+            }
             game.event_mut(index).data.waiting_execution = false;
         }
         if !game.map.foreground.is_running() {
@@ -642,7 +649,7 @@ pub fn scroll(game: &mut Game, mut dx: i32, mut dy: i32) {
 
 /// Adds to a position; `inc` becomes what was really added.
 pub fn add_screen_x(map: &Map, screen_x: &mut i32, inc: &mut i32) {
-    let width = map.tiles_x() * SCREEN_TILE_SIZE;
+    let width = map.tiles_x().wrapping_mul(SCREEN_TILE_SIZE);
     add_screen(
         map.loop_horizontal(),
         width,
@@ -653,7 +660,7 @@ pub fn add_screen_x(map: &Map, screen_x: &mut i32, inc: &mut i32) {
 }
 
 pub fn add_screen_y(map: &Map, screen_y: &mut i32, inc: &mut i32) {
-    let height = map.tiles_y() * SCREEN_TILE_SIZE;
+    let height = map.tiles_y().wrapping_mul(SCREEN_TILE_SIZE);
     add_screen(
         map.loop_vertical(),
         height,
@@ -666,21 +673,23 @@ pub fn add_screen_y(map: &Map, screen_y: &mut i32, inc: &mut i32) {
 fn add_screen(looping: bool, size: i32, screen: i32, position: &mut i32, inc: &mut i32) {
     let old = *position;
     if looping {
-        *position = (old + *inc) % size.max(1);
+        *position = old.wrapping_add(*inc) % size.max(1);
     } else {
         // Not clamp: the map can be smaller than the screen
-        *position = (old + *inc).min(size - screen).max(0);
-        *inc = *position - old;
+        *position = old.wrapping_add(*inc).min(size.wrapping_sub(screen)).max(0);
+        *inc = position.wrapping_sub(old);
     }
 }
 
 /// `GetDisplayX`: the position with the shaking of the screen.
 pub fn display_x(game: &Game) -> i32 {
-    game.map.info.position_x + game.screen.shake_offset_x() * 16
+    let shake = game.screen.shake_offset_x().wrapping_mul(16);
+    game.map.info.position_x.wrapping_add(shake)
 }
 
 pub fn display_y(game: &Game) -> i32 {
-    game.map.info.position_y + game.screen.shake_offset_y() * 16
+    let shake = game.screen.shake_offset_y().wrapping_mul(16);
+    game.map.info.position_y.wrapping_add(shake)
 }
 
 /// `SetPositionX`; the original always resets the parallax except after a scroll.
@@ -721,13 +730,17 @@ fn place(env: &Env, position: i32, looping: bool, tiles: i32, screen: i32) -> i3
     if !looping {
         return position.min(size - screen * TILE_SIZE).max(0);
     }
+    position.rem_euclid(size.max(1)) + offset_of_small_map(env, tiles, screen)
+}
+
+/// With the setting "fake resolution" a map that is smaller than the screen is in its middle.
+pub fn offset_of_small_map(env: &Env, tiles: i32, screen: i32) -> i32 {
     let border = screen - tiles * TILE_SIZE;
-    let offset = if env.config.fake_resolution && border > 0 {
+    if env.config.fake_resolution && border > 0 {
         border / 2 / TILE_SIZE * SCREEN_TILE_SIZE
     } else {
         0
-    };
-    position.rem_euclid(size.max(1)) + offset
+    }
 }
 
 /// Whether a character still follows a route of an event command (`IsAnyMovePending`).
@@ -762,7 +775,7 @@ pub fn remove_all_pending_moves(game: &mut Game) {
 
 /// Troops that can appear at a place: those of the map and of the areas there that like the
 /// terrain under the player (`GetEncountersAt`).
-pub fn encounters_at(game: &Game, x: i32, y: i32) -> Vec<i32> {
+fn encounters_at(game: &Game, x: i32, y: i32) -> Vec<i32> {
     let player = &game.player.data.base;
     let terrain_tag = passability::terrain_tag(game, player.position_x, player.position_y);
     let is_acceptable = |troop_id: &i32| {

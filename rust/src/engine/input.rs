@@ -155,7 +155,6 @@ impl Button {
 pub struct Input {
     /// Frames since each button was pressed, 0 if it is not
     press_time: [i32; BUTTON_COUNT],
-    released: [bool; BUTTON_COUNT],
     /// Until the next frame nothing counts as triggered.
     triggers_reset: bool,
     /// Direction as on a number block, 0 without one
@@ -169,7 +168,6 @@ impl Default for Input {
     fn default() -> Self {
         Self {
             press_time: [0; BUTTON_COUNT],
-            released: [false; BUTTON_COUNT],
             triggers_reset: false,
             dir4: 0,
             dir8: 0,
@@ -197,10 +195,8 @@ impl Input {
         self.triggers_reset = false;
         for (index, time) in self.press_time.iter_mut().enumerate() {
             if pressed.iter().any(|button| *button as usize == index) {
-                self.released[index] = false;
                 *time += 1;
             } else {
-                self.released[index] = *time > 0;
                 *time = 0;
             }
         }
@@ -247,10 +243,6 @@ impl Input {
     pub fn is_repeated(&self, button: Button) -> bool {
         let time = self.press_time[button as usize];
         time == 1 || (time >= 23 && time % 4 == 0)
-    }
-
-    pub fn is_released(&self, button: Button) -> bool {
-        self.released[button as usize]
     }
 }
 

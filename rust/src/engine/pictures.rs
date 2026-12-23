@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::env::Env;
+use super::env::{Env, FPS};
 use super::game::Game;
 use super::images::{self, Kind};
 use super::map::TILE_SIZE;
@@ -116,9 +116,6 @@ pub struct MoveParams {
     /// Tenths of a second
     pub duration: i32,
 }
-
-/// Frames in a second (`DEFAULT_FPS`)
-const FPS: i32 = 60;
 
 impl Pictures {
     /// `GetPictureCount`
@@ -511,13 +508,23 @@ fn sync_current_to_finish(data: &mut SavePicture) {
     data.current_bot_trans = data.finish_bot_trans.into();
 }
 
+/// The original makes every picture up to the ID and runs out of memory for huge IDs. So many
+/// need 3.5 GB there. The 2003 test game shows a picture with the ID 3000000.
+const MAX_PICTURES: i32 = 10_000_000;
+
 pub fn show(game: &mut Game, id: i32, params: &ShowParams) {
+    if id > MAX_PICTURES {
+        return;
+    }
     if game.pictures.get_mut(id).show(params) {
         request_picture_sprite(game, id);
     }
 }
 
 pub fn move_(game: &mut Game, id: i32, params: &MoveParams) {
+    if id > MAX_PICTURES {
+        return;
+    }
     game.pictures.get_mut(id).move_(&game.env, params);
 }
 

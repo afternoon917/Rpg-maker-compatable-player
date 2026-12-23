@@ -1,9 +1,10 @@
 //! Music and sounds. Until M4 there is only the audio without sound: `EmptyAudio` of
 //! `src/audio.cpp`, which still answers how long a piece has played.
 
+use super::env::FPS;
+
 /// `FAKE_FREQUENCY`
 pub const FREQUENCY: i32 = 44100;
-const FPS: i32 = 60;
 
 #[derive(Default)]
 pub struct Audio {

@@ -38,8 +38,8 @@ impl Default for WindowNumberInput {
 impl WindowNumberInput {
     /// Also puts the cursor on the last digit.
     pub fn set_max_digits(&mut self, digits: i32) {
-        // The editor has up to 7; the original has no limit that works
-        self.digits_max = digits.clamp(1, 18) as u32;
+        // The editor has up to 7; the original takes any number of digits
+        self.digits_max = digits.max(1) as u32;
         // In 64 bits as the original computes it: for damaged data with more than 18 digits
         // it wraps, and can be -1
         self.limit = 10i64.wrapping_pow(digits.max(1) as u32).wrapping_sub(1);
@@ -59,7 +59,8 @@ impl WindowNumberInput {
     }
 
     pub fn number(&self) -> i32 {
-        i32::try_from(self.number).unwrap_or(i32::MAX)
+        // Below the smallest number only the low bits are left, as in the original
+        self.number.min(i64::from(i32::MAX)) as i32
     }
 
     /// One frame. True if something changed, then the caller plays the sound of the cursor.
@@ -70,8 +71,14 @@ impl WindowNumberInput {
         let mut changed = false;
         let (up, down) = (Button::Up, Button::Down);
         if input.is_repeated(up) || input.is_repeated(down) {
-            let step = i64::from(input.is_repeated(up)) + 9 * i64::from(input.is_repeated(down));
-            self.set_digit((self.digit() + step) % 10);
+            let mut digit = self.digit();
+            if input.is_repeated(up) {
+                digit = (digit + 1) % 10;
+            }
+            if input.is_repeated(down) {
+                digit = (digit + 9) % 10;
+            }
+            self.set_digit(digit);
             changed = true;
         }
         if input.is_repeated(Button::Right) && self.digits_max >= 2 {
@@ -91,16 +98,20 @@ impl WindowNumberInput {
         changed
     }
 
+    /// The value of the digit under the cursor. The original has it in 32 bits: with more
+    /// than 10 digits it wraps, and from the 33rd digit on it is 0.
     fn place(&self) -> i64 {
-        10i64.pow(self.digits_max - 1 - self.index)
+        i64::from(10i32.wrapping_pow(self.digits_max - 1 - self.index))
     }
 
     fn digit(&self) -> i64 {
-        self.number / self.place() % 10
+        // The original stops with a division by zero
+        self.number.checked_div(self.place()).map_or(0, |n| n % 10)
     }
 
     fn set_digit(&mut self, digit: i64) {
-        self.number += (digit - self.digit()) * self.place();
+        let change = (digit - self.digit()).wrapping_mul(self.place());
+        self.number = self.number.wrapping_add(change);
     }
 }
 
@@ -128,5 +139,28 @@ mod tests {
         assert_eq!(press(Button::Up), 50);
         assert_eq!(press(Button::Right), 50);
         assert_eq!(press(Button::N7), 750);
+    }
+
+    #[test]
+    fn more_digits_than_fit_into_the_number() {
+        let mut window = WindowNumberInput {
+            active: true,
+            ..Default::default()
+        };
+        let press = |window: &mut WindowNumberInput, button| {
+            let mut input = Input::default();
+            input.update(&[button]);
+            window.update(&input);
+            window.number()
+        };
+        // The first of 30 digits is worth what is left of 10^29 in 32 bits
+        window.set_max_digits(30);
+        press(&mut window, Button::Right);
+        assert_eq!(press(&mut window, Button::Up), 10i32.wrapping_pow(29));
+        // And of the first of very many digits nothing is left, nor of the limit of the number
+        window.set_max_digits(i32::MAX);
+        window.set_number(0);
+        press(&mut window, Button::Right);
+        assert_eq!(press(&mut window, Button::Up), -1);
     }
 }

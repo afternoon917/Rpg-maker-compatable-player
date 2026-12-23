@@ -1,13 +1,10 @@
 //! The party with its items, gold and timers: `src/game_party.cpp`.
 
 use super::actors::Actor;
-use super::env::Env;
+use super::env::{Env, FPS};
 use super::game::Game;
 use super::{output, player};
 use crate::lcf::{self, SaveInventory, State};
-
-/// Frames in a second (`DEFAULT_FPS`)
-const FPS: i32 = 60;
 
 #[derive(Default)]
 pub struct Party {
@@ -66,7 +63,7 @@ impl Party {
             }
             return;
         }
-        let total = i32::from(data.item_counts[index]).saturating_add(amount);
+        let total = i32::from(data.item_counts[index]).wrapping_add(amount);
         if total <= 0 {
             data.item_ids.remove(index);
             data.item_counts.remove(index);
@@ -81,7 +78,7 @@ impl Party {
     }
 
     pub fn remove_item(&mut self, env: &Env, item_id: i32, amount: i32) {
-        self.add_item(env, item_id, amount.saturating_neg());
+        self.add_item(env, item_id, amount.wrapping_neg());
     }
 
     pub fn gain_gold(&mut self, env: &Env, value: i32) {
@@ -148,7 +145,7 @@ pub fn setup_new_game(game: &mut Game) {
 }
 
 /// `RemoveInvalidData`: members and items that the database does not have
-pub fn remove_invalid_data(game: &mut Game) {
+fn remove_invalid_data(game: &mut Game) {
     let data = &mut game.party.data;
     data.party.retain(|id| {
         let exists = game.actors.get(i32::from(*id)).is_some();

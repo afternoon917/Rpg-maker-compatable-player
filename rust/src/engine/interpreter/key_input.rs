@@ -1,11 +1,11 @@
 //! Waiting for a key: `KeyInputState` of `src/game_interpreter.cpp`.
 
 use super::command::Command;
+use super::set_variable;
 use crate::engine::env::Env;
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::input::Button;
 use crate::engine::message;
-use crate::engine::variables::Op;
 use crate::lcf::SaveEventExecState;
 
 /// `KeyInputState::Keys`
@@ -168,12 +168,6 @@ fn wanted_keys(env: &Env, com: &Command, state: &mut KeyInputState) {
             state.keys[key as usize] = com.param(at) & 2 != 0;
         }
     }
-}
-
-fn set_variable(game: &mut Game, variable: i32, value: i32) {
-    game.variables.op(variable, Op::Set, value);
-    game.map.set_need_refresh_for_var_change(variable);
-    super::on_variable_changed(game, variable);
 }
 
 /// `CommandKeyInputProc`

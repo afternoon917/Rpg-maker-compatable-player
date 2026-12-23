@@ -4,7 +4,7 @@
 use super::game::Game;
 use super::scene::SceneKind;
 use super::vehicle::VehicleType;
-use crate::lcf::{Save, SaveCommonEvent, SaveMapEvent};
+use crate::lcf::{Save, SaveCommonEvent};
 use crate::probe::fnv1a;
 use crate::text::Encoding;
 
@@ -37,8 +37,8 @@ fn prepare_map(game: &Game, save: &mut Save) {
     save.airship_location = game.vehicle(VehicleType::Airship).data.clone();
 
     save.map_info = map.info.clone();
-    // 0 means the chipset of the map
-    // The number of the chipset itself, which a damaged database can have anywhere
+    // 0 means the chipset of the map. Else it is the number that the chipset itself has, which
+    // can be any in a damaged database
     save.map_info.chipset_id = match super::map::chipset(game).map_or(0, |chipset| chipset.id) {
         chipset if chipset == map.data.chipset_id => 0,
         chipset => chipset,
@@ -46,7 +46,9 @@ fn prepare_map(game: &Game, save: &mut Save) {
     if map.info.encounter_steps == super::map::map_info(game, game.map_id()).encounter_steps {
         save.map_info.encounter_steps = -1;
     }
-    save.map_info.events = events(game);
+    save.map_info.events = (map.events.iter())
+        .map(|event| event.save_data(env))
+        .collect();
     save.panorama = map.panorama.clone();
     save.common_events = (map.common_events.iter())
         .map(|event| SaveCommonEvent {
@@ -54,11 +56,6 @@ fn prepare_map(game: &Game, save: &mut Save) {
             parallel_event_execstate: event.save_data(env),
         })
         .collect();
-}
-
-fn events(game: &Game) -> Vec<SaveMapEvent> {
-    let events = game.map.events.iter();
-    events.map(|event| event.save_data(&game.env)).collect()
 }
 
 /// Number and hash of every chunk of the file, as in the trace of `reference/host/play.cpp`:

@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{Failure, Outcome};
 use crate::engine::game::Game;
@@ -29,6 +29,8 @@ pub struct Options {
     /// Frames whose state is written as `<trace>.<frame>.xml`
     pub dump_frames: BTreeSet<i32>,
     pub coverage: Option<PathBuf>,
+    /// The time of every frame in microseconds. The original's driver writes the time of the
+    /// processor instead, and there it includes the drawing.
     pub timing: Option<PathBuf>,
     pub log: Option<PathBuf>,
     pub player_args: Vec<String>,
@@ -48,7 +50,8 @@ pub enum End {
 }
 
 /// Plays until the end or for `max_frames`. `write` gets each line of the trace without its
-/// end, and the game as it is after that frame.
+/// end, the game as it is after that frame, and the time that the engine needed for the
+/// frame, without the state for the trace.
 ///
 /// The frame with an error has the line `ERROR <text>` instead of its own, and nothing comes
 /// after it. The original ends its process there, so `END` is missing too.
@@ -56,31 +59,34 @@ pub fn play(
     game: &mut Game,
     max_frames: i32,
     state_every: i32,
-    mut write: impl FnMut(&Game, i32, &str),
+    mut write: impl FnMut(&Game, i32, &str, Duration),
 ) -> End {
     let mut frame = 0;
+    let mut used = Duration::ZERO;
     loop {
         if frame >= max_frames {
-            write(game, frame, "FRAME LIMIT");
-            write(game, frame, &format!("END {frame}"));
+            write(game, frame, "FRAME LIMIT", used);
+            write(game, frame, &format!("END {frame}"), used);
             return End::FrameLimit;
         }
+        let begin = Instant::now();
         let kind = program::main_loop(game);
+        used = begin.elapsed();
         match kind {
             Frame::Error => {
                 let error = game.report.error.clone().unwrap_or_default();
-                write(game, frame, &format!("ERROR {error}"));
+                write(game, frame, &format!("ERROR {error}"), used);
                 return End::Error(error);
             }
             Frame::Over => {
-                write(game, frame, &format!("END {frame}"));
+                write(game, frame, &format!("END {frame}"), used);
                 return End::Left;
             }
             Frame::Done | Frame::MissingScene => {}
         }
         frame += 1;
         let state = save::trace_state(game, frame % state_every == 0);
-        write(game, frame, &format!("F {frame}{state}"));
+        write(game, frame, &format!("F {frame}{state}"), used);
         if kind == Frame::MissingScene {
             return End::MissingScene(game.report.missing_scene.unwrap_or_default());
         }
@@ -137,21 +143,19 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     }
     let mut timing = options.timing.as_deref().map(create).transpose()?;
     let mut written = Ok(());
-    let mut begin = Instant::now();
     let end = play(
         &mut game,
         options.max_frames,
         options.state_every,
-        |game, frame, line| {
-            // With the state for the trace; `--state-every` leaves most of it out
-            let used = begin.elapsed().as_micros();
+        |game, frame, line, used| {
             let mut write = || {
                 writeln!(trace, "{line}")?;
                 if !line.starts_with("F ") {
                     return Ok(());
                 }
                 if let Some(timing) = &mut timing {
-                    writeln!(timing, "{frame} {} {used}", game.scenes.current().name())?;
+                    let used = used.as_secs_f64() * 1e6;
+                    writeln!(timing, "{frame} {} {used:.2}", game.scenes.current().name())?;
                 }
                 if options.dump_frames.contains(&frame) {
                     let xml = save::fill_save(game).to_xml(game.env.lcf_engine());
@@ -164,7 +168,6 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
             if written.is_ok() {
                 written = write();
             }
-            begin = Instant::now();
         },
     );
     written.map_err(|error: std::io::Error| Failure::from(error))?;

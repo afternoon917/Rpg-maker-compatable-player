@@ -1,6 +1,7 @@
 //! What is decided before a game runs, for small games with other files and options.
 //! `reference/check_setup.py` and `check_exe.py` compare many more with the original.
 
+use super::exe_reader::utf16;
 use super::*;
 use crate::engine::env::engine_type::{ENGLISH, MAJOR_UPDATED, RPG2K, RPG2K3};
 use crate::engine::testing::{
@@ -52,8 +53,6 @@ fn program(logos: &[&str], version: Option<[u16; 4]>, texts: &str, code_size: u3
             .flat_map(|number| number.to_le_bytes())
             .collect()
     };
-    let utf16 =
-        |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
     // Tables have 16 bytes and 8 for each entry. Numbers of the upper half are places
     let table = |names: u32, ids: u32, entries: &[(u32, u32)]| {
         let entries = entries.iter().flat_map(|&(id, value)| [id, value]);

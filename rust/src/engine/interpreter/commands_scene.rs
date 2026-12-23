@@ -40,9 +40,9 @@ pub fn command_enemy_encounter(game: &mut Game, id: InterpreterId, com: &Command
         interpreter.state.abort_on_escape = true;
     }
     request_battle(game);
-    next_command(game, id);
-    game.interpreter_mut(id)
-        .reserve_subcommand_index(com.indent);
+    let interpreter = game.interpreter_mut(id);
+    interpreter.go_behind_command();
+    interpreter.reserve_subcommand_index(com.indent);
     false
 }
 
@@ -144,7 +144,7 @@ pub fn command_open_save_menu(game: &mut Game, id: InterpreterId, com: &Command)
     // The command "Call system functions" of the Maniac patch
     let function = com.param(0);
     if !game.env.is_patch_maniac() || function <= 0 {
-        next_command(game, id);
+        game.interpreter_mut(id).go_behind_command();
         return false;
     }
     match function {
@@ -162,7 +162,7 @@ pub fn command_open_save_menu(game: &mut Game, id: InterpreterId, com: &Command)
             let actor_index = value_or_variable(game, com.param(1), com.param(2));
             let is_db_actor = value_or_variable(game, com.param(3), com.param(4)) != 0;
             if request_menu_scene(game, function - 200, actor_index, is_db_actor) {
-                next_command(game, id);
+                game.interpreter_mut(id).go_behind_command();
                 return false;
             }
             true
@@ -182,7 +182,7 @@ pub fn command_open_main_menu(game: &mut Game, id: InterpreterId, _com: &Command
         return false;
     }
     if request_main_menu(game) {
-        next_command(game, id);
+        game.interpreter_mut(id).go_behind_command();
         return false;
     }
     true
@@ -214,9 +214,7 @@ pub fn command_game_over(game: &mut Game, id: InterpreterId, _com: &Command) -> 
     if message::is_message_active(game) {
         return false;
     }
-    scene::set_requested_scene(game, SceneRequest::new(SceneKind::Gameover));
-    let interpreter = game.interpreter_mut(id);
-    interpreter.set_index(interpreter.index() + 1);
+    request_scene(game, id, SceneKind::Gameover);
     false
 }
 
@@ -358,14 +356,9 @@ fn has_row(game: &Game) -> bool {
         && !db.battlecommands.easyrpg_disable_row_feature
 }
 
-fn next_command(game: &mut Game, id: InterpreterId) {
-    let interpreter = game.interpreter_mut(id);
-    interpreter.set_index(interpreter.index() + 1);
-}
-
 /// What most commands for a scene do: ask for it and go on behind the command when the
 /// scene is over.
 fn request_scene(game: &mut Game, id: InterpreterId, kind: SceneKind) {
     scene::set_requested_scene(game, SceneRequest::new(kind));
-    next_command(game, id);
+    game.interpreter_mut(id).go_behind_command();
 }

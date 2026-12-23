@@ -10,24 +10,10 @@ use crate::lcf::{
 
 const ENGINES: [i32; 2] = [2000, 2003];
 
-fn database_of(ldb_id: i32) -> Database {
-    let mut database = database();
-    database.system.ldb_id = ldb_id;
-    database
-}
-
 /// An event that runs once in the foreground
 fn script(mut commands: Vec<EventCommand>) -> Event {
     commands.push(command(EventCommand::ERASE_EVENT, &[]));
     event(1, 8, 3, EventPage::TRIGGER_AUTO_START, commands)
-}
-
-fn wait(tenths: i32) -> EventCommand {
-    command(EventCommand::WAIT, &[tenths])
-}
-
-fn set_variable(id: i32, value: i32) -> EventCommand {
-    command(EventCommand::CONTROL_VARS, &[0, id, id, 0, 0, value, 0])
 }
 
 /// The party starts in the middle of a map of 40x30.

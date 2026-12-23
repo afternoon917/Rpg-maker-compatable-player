@@ -154,7 +154,9 @@ fn check_or_make_way(
 
     if vehicle != Some(VehicleType::Airship) && check_events_and_vehicles {
         for index in 0..game.map.events.len() {
-            if ignored_events.contains(&game.event(index).data.id) {
+            // Most events are somewhere else
+            let event = &game.event(index).data;
+            if !event.base.is_in_position(to.0, to.1) || ignored_events.contains(&event.id) {
                 continue;
             }
             if collides(game, to, id, CharId::Event(index), self_conflict, mode) {
@@ -304,8 +306,8 @@ pub fn is_passable_tile(
         let mut event_tile_id = 0;
         for (index, event) in map.events.iter().enumerate() {
             let character = &event.data.base;
-            if id != Some(CharId::Event(index))
-                && character.is_in_position(x, y)
+            if character.is_in_position(x, y)
+                && id != Some(CharId::Event(index))
                 && character.active
                 && event.page.is_some()
                 && !character.through

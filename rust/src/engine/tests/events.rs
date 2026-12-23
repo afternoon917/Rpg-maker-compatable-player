@@ -29,7 +29,6 @@ fn nested_calls() {
     let set_switch = |id, mode| command(EventCommand::CONTROL_SWITCHES, &[0, id, id, mode]);
     let call_page = |event_id, page| command(EventCommand::CALL_EVENT, &[1, event_id, page]);
     let call_common = |id| command(EventCommand::CALL_EVENT, &[0, id]);
-    let wait = |tenths| command(EventCommand::WAIT, &[tenths]);
     let erase = || command(EventCommand::ERASE_EVENT, &[]);
     // `Call event` knows the event that runs as 10005
     let this_event = 10005;

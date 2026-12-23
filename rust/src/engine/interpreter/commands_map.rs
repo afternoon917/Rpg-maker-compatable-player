@@ -1,14 +1,13 @@
 //! Commands for the map and places.
 
 use super::command::Command;
-use super::on_variable_changed;
+use super::set_variable;
 use super::shared::{
     command_string_or_variable_bitfield, value_or_variable, value_or_variable_bitfield,
 };
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::parallax::{self, Params};
 use crate::engine::player::{TeleportTarget, TeleportType};
-use crate::engine::variables::Op;
 use crate::engine::{map, message, passability};
 
 /// `CommandRecallToLocation`
@@ -51,8 +50,7 @@ fn teleport(
     if !main_flag {
         return true;
     }
-    let interpreter = game.interpreter_mut(id);
-    interpreter.set_index(interpreter.index() + 1);
+    game.interpreter_mut(id).go_behind_command();
     false
 }
 
@@ -64,12 +62,6 @@ pub fn command_memorize_location(game: &mut Game, _id: InterpreterId, com: &Comm
         set_variable(game, com.param(index), value);
     }
     true
-}
-
-fn set_variable(game: &mut Game, variable_id: i32, value: i32) {
-    game.variables.op(variable_id, Op::Set, value);
-    game.map.set_need_refresh_for_var_change(variable_id);
-    on_variable_changed(game, variable_id);
 }
 
 /// The place that the first three parameters name

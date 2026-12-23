@@ -10,6 +10,7 @@ use super::game::{CharId, Game, InterpreterId};
 use super::interpreter::{self, ExecutionType, Interpreter};
 use super::map::TILE_SIZE;
 use super::move_route::{self, RouteRef};
+use super::rand::Rand;
 use crate::lcf::{self, EventPage, MoveRoute, SaveMapEvent};
 
 /// An event as the file of the map has it. Shared, so that a command can look at it while
@@ -122,7 +123,7 @@ pub fn create(game: &mut Game, map_id: i32, data: Rc<EventData>) -> Event {
     event.data.base.position_x = event.event.x;
     event.data.base.position_y = event.event.y;
     let page = choose_page(game, &event.event);
-    apply_page(game, &mut event, page);
+    apply_page(&mut game.rand, &mut event, page);
     event
 }
 
@@ -140,19 +141,15 @@ pub fn refresh_page(game: &mut Game, index: usize) {
     }
     // The random number is drawn while the event is changed
     let Game { rand, map, .. } = game;
-    apply_page_with(rand, &mut map.events[index], page);
+    apply_page(rand, &mut map.events[index], page);
 }
 
 fn choose_page(game: &Game, event: &EventData) -> Option<usize> {
     (event.pages.iter()).rposition(|page| are_conditions_met(game, &page.data))
 }
 
-fn apply_page(game: &mut Game, event: &mut Event, page: Option<usize>) {
-    apply_page_with(&mut game.rand, event, page);
-}
-
 /// `RefreshPage` after the search.
-fn apply_page_with(rand: &mut super::rand::Rand, event: &mut Event, new_page: Option<usize>) {
+fn apply_page(rand: &mut Rand, event: &mut Event, new_page: Option<usize>) {
     let data = &mut event.data;
     let character = &mut data.base;
     data.waiting_execution = false;
@@ -218,7 +215,7 @@ fn same_commands(left: &MoveRoute, right: &MoveRoute) -> bool {
     left.eq(right.move_commands.iter().map(|command| command.command_id))
 }
 
-pub fn are_conditions_met(game: &Game, page: &EventPage) -> bool {
+fn are_conditions_met(game: &Game, page: &EventPage) -> bool {
     let condition = &page.condition;
     let flags = &condition.flags;
     if flags.switch_a && !game.switches.get(condition.switch_a_id) {
@@ -366,29 +363,23 @@ pub fn update_next_movement_action(game: &mut Game, index: usize) {
         return;
     }
     match event.event.pages[page].data.move_type {
-        EventPage::MOVE_TYPE_RANDOM => move_type_random(game, id),
-        EventPage::MOVE_TYPE_VERTICAL => move_type_cycle(game, id, DOWN),
-        EventPage::MOVE_TYPE_HORIZONTAL => move_type_cycle(game, id, RIGHT),
-        EventPage::MOVE_TYPE_TOWARD => move_type_towards_or_away_player(game, id, true),
-        EventPage::MOVE_TYPE_AWAY => move_type_towards_or_away_player(game, id, false),
+        EventPage::MOVE_TYPE_RANDOM => move_type_random(game, index),
+        EventPage::MOVE_TYPE_VERTICAL => move_type_cycle(game, index, DOWN),
+        EventPage::MOVE_TYPE_HORIZONTAL => move_type_cycle(game, index, RIGHT),
+        EventPage::MOVE_TYPE_TOWARD => move_type_towards_or_away_player(game, index, true),
+        EventPage::MOVE_TYPE_AWAY => move_type_towards_or_away_player(game, index, false),
         EventPage::MOVE_TYPE_CUSTOM => move_route::update(game, id, RouteRef::Page(page)),
         _ => {}
     }
 }
 
-fn set_max_stop_count_for_random(
-    rand: &mut super::rand::Rand,
-    character: &mut lcf::SaveMapEventBase,
-) {
+fn set_max_stop_count_for_random(rand: &mut Rand, character: &mut lcf::SaveMapEventBase) {
     let count = max_stop_count_for_step(character.move_frequency);
     character.max_stop_count = count.wrapping_mul(rand.number(0, 3) + 3) / 5;
 }
 
 /// After a move that failed: try again later, or look into the old direction again.
-fn give_up_move(game: &mut Game, id: CharId, old_direction: i32) {
-    let CharId::Event(index) = id else {
-        return;
-    };
+fn give_up_move(game: &mut Game, index: usize, old_direction: i32) {
     let data = &mut game.event_mut(index).data;
     let character = &mut data.base;
     if !character.is_stopping() {
@@ -404,7 +395,8 @@ fn give_up_move(game: &mut Game, id: CharId, old_direction: i32) {
     }
 }
 
-fn move_type_random(game: &mut Game, id: CharId) {
+fn move_type_random(game: &mut Game, index: usize) {
+    let id = CharId::Event(index);
     let draw = game.rand.number(0, 9);
     let old_direction = game.character(id).direction;
     let character = game.character_mut(id);
@@ -421,14 +413,13 @@ fn move_type_random(game: &mut Game, id: CharId) {
     }
     let direction = game.character(id).direction;
     character::move_(game, id, direction);
-    give_up_move(game, id, old_direction);
+    give_up_move(game, index, old_direction);
     let Game { rand, map, .. } = game;
-    if let CharId::Event(index) = id {
-        set_max_stop_count_for_random(rand, &mut map.events[index].data.base);
-    }
+    set_max_stop_count_for_random(rand, &mut map.events[index].data.base);
 }
 
-fn move_type_cycle(game: &mut Game, id: CharId, default_direction: i32) {
+fn move_type_cycle(game: &mut Game, index: usize, default_direction: i32) {
+    let id = CharId::Event(index);
     let character = game.character(id);
     if character.stop_count < character.max_stop_count {
         return;
@@ -444,12 +435,13 @@ fn move_type_cycle(game: &mut Game, id: CharId, default_direction: i32) {
     if character.is_stopping() && character.stop_count >= character.max_stop_count + 20 {
         character::move_(game, id, reverse_dir(direction));
     }
-    give_up_move(game, id, old_direction);
+    give_up_move(game, index, old_direction);
     game.character_mut(id).set_max_stop_count_for_step();
 }
 
-fn move_type_towards_or_away_player(game: &mut Game, id: CharId, towards: bool) {
+fn move_type_towards_or_away_player(game: &mut Game, index: usize, towards: bool) {
     const OFFSET: i32 = TILE_SIZE * 2;
+    let id = CharId::Event(index);
     let (x, y) = (screen_x(game, id), screen_y(game, id, true));
     let in_sight = (-OFFSET..=game.env.screen_width + OFFSET).contains(&x)
         && (-OFFSET..=game.env.screen_height + OFFSET).contains(&y);
@@ -466,7 +458,7 @@ fn move_type_towards_or_away_player(game: &mut Game, id: CharId, towards: bool) 
         }
     };
     character::move_(game, id, direction);
-    give_up_move(game, id, old_direction);
+    give_up_move(game, index, old_direction);
     game.character_mut(id).set_max_stop_count_for_step();
 }
 

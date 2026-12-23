@@ -176,15 +176,66 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
 
 ## 8. Later stages
 
-| stage | what is prepared | what M2 does |
+| stage | what is prepared | what happens now |
 |---|---|---|
-| M3 drawing | reads `&Game` after the frame; never changes it except `create_weather_overlay` | nothing |
-| M4 menus, sound, saving | `SceneKind` has all scenes; `Audio` is one struct with the calls that ask it something | a request for such a scene is accepted, the frame ends as in the original, then the program stops with `report.missing_scene`. Sounds do nothing. `set_save_data` functions are `todo!("M4: ...")` and not reached |
+| M3 drawing | all state that a picture is made of, see below | nothing is drawn |
+| M4 menus, sound, saving | `SceneKind` has all scenes; `Audio` is one struct with the calls that ask it something | a request for such a scene is accepted, the frame ends as in the original, then the program stops with `report.missing_scene`. Sounds do nothing. No game can be loaded |
 | M5 battle | `prepare_encounter` takes the random numbers | the scene `Battle` is a missing scene; `game.is_battle_running()` is false |
 | M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
 
 Keep the branches for later stages that the original has in ported functions, for example
 `if game.is_battle_running()`, when they are short. Do not build more for them.
+
+### Finding the places of a stage
+
+- `grep -rn 'todo!("M4' src` finds functions without a body (also M5 and M6). Nothing reaches
+  them yet: each needs a scene or a patch that is missing.
+- `grep -rnw M4 src` also finds the comments at places where a stage adds something.
+- `SceneKind::is_ported` lists the scenes that exist. A new one gets its state in `Scenes` and a
+  branch in each `match` on the kind in `scene.rs`. What a command has to tell it, such as the
+  goods of a shop, becomes a part of `SceneRequest`.
+- `command_missing` marks commands and operands of M6. The first use of each writes the warning
+  `Command ... is not ported yet`.
+- Some parts of patches do nothing yet and tell nobody: the scripts of the KeyPatch
+  (`autorun.script`, `.link` and `.script` files) and what the Destiny patch loads at the start.
+  A comment in `program::create_game_objects` marks the place.
+
+Some functions are ported but have no caller yet, and most of them no test. They are not dead
+code:
+
+| stage | functions |
+|---|---|
+| M3 | `map_data::index_to_chip_id`, `parallax::position`, `passability::bush_depth` |
+| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle` |
+| M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting` |
+| M6 | `passability::check_way`, `Env::is_patch_key_patch` |
+
+### What drawing finds in `Game`
+
+It reads `&Game` at the drawing point (section 5, step 6). It must not change the game or take
+random numbers, except in the places that take them already.
+
+| picture | where |
+|---|---|
+| whose picture it is | `scenes.shown`; during a change of scenes this is still the old one |
+| tiles | `map.data.lower_layer`, `upper_layer`; replaced tiles in `map.info.lower_tiles`, `upper_tiles`; `map.chipset` and `passages_down`, `passages_up`; `animation_type`, `animation_fast` |
+| position of the map | `map::display_x`, `display_y` in 1/16 pixels, with the shaking of the screen |
+| panorama | `parallax::params`, `parallax::position` |
+| characters | `player`, `map.vehicles`, `map.events` with `character::screen_x`, `screen_y`, `sprite_x`, `sprite_y`, `jump_height`; `passability::bush_depth`; the flash is in their data |
+| pictures | `pictures` with the `lcf` data of each one |
+| tint, flash, weather | `screen.data`, `screen.particles` |
+| battle animation on the map | `screen.animation` |
+| transition | `transition`: kind, frame, `from_erase`, `to_erase`, flashes |
+| message window | `message.window`: the text up to `text_index`, choices, number input; `PendingMessage` has the colours of choices, the gold window and the face switch, which nothing reads yet |
+| timers | `Party::timer_seconds` and `party.data` |
+| title, languages, logo | `scenes.title.window`, `scenes.language.window`, `scenes.logo` |
+
+Three things are calculated and thrown away now, because only their random numbers or errors
+count: the colours of fog and sand (`screen::create_weather_overlay`), the order of the blocks
+of a transition (`transition::draw_random_numbers`), and the pictures before and after a
+transition (`transition::update`). M3 keeps them. `images::size` reads only the size of an
+image and becomes a question to the cache of images. Pictures and the panorama need it for
+their state, so it must work without drawing too.
 
 ## 9. Comparing with the original
 
@@ -219,24 +270,21 @@ Three ways, from small to large:
 
    Events that wait, choose or call show themselves in 6f, 71 and 72, not in 65.
 3. **Whole games**: `headless play --trace` here and in `reference/host`, with the scenarios of
-   `reference/scenarios.py`. M2 is done when the lines are equal for games without menus and
-   battles. A scene of a later stage ends the run here; compare the lines up to there.
+   `reference/scenarios.py` (set `maps`) and the random games of `reference/random_maps.py`.
+   They stop before the first menu or battle, and all lines are equal up to there. The README
+   next to this file has the commands. Whoever ports a scene removes the ends that name it, see
+   `scenarios.py --help`.
 
 For things that are not in the state (encoding, `RPG_RT.exe`, widths of characters) add a command
 to `reference/host` and its twin to `probe`.
 
-## 10. Working at the same time
+## 10. Working on several parts at once
 
-Every file has one owner; the areas are listed with the task. A `todo!()` has the name of the
-owner of its file. In a file of another area change
-nothing but ask, or put the function into your own module. Shared files (`game.rs`, `env.rs`,
-`engine/mod.rs`, `testing.rs`, `tests.rs`, `async_op.rs`, `interpreter/dispatch.rs`, `rand.rs`)
-get additions only. Tests of an area belong into its own files: unit tests next to the code,
-comparisons into a new file `engine/tests/<area>.rs`.
-
-`todo!("<area>: <function>")` marks what is missing. If the todo of
-another area is in the way of a test, leave that case out; do not fill it. An interface can change:
-then its owner tells the others. What is left now belongs to later stages (`todo!("M4: ...")`), and
-nothing reaches it before.
-
-Before handing over: `cargo fmt`, `cargo clippy --all-targets` without warnings, `cargo test`.
+- Agree on one owner for each file. Shared files (`game.rs`, `env.rs`, `engine/mod.rs`,
+  `testing.rs`, `async_op.rs`, `interpreter/dispatch.rs`, `rand.rs`) get additions only.
+- Mark what is missing with `todo!("<stage>: <file and function of the original>")`, and only
+  where no game can reach it.
+- Tests belong to the part they check: unit tests next to the code, comparisons in a file of
+  `engine/tests/`.
+- Before handing over: `cargo fmt`, `cargo clippy --all-targets` without warnings, `cargo test`
+  with and without `EASYRPG_REFERENCE`, and all walks of both sets without a difference.

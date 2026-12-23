@@ -1,6 +1,7 @@
 //! From the start of the program to the end of a frame: `src/player.cpp`.
 
 use super::actors::Actors;
+use super::env::FPS;
 use super::game::Game;
 use super::input::{self, Button};
 use super::map::Map;
@@ -137,7 +138,7 @@ fn update_quit(game: &mut Game) {
 }
 
 fn quit_time(game: &Game) -> i32 {
-    2 * 60 + i32::from(!game.env.debug_flag)
+    2 * FPS + i32::from(!game.env.debug_flag)
 }
 
 /// `Player::ResetGameObjects`: everything as before a new game. Limits that came from
@@ -182,6 +183,7 @@ pub fn create_game_objects(game: &mut Game) {
         game.error(format_args!("Variables: Invalid var range: [{min}, {max}]"));
     }
     game.objects_ready = true;
+    // M6: what the KeyPatch (`autorun.script`) and the Destiny patch do at the start
 }
 
 /// `Player::SetupNewGame` and `OnMapFileReady`

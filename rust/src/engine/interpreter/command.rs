@@ -5,7 +5,7 @@ use std::ops::Range;
 use crate::lcf::EventCommand;
 
 /// The original adds missing parameters as zeros to a copy. Here [`Command::param`] answers
-/// 0 for them, and [`Command::len`] counts them.
+/// 0 for them, and [`Command::param_count`] counts them.
 #[derive(Clone, Copy, Debug)]
 pub struct Command<'a> {
     pub code: i32,

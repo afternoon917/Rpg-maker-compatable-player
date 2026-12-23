@@ -78,7 +78,7 @@ impl SceneKind {
 
     /// Later stages port the others. [`push`] notes one of them in `report.missing_scene`, and
     /// the program ends after that frame.
-    pub fn is_ported(self) -> bool {
+    fn is_ported(self) -> bool {
         matches!(
             self,
             SceneKind::Null

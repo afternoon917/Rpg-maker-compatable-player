@@ -289,7 +289,8 @@ pub fn command_change_sp(game: &mut Game, _id: InterpreterId, com: &Command) -> 
     }
     for actor_id in targets(game, com) {
         if let Some(actor) = game.actors.get_mut(actor_id) {
-            actor.change_sp(&game.env, amount);
+            // Not below 0 before the limit is applied: a damaged limit can be below 0
+            actor.set_sp(&game.env, actor.sp().wrapping_add(amount).max(0));
         }
     }
     check_game_over(game);
@@ -424,9 +425,10 @@ pub fn command_change_class(game: &mut Game, id: InterpreterId, com: &Command) -
     let class_id = com.param(2); // 0 is no class
     let level_1 = com.param(3) > 0;
     let skills = match com.param(4) {
+        0 => SkillMode::NoChange,
         1 => SkillMode::Reset,
         2 => SkillMode::Add,
-        _ => SkillMode::NoChange,
+        _ => SkillMode::Unknown,
     };
     let params = match com.param(5) {
         1 => ParamMode::Half,

@@ -3,6 +3,7 @@
 
 use super::super::actors::Actors;
 use super::super::{map, passability};
+use super::state::party_database;
 use super::*;
 use crate::lcf;
 
@@ -176,4 +177,223 @@ fn negative_last_level() {
     game.actors = Actors::new(&game.env);
     update_map(&mut game);
     assert!(game.actors.get(1).is_some());
+}
+
+/// The original's set of triggers takes a number mod 64: 64 is the decision key
+#[test]
+fn trigger_beyond_the_known_ones() {
+    let database = database();
+    let events = vec![event(1, 0, 1, 64, vec![count(1)])];
+    let case = Case {
+        frames: 60,
+        keys: |frame| match frame {
+            20 => vec![Button::Decision],
+            _ => Vec::new(),
+        },
+        ..Case::new("trigger-64", &database, vec![map_with(events)])
+    };
+    let game = compare_with_original(&case);
+    assert_eq!(game.variables.get(1), 1);
+}
+
+/// A branch far deeper than any editor makes: its result is kept like any other
+#[test]
+fn very_deep_branch() {
+    let database = database();
+    let deep = |code, parameters: &[i32]| EventCommand {
+        indent: 100_000,
+        ..command(code, parameters)
+    };
+    let commands = vec![
+        deep(EventCommand::CONDITIONAL_BRANCH, &[0, 1, 1, 0, 0, 0]),
+        count_in(100_001, 1),
+        deep(EventCommand::ELSE_BRANCH, &[]),
+        count_in(100_001, 2),
+        deep(EventCommand::END_BRANCH, &[]),
+    ];
+    let event = event(1, 5, 5, EventPage::TRIGGER_AUTO_START, commands);
+    let case = Case::new("deep-branch", &database, vec![map_with(vec![event])]);
+    compare_with_original(&case);
+}
+
+/// The speed goes into a shift; `remaining_step` wraps
+#[test]
+fn move_speed_at_the_end_of_the_numbers() {
+    let database = database();
+    let events = (1..).zip([i32::MIN, 30, 100_000]).map(|(id, speed)| {
+        let mut event = event(id, id * 3, 5, EventPage::TRIGGER_ACTION, Vec::new());
+        let page = &mut event.pages[0];
+        page.move_type = EventPage::MOVE_TYPE_RANDOM;
+        (page.move_speed, page.move_frequency) = (speed, 8);
+        event
+    });
+    let case = Case {
+        frames: 200,
+        ..Case::new("speed-numbers", &database, vec![map_with(events.collect())])
+    };
+    compare_with_original(&case);
+}
+
+/// The original makes all pictures before the one with this ID. It can do that for the ID in
+/// the 2003 test game, but runs out of memory for the other.
+#[test]
+fn huge_picture_id() {
+    for (id, count) in [(3_000_000, 3_000_000), (50_000_000, 0)] {
+        let show = command(EventCommand::SHOW_PICTURE, &[id; 14]);
+        let event = event(1, 5, 5, EventPage::TRIGGER_AUTO_START, vec![show]);
+        let mut game = game(vec![event]);
+        update_map(&mut game);
+        assert_eq!(game.pictures.count(), count);
+    }
+}
+
+/// Tenths of a second whose frames do not fit a number: the original multiplies by 6
+#[test]
+fn endless_screen_effects() {
+    let database = database();
+    let tint = command(EventCommand::TINT_SCREEN, &[0, 0, 0, 0, 50_000_000, 0]);
+    let flash = command(
+        EventCommand::FLASH_SPRITE,
+        &[10001, 31, 0, 0, 31, i32::MAX, 0],
+    );
+    let shake = command(EventCommand::SHAKE_SCREEN, &[2, 9, 50_000_000, 0]);
+    let events = (1..)
+        .zip([tint, flash, shake])
+        .map(|(id, effect)| event(id, id, 5, EventPage::TRIGGER_AUTO_START, vec![effect]));
+    let case = Case::new(
+        "endless-effects",
+        &database,
+        vec![map_with(events.collect())],
+    );
+    compare_with_original(&case);
+}
+
+/// Amounts whose negation or sum does not fit a number wrap, as in the original
+#[test]
+fn amounts_at_the_end_of_the_numbers() {
+    let database = database();
+    let price = command(EventCommand::SHOW_INN, &[1, i32::MIN, 2]);
+    let commands = vec![
+        command(EventCommand::CHANGE_ITEMS, &[0, 0, 1, 0, 5]),
+        command(EventCommand::CHANGE_ITEMS, &[0, 0, 1, 0, i32::MAX]),
+        price,
+    ];
+    let event = event(1, 5, 5, EventPage::TRIGGER_AUTO_START, commands);
+    let case = Case {
+        frames: 200,
+        keys: |frame| match frame {
+            100 => vec![Button::Decision],
+            _ => Vec::new(),
+        },
+        ..Case::new("huge-amounts", &database, vec![map_with(vec![event])])
+    };
+    compare_with_original(&case);
+}
+
+#[test]
+fn pan_at_the_end_of_the_numbers() {
+    let database = database();
+    let pan = |parameters: &[i32]| command(EventCommand::PAN_SCREEN, parameters);
+    let commands = vec![
+        pan(&[2, 0, 8_388_608, 4, 0]),
+        pan(&[2, 1, 3, 31, 0]),
+        command(EventCommand::WAIT, &[20]),
+        pan(&[3, 0, 0, i32::MAX, 0]),
+    ];
+    let event = event(1, 5, 5, EventPage::TRIGGER_AUTO_START, commands);
+    let case = Case::new("huge-pan", &database, vec![map_with(vec![event])]);
+    compare_with_original(&case);
+}
+
+/// The distance to an event at the end of the numbers has no positive value
+#[test]
+fn towards_the_player_from_the_end_of_the_numbers() {
+    let database = database();
+    let events = (1..)
+        .zip([EventPage::MOVE_TYPE_TOWARD, EventPage::MOVE_TYPE_AWAY])
+        .map(|(id, move_type)| {
+            let mut event = event(id, 3, i32::MIN, EventPage::TRIGGER_ACTION, Vec::new());
+            event.pages[0].move_type = move_type;
+            event.pages[0].move_frequency = 8;
+            event
+        });
+    let case = Case {
+        frames: 200,
+        ..Case::new("far-follower", &database, vec![map_with(events.collect())])
+    };
+    compare_with_original(&case);
+}
+
+/// A way to change skills that does not exist is not "no change": the level-up is told
+#[test]
+fn class_change_with_an_unknown_skill_mode() {
+    let mut database = party_database(2003);
+    database.system.party = vec![1];
+    let change = command(EventCommand::CHANGE_CLASS, &[1, 2, 0, 0, 6, 0, 1]);
+    let event = event(
+        1,
+        5,
+        5,
+        EventPage::TRIGGER_AUTO_START,
+        vec![change, count(1)],
+    );
+    let case = Case {
+        frames: 90,
+        ..Case::new("skill-mode", &database, vec![map_with(vec![event])])
+    };
+    let game = compare_with_original(&case);
+    // The event still waits for the message
+    assert_eq!(game.variables.get(1), 0);
+}
+
+/// With a limit of SP below 0 the command keeps the value from 0 first, then from the limit
+#[test]
+fn change_sp_with_a_limit_below_zero() {
+    let mut database = party_database(2003);
+    database.system.easyrpg_max_actor_sp = -5;
+    let change = command(EventCommand::CHANGE_SP, &[0, 0, 1, 0, 9000]);
+    let event = event(
+        1,
+        5,
+        5,
+        EventPage::TRIGGER_AUTO_START,
+        vec![change, count(1)],
+    );
+    let case = Case {
+        frames: 5,
+        ..Case::new("sp-limit", &database, vec![map_with(vec![event])])
+    };
+    let game = compare_with_original(&case);
+    assert_eq!(game.actors.get(1).unwrap().data.current_sp, -5);
+}
+
+/// A teleport on the same map moves the screen by the way of the player
+#[test]
+fn teleport_to_the_end_of_the_numbers() {
+    let database = database();
+    let teleport = command(EventCommand::TELEPORT, &[1, -8_388_608, 7]);
+    let event = event(1, 5, 5, EventPage::TRIGGER_AUTO_START, vec![teleport]);
+    let case = Case::new("far-teleport", &database, vec![map_with(vec![event])]);
+    compare_with_original(&case);
+}
+
+/// A trigger that does not exist can count as "touched", and then nothing is started
+#[test]
+fn touched_event_with_a_trigger_beyond_the_known_ones() {
+    let database = database();
+    let trigger = 64 + EventPage::TRIGGER_TOUCHED;
+    let mut touched = event(1, 1, 0, trigger, vec![count(1)]);
+    touched.pages[0].layer = EventPage::LAYERS_BELOW;
+    let case = Case {
+        keys: |frame| {
+            if frame > 2 {
+                vec![Button::Right]
+            } else {
+                Vec::new()
+            }
+        },
+        ..Case::new("touched-trigger", &database, vec![map_with(vec![touched])])
+    };
+    let game = compare_with_original(&case);
+    assert_eq!(game.variables.get(1), 0);
 }

@@ -4,11 +4,11 @@
 //! It stays there while it runs, and every function gets the game and an [`InterpreterId`].
 //! That way a command can change everything, also the event that runs it.
 
-pub mod command;
+mod command;
 mod commands_character;
 mod commands_flow;
 mod commands_map;
-pub mod commands_message;
+pub(super) mod commands_message;
 mod commands_party;
 mod commands_patch;
 mod commands_picture;
@@ -16,10 +16,10 @@ pub(super) mod commands_scene;
 mod commands_screen;
 mod commands_system;
 mod commands_values;
-pub mod control_variables;
+mod control_variables;
 mod dispatch;
 mod key_input;
-pub mod shared;
+pub(super) mod shared;
 
 pub use key_input::KeyInputState;
 
@@ -31,6 +31,7 @@ use super::env::Env;
 use super::game::{CharId, Game, InterpreterId};
 use super::input::Button;
 use super::scene::{self, SceneKind, SceneRequest};
+use super::variables::Op;
 use super::{character, event, map, message, output, party, player, system};
 use crate::lcf::{EventCommand, SaveEventExecFrame, SaveEventExecState};
 
@@ -144,6 +145,11 @@ impl Interpreter {
         }
     }
 
+    /// For a command that is done but stops for this frame: the next one comes after it.
+    pub fn go_behind_command(&mut self) {
+        self.set_index(self.index() + 1);
+    }
+
     /// The part of `PushInternal` for a frame that is allowed.
     pub fn push_frame(
         &mut self,
@@ -193,7 +199,7 @@ impl Interpreter {
 
     fn subcommand_place(&mut self, indent: i32) -> Option<&mut u8> {
         // A real event has less than 100 levels; the original asks for any size
-        let indent = usize::try_from(indent).ok().filter(|n| *n < 0x10000)?;
+        let indent = usize::try_from(indent).ok().filter(|n| *n < 0x100000)?;
         let path = &mut self.stack.last_mut()?.data.subcommand_path;
         if indent >= path.len() {
             path.resize(indent + 1, SUBCOMMAND_SENTINEL);
@@ -395,7 +401,7 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
         return false;
     }
     // Only one command is allowed after a scene was called
-    if game.interpreter(id).loop_count > 0 && game.scenes.has_requested_scene() {
+    if game.scenes.has_requested_scene() && game.interpreter(id).loop_count > 0 {
         return false;
     }
 
@@ -418,26 +424,29 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
         return false;
     }
 
-    let state = &mut game.interpreter_mut(id).state;
+    let interpreter = game.interpreter_mut(id);
+    let state = &mut interpreter.state;
     state.show_message = false;
     state.abort_on_escape = false;
     if state.wait_time > 0 {
         state.wait_time -= 1;
         return false;
     }
-    if state.wait_key_enter {
+    let (wait_key_enter, wait_movement) = (state.wait_key_enter, state.wait_movement);
+    let wait_key_input = interpreter.keyinput.wait;
+    if wait_key_enter {
         if message::is_message_active(game) || !game.input.is_triggered(Button::Decision) {
             return false;
         }
         game.interpreter_mut(id).state.wait_key_enter = false;
     }
-    if game.interpreter(id).state.wait_movement {
+    if wait_movement {
         if map::is_any_move_pending(game) {
             return false;
         }
         game.interpreter_mut(id).state.wait_movement = false;
     }
-    if game.interpreter(id).keyinput.wait && !key_input::update(game, id) {
+    if wait_key_input && !key_input::update(game, id) {
         return false;
     }
 
@@ -449,7 +458,8 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
         map::refresh(game);
         copy_active_flags(game, id);
     }
-    let Some(frame) = game.interpreter(id).frame() else {
+    let interpreter = game.interpreter(id);
+    let Some(frame) = interpreter.frame() else {
         return false;
     };
     let index = frame.data.current_command;
@@ -461,7 +471,7 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
     };
 
     // The frame where the index goes on is this one, also when the command pushes another
-    let depth = game.interpreter(id).stack.len() - 1;
+    let depth = interpreter.stack.len() - 1;
     let commands = frame.commands.clone();
     if !execute_command(game, id, &commands[command]) {
         return false;
@@ -598,6 +608,13 @@ pub fn check_game_over(game: &mut Game) -> bool {
     }
     scene::set_requested_scene(game, SceneRequest::new(SceneKind::Gameover));
     true
+}
+
+/// What most commands do that give a variable a value.
+pub fn set_variable(game: &mut Game, variable_id: i32, value: i32) {
+    game.variables.op(variable_id, Op::Set, value);
+    game.map.set_need_refresh_for_var_change(variable_id);
+    on_variable_changed(game, variable_id);
 }
 
 /// Hook of patches that watch variables (`RuntimePatches::OnVariableChanged`).

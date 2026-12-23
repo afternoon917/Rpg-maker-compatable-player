@@ -172,14 +172,6 @@ impl Variables {
         self.warnings.set(count);
     }
 
-    pub fn min_value(&self) -> i32 {
-        self.min
-    }
-
-    pub fn max_value(&self) -> i32 {
-        self.max
-    }
-
     /// Number of digits of the largest value, without the sign.
     pub fn max_digits(&self) -> u32 {
         self.max

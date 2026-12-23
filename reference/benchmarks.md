@@ -186,3 +186,62 @@ Processor time of the whole `headless` program in milliseconds, median of 9 runs
 | the same, 40000 searches | 562.6 | 38.9 | 14.44x |
 | `files find`, ZIP with 2000 files, 1 search | 9.7 | 2.4 | 4.13x |
 | the same, 40000 searches | 308.0 | 32.4 | 9.50x |
+
+## Updating a map
+
+Time to update one frame in microseconds, without drawing, because the port does not draw
+yet. Both programs ran the same generated games with the same keys and random numbers
+(`headless play --timing`) and gave the same states in every frame. The original is built
+with clang 18 and `-O2` as above. A copy of it was changed for this: it takes the time
+before and after the update, skips the drawing, and leaves out the time in which the
+update prepares sprites, texts and images. The unchanged driver counts the drawing too, so
+its numbers cannot be compared with those of the port.
+
+Eight runs of each program in changing order, 1781 frames per run after the first 120. The
+numbers are the median of the runs, in brackets the fastest and the slowest one.
+
+| Game | original | port | faster | at least |
+|---|---:|---:|---:|---:|
+| 2003, 6 events | 1.30 (1.27 to 1.33) | 0.44 (0.43 to 1.18) | 2.9x | 2.6x |
+| 2003, 156 events, 150 of them moving | 38.5 (38.3 to 55.6) | 13.9 (13.8 to 14.2) | 2.8x | 2.7x |
+| 2003, 156 events, new pages in every frame | 8.34 (8.30 to 8.56) | 6.48 (6.43 to 6.53) | 1.3x | 1.2x |
+| 2003, 20 parallel events, 17500 commands per frame | 433 (431 to 471) | 292 (289 to 298) | 1.5x | 1.2x |
+| 2003, 50 moving pictures | 1.81 (1.78 to 2.65) | 0.92 (0.90 to 0.93) | 2.0x | 1.8x |
+| 2003, messages and choices | 1.07 (1.06 to 2.20) | 0.30 (0.29 to 0.31) | 3.6x | 2.7x |
+| 2000, 6 events | 1.28 (1.25 to 1.34) | 0.45 (0.44 to 0.47) | 2.9x | 2.6x |
+| 2000, 156 events, 150 of them moving | 38.7 (38.3 to 39.4) | 13.9 (13.8 to 15.4) | 2.8x | 2.7x |
+| 2000, 156 events, new pages in every frame | 8.44 (8.38 to 8.88) | 6.49 (6.44 to 10.69) | 1.3x | 1.2x |
+| 2000, 20 parallel events, 17500 commands per frame | 432 (425 to 443) | 292 (287 to 311) | 1.5x | 1.2x |
+| 2000, 50 moving pictures | 1.82 (1.79 to 2.62) | 0.92 (0.91 to 1.28) | 2.0x | 1.8x |
+| 2000, messages and choices | 1.08 (1.05 to 1.41) | 0.29 (0.29 to 0.47) | 3.7x | 2.8x |
+
+"At least" is the careful number. It takes the cost of the extra clocks off the original
+and compares it with the slower of two builds of the port. Where the compiler happens to
+place the code matters a lot for the parallel events: the same source needed 292 or 335
+microseconds in the port, and 395 or 433 in the original. Trust that row only roughly.
+
+The recorded walks, one run each, without the first 100 map frames:
+
+| Walks | frames | original | port | faster |
+|---|---:|---:|---:|---:|
+| 546 walks through the test games | 477872 | 51.7 | 12.6 | 4.1x |
+| 576 walks through random games | 523433 | 3.72 | 1.27 | 2.9x |
+
+The first row comes mostly from a few maps of the 2000 game that are very slow in the
+original. The port was faster on average in each of these walks. 25 more walks are left
+out: the original takes random numbers while it draws fog, so it plays them differently
+when it does not draw.
+
+What the numbers do not say:
+
+- They come from a shared cloud machine (x86-64), not from a phone. They are elapsed time,
+  so other work on the machine counts: single runs took almost three times as long.
+- A frame of the original mostly consists of drawing: 50 to 160 microseconds in most of
+  these games, 760 to 1580 with the pictures. A whole frame will become only a little
+  faster until the port draws, and nothing is known yet about how fast it draws.
+- Drawing also fills the cache, so the update after it is slower. The original needs up to
+  twice as long for the pictures then. The port will slow down as well.
+- In a frame that loads a map the port is slower, usually 0.3 to 0.7 milliseconds against
+  0.05 to 0.3. It reads whole image files there to know their size. The original reads
+  them too, in 3 to 6 milliseconds, but that is left out as work on images.
+- The games are generated for this test. Real games mix all of these.

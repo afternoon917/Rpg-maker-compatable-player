@@ -45,12 +45,8 @@ fn in_engines(
 
 /// Sets variables `first`, `first + 1` and so on.
 fn set_variables(first: i32, values: &[i32]) -> Vec<EventCommand> {
-    let set = |(id, value): (i32, &i32)| command(C::CONTROL_VARS, &[0, id, id, 0, 0, *value, 0]);
-    (first..).zip(values).map(set).collect()
-}
-
-fn wait(tenths: i32) -> EventCommand {
-    command(C::WAIT, &[tenths])
+    let ids = (first..).zip(values);
+    ids.map(|(id, value)| set_variable(id, *value)).collect()
 }
 
 fn parallel(id: i32, commands: Vec<EventCommand>) -> Event {

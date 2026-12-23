@@ -2,7 +2,7 @@
 
 use super::input::{BUTTON_COUNT, Button};
 use super::output;
-use crate::text::read_line;
+use crate::text::{atoi, read_line};
 
 /// The lines `F <frame>[,<button>...]` of a log. Each holds for one update.
 pub struct LogSource {
@@ -101,7 +101,7 @@ impl LogSource {
                 Some(Button::ALL[index])
             });
             // -1 stands for "no line" in the original
-            return Some((leading_number(number), buttons.collect())).filter(|line| line.0 != -1);
+            return Some((atoi(number.as_bytes()), buttons.collect())).filter(|line| line.0 != -1);
         }
         None
     }
@@ -129,14 +129,6 @@ impl LogSource {
     pub fn is_over(&self) -> bool {
         self.end == End::Failed
     }
-}
-
-/// `atoi`
-fn leading_number(text: &str) -> i32 {
-    let text = text.trim_start();
-    let sign = usize::from(text.starts_with(['-', '+']));
-    let digits = text[sign..].bytes().take_while(u8::is_ascii_digit).count();
-    text[..sign + digits].parse().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -176,12 +168,5 @@ mod tests {
         assert_eq!(source.update(None), [Button::Up]);
         source.update(None);
         assert!(source.is_over());
-    }
-
-    #[test]
-    fn numbers() {
-        assert_eq!(leading_number(" 12x"), 12);
-        assert_eq!(leading_number("-3"), -3);
-        assert_eq!(leading_number("x"), 0);
     }
 }

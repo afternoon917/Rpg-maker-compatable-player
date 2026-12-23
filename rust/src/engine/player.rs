@@ -15,6 +15,7 @@ use super::{message, output, party, pictures, scene, screen};
 use crate::lcf::{self, EventPage, SavePartyLocation, TreeMap};
 
 const ID: CharId = CharId::Player;
+const TOUCH: [i32; 2] = [EventPage::TRIGGER_TOUCHED, EventPage::TRIGGER_COLLISION];
 
 /// Why a teleport happens (`TeleportTarget::Type`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,12 +85,12 @@ impl Player {
         self.data.map_save_count = map;
     }
 
-    pub fn is_pan_active(&self) -> bool {
+    fn is_pan_active(&self) -> bool {
         self.data.pan_current_x != self.data.pan_finish_x
             || self.data.pan_current_y != self.data.pan_finish_y
     }
 
-    pub fn is_pan_locked(&self) -> bool {
+    fn is_pan_locked(&self) -> bool {
         self.data.pan_state == SavePartyLocation::PAN_STATE_FIXED
     }
 
@@ -131,8 +132,8 @@ impl Player {
     pub fn pan_wait(&self, env: &Env) -> i32 {
         let data = &self.data;
         let distance = i32::max(
-            (data.pan_current_x.wrapping_sub(data.pan_finish_x)).saturating_abs(),
-            (data.pan_current_y.wrapping_sub(data.pan_finish_y)).saturating_abs(),
+            (data.pan_current_x.wrapping_sub(data.pan_finish_x)).wrapping_abs(),
+            (data.pan_current_y.wrapping_sub(data.pan_finish_y)).wrapping_abs(),
         );
         let speed = if env.is_patch_maniac() {
             let horizontal = data.maniac_horizontal_pan_speed.abs();
@@ -147,7 +148,7 @@ impl Player {
 }
 
 /// `GetDefaultPanX` and `Y`: the player in the middle of the screen.
-pub fn default_pan(env: &Env) -> (i32, i32) {
+fn default_pan(env: &Env) -> (i32, i32) {
     let middle = |pixels: i32| {
         let tiles = pixels.div_euclid(TILE_SIZE * 2);
         let rest = i32::from(pixels.rem_euclid(TILE_SIZE * 2) != 0);
@@ -165,7 +166,7 @@ pub fn is_vehicle_ascending_or_descending(game: &Game) -> bool {
     vehicle.is_some_and(|which| game.vehicle(which).is_ascending_or_descending())
 }
 
-/// `ReserveTeleport` for a target of a teleport skill or item. The map can be an area.
+/// `ReserveTeleport` for a target of a teleport skill or item: M4. The map can be an area.
 pub fn reserve_teleport_to(game: &mut Game, target: &lcf::SaveTarget) {
     let mut info = map::map_info(game, target.map_id);
     if info.r#type == TreeMap::MAP_TYPE_AREA {
@@ -244,8 +245,8 @@ pub fn move_to(game: &mut Game, map_id: i32, x: i32, y: i32) {
         game.player.data.base.jumping = false;
     } else {
         let data = &game.player.data;
-        let x = data.base.sprite_x() - data.pan_current_x;
-        let y = data.base.sprite_y() - data.pan_current_y;
+        let x = data.base.sprite_x().wrapping_sub(data.pan_current_x);
+        let y = data.base.sprite_y().wrapping_sub(data.pan_current_y);
         map::set_position_x(game, x, true);
         map::set_position_y(game, y, true);
     }
@@ -333,8 +334,7 @@ fn update_airship(game: &mut Game) -> bool {
         data.base.facing = DOWN;
         data.vehicle = 0;
         data.base.move_speed = data.preboard_move_speed;
-        let music = game.system.data.before_vehicle_music.clone();
-        system::bgm_play(game, &music);
+        play_music_before_vehicle(game);
     }
     true
 }
@@ -390,8 +390,7 @@ pub fn update_next_movement_action(game: &mut Game) {
 
         if game.character(ID).is_stopping() {
             let (x, y) = front(game);
-            const TRIGGERS: [i32; 2] = [EventPage::TRIGGER_TOUCHED, EventPage::TRIGGER_COLLISION];
-            check_event_trigger_there(game, &TRIGGERS, x, y, false);
+            check_event_trigger_there(game, &TOUCH, x, y, false);
         }
     }
     if game.character(ID).is_stopping() {
@@ -425,8 +424,7 @@ pub fn update_movement(game: &mut Game, amount: i32) {
 
     let character = game.character(ID);
     if !character.move_route_overwrite && character.is_stopping() {
-        const TRIGGERS: [i32; 2] = [EventPage::TRIGGER_TOUCHED, EventPage::TRIGGER_COLLISION];
-        check_event_trigger_here(game, &TRIGGERS, false);
+        check_event_trigger_here(game, &TOUCH, false);
     }
 }
 
@@ -436,36 +434,36 @@ fn update_scroll(game: &mut Game, amount: i32, was_jumping: bool) {
         return;
     }
     /// The way from the position of the map to where it has to be, on the shorter side
-    fn way(tiles: i32, tile: i32, position: i32, pan: i32, screen: i32, fake: bool) -> i32 {
+    fn way(env: &Env, tiles: i32, tile: i32, position: i32, pan: i32, screen: i32) -> i32 {
         let size = tiles * SCREEN_TILE_SIZE;
-        let border = screen - tiles * TILE_SIZE;
-        let offset = if fake && border > 0 {
-            border / 2 / TILE_SIZE * SCREEN_TILE_SIZE
-        } else {
-            0
-        };
-        let way = tile * SCREEN_TILE_SIZE - position - pan + offset;
-        (way + size / 2).rem_euclid(size.max(1)) - size / 2
+        // Wraps as in the original with positions and pans far off
+        let way = tile
+            .wrapping_mul(SCREEN_TILE_SIZE)
+            .wrapping_sub(position)
+            .wrapping_sub(pan)
+            .wrapping_add(map::offset_of_small_map(env, tiles, screen));
+        (way.wrapping_add(size / 2))
+            .rem_euclid(size.max(1))
+            .wrapping_sub(size / 2)
     }
     let (map, data) = (&game.map, &game.player.data);
     let character = &data.base;
-    let fake = game.env.config.fake_resolution;
     let sx = way(
+        &game.env,
         map.tiles_x(),
         character.position_x,
         map.info.position_x,
         data.pan_current_x,
         game.env.screen_width,
-        fake,
     )
     .signum();
     let sy = way(
+        &game.env,
         map.tiles_y(),
         character.position_y,
         map.info.position_y,
         data.pan_current_y,
         game.env.screen_height,
-        fake,
     )
     .signum();
 
@@ -510,9 +508,17 @@ fn update_pan(game: &mut Game) {
     }
     // M6: the Maniac patch has other speeds for both directions
     let data = &game.player.data;
-    let step = |remaining: i32| remaining.abs().min(data.pan_speed) * remaining.signum();
-    let mut dx = step(data.pan_current_x - data.pan_finish_x);
-    let mut dy = step(data.pan_current_y - data.pan_finish_y);
+    // The speed can be anything, also negative: it then moves even with nothing left
+    let step = |remaining: i32| {
+        let step = data.pan_speed.min(remaining.wrapping_abs());
+        if remaining >= 0 {
+            step
+        } else {
+            step.wrapping_neg()
+        }
+    };
+    let mut dx = step(data.pan_current_x.wrapping_sub(data.pan_finish_x));
+    let mut dy = step(data.pan_current_y.wrapping_sub(data.pan_finish_y));
 
     let (mut x, mut y) = (game.map.info.position_x, game.map.info.position_y);
     map::add_screen_x(&game.map, &mut x, &mut dx);
@@ -521,8 +527,9 @@ fn update_pan(game: &mut Game) {
         return;
     }
     map::scroll(game, dx, dy);
-    game.player.data.pan_current_x -= dx;
-    game.player.data.pan_current_y -= dy;
+    let data = &mut game.player.data;
+    data.pan_current_x = data.pan_current_x.wrapping_sub(dx);
+    data.pan_current_y = data.pan_current_y.wrapping_sub(dy);
 }
 
 /// The decision key: talks to or uses what is before or below the player.
@@ -530,7 +537,6 @@ fn check_action_event(game: &mut Game) -> bool {
     if game.character(ID).flying {
         return false;
     }
-    const TOUCH: [i32; 2] = [EventPage::TRIGGER_TOUCHED, EventPage::TRIGGER_COLLISION];
     const ACTION: [i32; 1] = [EventPage::TRIGGER_ACTION];
     let (mut x, mut y) = front(game);
 
@@ -590,7 +596,8 @@ fn check_event_trigger(
             && (character.layer == EventPage::LAYERS_SAME) == same_layer
             && event
                 .trigger()
-                .is_some_and(|trigger| triggers.contains(&trigger))
+                // The original's set of triggers has one word of bits: it takes the number mod 64
+                .is_some_and(|trigger| triggers.contains(&(trigger & 63)))
         {
             game.player.data.encounter_calling = false;
             result |= event::schedule_foreground_execution(game, index, by_decision_key, true);
@@ -688,11 +695,16 @@ fn get_off_vehicle(game: &mut Game) -> bool {
     data.unboarding = true;
     move_through(game);
     game.player.data.vehicle = 0;
-    let music = game.system.data.before_vehicle_music.clone();
-    system::bgm_play(game, &music);
+    play_music_before_vehicle(game);
     true
 }
 
+fn play_music_before_vehicle(game: &mut Game) {
+    let music = game.system.data.before_vehicle_music.clone();
+    system::bgm_play(game, &music);
+}
+
+/// Gets off without a step, before a teleport from a menu: M4
 pub fn force_get_off_vehicle(game: &mut Game) {
     if !game.player.data.aboard {
         return;
@@ -708,8 +720,7 @@ pub fn force_get_off_vehicle(game: &mut Game) {
     data.base.move_speed = data.preboard_move_speed;
     data.unboarding = true;
     data.vehicle = 0;
-    let music = game.system.data.before_vehicle_music.clone();
-    system::bgm_play(game, &music);
+    play_music_before_vehicle(game);
 }
 
 pub fn move_(game: &mut Game, direction: i32) -> bool {

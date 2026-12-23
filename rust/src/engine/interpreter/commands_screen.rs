@@ -91,8 +91,9 @@ pub fn command_show_screen(game: &mut Game, id: InterpreterId, com: &Command) ->
 }
 
 /// Tenths of a second in frames
+/// `tenths * 60 / 10` as the original is compiled: it multiplies by 6 (see `setup_wait`)
 fn frames(tenths: i32) -> i32 {
-    tenths.wrapping_mul(60) / 10
+    tenths.wrapping_mul(6)
 }
 
 /// `CommandTintScreen`
