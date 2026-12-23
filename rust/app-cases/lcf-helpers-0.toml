@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "helpers", "0", "1", "-1", "2", "50", "99", "127", "128"]
+status.code = 0
+fs.sandbox = true

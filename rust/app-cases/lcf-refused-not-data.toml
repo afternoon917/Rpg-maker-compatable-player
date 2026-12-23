@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["lcf", "dump", "a.txt"]
+status.code = 1
+fs.sandbox = true
+fs.base = "lcf-refused-not-data.in"

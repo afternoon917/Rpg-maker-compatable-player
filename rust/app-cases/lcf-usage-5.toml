@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "new-struct", "X"]
+status.code = 2
+fs.sandbox = true

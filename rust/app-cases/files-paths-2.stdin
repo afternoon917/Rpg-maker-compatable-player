@@ -1,0 +1,112 @@
+canonical		\C:/
+split		\
+join	/?	\é?./
+prefixes		/:/./x.png/
+canonical		./.\C:\x.png/
+split		/a b/C:/ns:///C:/
+join	?\タ	/a b*/ns:////
+prefixes		a/?\*/
+canonical		/タ/C:\Bc\.../
+split		/
+join	C:\é/?	\:/a b/
+prefixes		a b/
+canonical		//.
+split		...\../?/
+join	./	\é/タ
+prefixes		/Bc\?
+canonical		/*/./a\.\
+split		x.png\
+join	\a	
+canonical		*\é/.Bc/*\
+split		\Bc/C:/
+join	:/:/C:ns://\Bc/	
+prefixes		\...
+canonical		\:.../
+split		a/x.png\.../
+join	a b/	\C:\C:\
+prefixes		*/?/:/\?
+canonical		
+split		
+join	a\Bc\Bc\a\..	
+prefixes		é/Bc?/é/C:/
+canonical		/éタ/:タ\x.png/
+split		/...../ns://\../
+join	./a b/...\	/.\/C:/
+canonical		é/
+split		\/
+join	a\a b/タ	*ns://\
+prefixes		/Bc\a b/a\
+canonical		
+split		/.../a b\C:\ns://\/
+join	\x.png\a/	/タ\éé/\
+prefixes		/...\a b\.././
+canonical		Bcns://:\..\.../
+split		
+join		\a b\
+prefixes		a b/
+canonical		\ns:///\..\a\
+split		\
+join	/?*:\/../	....../.a/:
+prefixes		a b/a\
+canonical		Bc:\Bc\
+split		/BcC:\.a b/ns:///
+join	\*\	../*/タ/タ\
+prefixes		/*\*ns://.\..\
+canonical		/タ\
+split		Bc/
+join	\ns:////é\	/./
+canonical		ns:///Bc/é\...é
+split		a\ns:///*/Bc\
+join	\	\:\?/.../
+canonical		
+split		\:Bc/C:Bc\
+join	\ns:///\	/
+prefixes		x.png\.../...\
+canonical		/?ns:///ns:///
+split		\x.png/
+join	a/	\
+prefixes		a\Bc/タé/
+canonical		*\x.png
+split		\/
+join	x.png/	\a b\
+canonical		ns://.../:/.../
+split		?é/:/a\
+join	../	\タ\
+prefixes		:\
+canonical		\*/*\
+split		.../ns:///
+join	....../a b\*/	ns://..ns://.
+prefixes		C://Bc\../
+canonical		/?\Bc/x.png\
+split		C:/a b/.../
+join	/a/é\	/x.png./?../
+canonical		/*\a\éé/:\
+split		
+join	ns:///*/:/é/C:/	a/*\.../ns:///
+prefixes		\C:/.:\.
+canonical		é../a b?\
+split		
+join	/	
+canonical		\ns://..
+split		C:/x.png/../é/
+join	...\:\./Bc\/	\:\x.png/*/
+prefixes		ns:///*/a bC:/a
+canonical		a/...\Bc/
+split		?\:/aa b/
+join	é/*/:\../	
+prefixes		x.png/.../
+canonical		/ns:///
+split		/
+join	é/	\.../C:a b
+prefixes		\...\/
+canonical		タ/
+split		x.png/タ/タ/
+join	タ/	/
+prefixes		/x.png\.../
+canonical		
+split		*\C:/
+join	\	
+prefixes		\é/
+canonical		*/a/a\Bc/
+split		/
+join	\*\ns:///a\/?\	\.a bns://\

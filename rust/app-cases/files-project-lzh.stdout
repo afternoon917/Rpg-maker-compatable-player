@@ -1,0 +1,13 @@
+folder sample/game.lzh
+type Supported
+valid true
+2k true
+easyrpg false
+renamed lmt ldb
+maps -
+updated false
+updated true
+updated true
+updated true
+archive -
+game sample/game.lzh Supported

@@ -1,0 +1,15 @@
+: 4
+d	-	.data
+d	-	ab.PNG
+f	7	ｃ.bmp
+d	-	É
+.data: 1
+d	-	.data/a
+.data/a: 1
+f	13	.data/a/.data
+ab.PNG: 1
+f	13	ab.PNG/AB.png
+É: 1
+d	-	É/ab.PNG
+É/ab.PNG: 1
+f	11	É/ab.PNG/A

@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["lcf", "digest", "a.lmu"]
+status.code = 1
+fs.sandbox = true
+fs.base = "lcf-refused-empty-file.in"

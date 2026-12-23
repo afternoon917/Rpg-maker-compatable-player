@@ -1,0 +1,13 @@
+: 4
+d	-	Music
+d	-	Picture
+d	-	Sound
+d	-	主人公
+Music: 1
+f	6	Music/戦闘１.mid
+Picture: 1
+f	5	Picture/タイトル.png
+Sound: 1
+f	10	Sound/ｶｰｿﾙ.wav
+主人公: 1
+f	6	主人公/アーク.txt

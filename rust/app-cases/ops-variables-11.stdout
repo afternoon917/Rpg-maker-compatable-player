@@ -1,0 +1,810 @@
+6 0 cbf29ce484222325
+5000 0 cbf29ce484222325
+0 0 cbf29ce484222325
+log Seeded the RNG with 1339437346.
+0 9 bdb336b50175d0cc
+9 9 bdb336b50175d0cc
+0 21 233d7f5131f2a5d8
+0 21 6afe23da187f69d7
+0 21 6afe23da187f69d7
+1 21 6afe23da187f69d7
+0 47 46777e21db2e5d37
+9 47 46777e21db2e5d37
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 47 bfe7a2ca607fc859
+0 47 bfe7a2ca607fc859
+0 47 b65dc5c9544fe0ba
+4 47 4069b8b46e9d16fe
+0 47 3a4117fb484865fe
+0 47 3a4117fb484865fe
+0 47 3a4117fb484865fe
+log Invalid read var[0]!
+0 47 3a4117fb484865fe
+0 47 3a4117fb484865fe
+100 47 3a4117fb484865fe
+0 47 206c0df2b4fefd95
+0 63 b027a27dc3c85295
+0 63 b027a27dc3c85295
+0 63 8da1fbc679d0f6e2
+0 63 1cc7115c01cc888a
+0 63 1cc7115c01cc888a
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 63 1cc7115c01cc888a
+log Invalid write var[-1760203046] -= -13417518!
+0 63 1cc7115c01cc888a
+0 63 945fc9f83e2f22f2
+0 63 945fc9f83e2f22f2
+0 63 945fc9f83e2f22f2
+0 63 945fc9f83e2f22f2
+0 63 9321e6feb7dfab2a
+log Invalid write var[24,707] = var[var[1]]!
+0 707 2e1a4e84f96b9345
+0 707 5e21d36847ca7820
+18 707 24fe864c9a249b87
+0 707 2d22645935e21cde
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+log Invalid read var[999999]!
+0 707 2d22645935e21cde
+0 707 2d22645935e21cde
+0 707 6c1e0d386de04056
+46351 707 4573b62bde226828
+0 707 c8b4285d021380c3
+0 707 0900f2e5099203fc
+0 707 0900f2e5099203fc
+36 707 8cec22d7975b4cf6
+log Invalid write var[54,830] *= -20!
+0 830 cf9bfaaf2693e8d0
+0 830 cf9bfaaf2693e8d0
+log Invalid read var[0]!
+log Invalid read var[999999]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-200]!
+log Invalid read var[-80]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-300]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-240]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-320]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-180]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-360]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-280]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-999999]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-999999]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-160]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-999999]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-220]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-260]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[0]!
+log Invalid read var[-999999]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+log Invalid read var[-20]!
+0 830 33f314a6e4c71590
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 830 574ed82f3fef8cf6
+0 830 574ed82f3fef8cf6
+log Invalid read var[0]!
+0 830 574ed82f3fef8cf6
+0 830 e5d67e1565bf3b3e
+0 830 6cfc9faf9bebdeae
+log Seeded the RNG with 39.
+830 830 6cfc9faf9bebdeae
+0 830 6cd12ade600d0d13
+log Invalid read var[-2]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+log Invalid write var[-2147483647] -= -39!
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 0ff3222ed49a5592
+0 830 62b4367ac9402022
+log Invalid write var[-1073741824] &= 46340!
+0 830 62b4367ac9402022
+0 830 2d4c8a2fae5eb122
+log Invalid read var[-13]!
+log Invalid read var[-13]!
+log Invalid read var[-13]!
+log Invalid read var[-13]!
+log Invalid read var[-13]!
+log Invalid read var[-13]!
+0 830 2d4c8a2fae5eb122
+0 830 2d4c8a2fae5eb122
+0 830 2d4c8a2fae5eb122
+0 830 205def7e1f606a0d
+0 830 a2c7d36b0aaa7ac5
+999999 830 b6dea13d20b37c17
+0 830 fa1fea4616839667
+0 -5 0 0 0 0 0 0 0 0 0 0 0 0 0 39 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 999999 0 0 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 -13 -13 -13 -13 -13 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 
+0 830 fa1fea4616839667

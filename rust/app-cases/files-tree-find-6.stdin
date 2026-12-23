@@ -1,0 +1,50 @@
+image	//xyz	c
+open-music		./é/
+sound	xyz	C
+open-text		Ab
+open-font		Ab
+open-sound		Ab
+sound		Ab
+open-image	xyz	Ｃ
+open-music		/é
+file		./Ab
+open-music		É
+open-text		Ab
+file		É
+font	xyz .mp3	c
+open-sound		É
+font	xyz	c
+open-font	xyz	c
+image		É
+file		//É
+sound		É
+file	XYZ	c.bmp
+image	xyz	x/../C
+sound		É
+image		é
+image		.//ab
+open-text	xyz	c.bmp
+open-image	xyz	/x/../C
+sound		É
+open-text	xyz.wav/	c.bmp
+font		É
+pattern		?
+pattern		?
+pattern		xyz\?.BMP
+pattern		?
+pattern		*yz
+pattern		X*
+pattern		././É
+pattern		É?
+pattern		./É.*
+pattern		?／．．／Ａｂ
+pattern		*
+pattern		É
+pattern		*
+pattern		*c.bmp
+pattern		*b 
+pattern		*
+pattern		xyz//c.bmp
+pattern		É.b?p
+pattern		A*
+pattern		*

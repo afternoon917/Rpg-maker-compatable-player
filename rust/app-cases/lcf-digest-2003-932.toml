@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "digest", "--encoding", "932", "sample/2003/RPG_RT.ldb", "sample/2003/Save01.lsd"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "list", "sample/game.zip/no-such-folder"]
+status.code = 1
+fs.sandbox = true

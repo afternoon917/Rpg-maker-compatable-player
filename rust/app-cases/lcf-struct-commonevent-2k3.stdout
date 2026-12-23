@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CommonEvent id="0000">
+ <name></name>
+ <trigger>5</trigger>
+ <switch_flag>F</switch_flag>
+ <switch_id>1</switch_id>
+ <event_commands></event_commands>
+</CommonEvent>

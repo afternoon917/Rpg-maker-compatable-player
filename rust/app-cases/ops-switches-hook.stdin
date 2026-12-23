@@ -1,0 +1,31 @@
+limit 12
+hook 1
+flip -1
+flip 0
+flip 1
+flip 2
+flip 3
+flip 4
+flip 5
+flip 6
+flip 7
+flip 8
+flip 9
+flip 10
+flip 11
+flip 12
+flip 13
+set 1 1
+set 2 1
+set 3 1
+set 4 1
+set 5 1
+set 6 1
+set 7 1
+set 8 1
+set 9 1
+set 10 1
+set 11 1
+setrange 2 11 1
+fliprange 0 12
+get 1

@@ -1,0 +1,50 @@
+sound	Ab/é	/a
+open-sound		a
+open-font	ab.PNG	É
+open-image	ａｂ．ＰＮＧ	/é
+file	É	É
+font	É	É
+file	Ｃ.BMP /Ab	Ab
+sound		/A.png
+open-image	x/../Ab\É	a
+open-music		a
+music		A
+sound	ｃ.bmp/Ab	x/../Ab
+open-text	ｃ.bmp\./Ab	Ab
+open-text		A
+open-music	x/./é	a
+open-image		A
+file	Ab/é	a
+open-sound	É	É
+font	ab.PNG	é
+open-font	ab.PNG	é
+file	ab.PNG	é
+font	Ab/é	a
+open-sound	ab.PNG	é
+open-font	Ｃ.BMP/Ab	Ab
+open-image	Ab/é	x/../a
+file		A
+open-image	É	É
+open-image	ab.PNG	x/..//é.lmu
+image	ｃ.bmp/Ab	Ab
+image	Ab/é	a
+pattern		ab.PNG?é
+pattern		ｃ.bmp/Ab\A?
+pattern		É\*
+pattern		?
+pattern		ｃ.bmp/Ab/A?
+pattern		x/../ｃ.bmp?/ab/Ab
+pattern		Ab.wav/*
+pattern		Ab.Lmu/é/a
+pattern		?
+pattern		ab.PNG\é
+pattern		*é
+pattern		*.PNG///é~
+pattern		ＡＢ/é?a
+pattern		./A?\É/a
+pattern		*b
+pattern		/ab.P*
+pattern		a.xy*
+pattern		*
+pattern		ｃ.bmp/./?ｂ/Ab
+pattern		ab.ttf/é\/*

@@ -1,0 +1,209 @@
+7 0 cbf29ce484222325
+0 0 cbf29ce484222325
+log Seeded the RNG with -1877176012.
+0 15 f99ec831ad9d9d45
+log Invalid write var[33,37] *= var[var[9]]!
+log Invalid read var[-3936453]!
+log Invalid read var[-3936453]!
+log Invalid read var[-3936453]!
+log Invalid read var[-3936453]!
+log Invalid read var[-3936453]!
+0 37 53bdd1d620a78e25
+0 37 dda7ca1f96acaba1
+0 37 dda7ca1f96acaba1
+0 37 dda7ca1f96acaba1
+9999999 37 e13673525fdeaddc
+log Invalid write var[-1348956891] /= 32!
+0 37 e13673525fdeaddc
+log Invalid write var[62] %= -18649404!
+0 62 14fb6cd04d0a739c
+log Invalid read var[1073741824]!
+0 62 14fb6cd04d0a739c
+0 62 96129d16fb6fdf44
+log Invalid write var[11,37] = var[141,167]!
+0 167 51d994bfb8663ec4
+0 167 51d994bfb8663ec4
+6 167 7e0cb6aab1d6b530
+-818631595 167 7e0cb6aab1d6b530
+0 167 7e0cb6aab1d6b530
+0 167 7e0cb6aab1d6b530
+0 167 7e0cb6aab1d6b530
+0 167 7e0cb6aab1d6b530
+0 167 7e0cb6aab1d6b530
+0 167 08a5bfc118431316
+0 167 43700e6fa207d278
+0 167 43700e6fa207d278
+0 167 43700e6fa207d278
+-28 167 43700e6fa207d278
+0 167 43700e6fa207d278
+0 167 43700e6fa207d278
+0 167 43700e6fa207d278
+log Seeded the RNG with -22.
+35 167 02077d7d1e454e78
+0 167 02077d7d1e454e78
+0 167 0393cb3b207307aa
+0 167 0ff0cdb21560b16f
+0 167 7e457df4657703af
+0 167 f2e4c8f4fb719d6f
+0 167 f2e4c8f4fb719d6f
+0 167 47a18f77d900fade
+4 167 47a18f77d900fade
+0 167 422c8a172c8c473e
+0 167 400dc8aa1b0b497f
+167 167 400dc8aa1b0b497f
+0 167 39ac1402f7a6f717
+167 167 39ac1402f7a6f717
+-15 167 39ac1402f7a6f717
+-28 167 39ac1402f7a6f717
+0 167 39ac1402f7a6f717
+0 167 7d94796b1a4acce8
+0 167 7d94796b1a4acce8
+-136518267 167 7d94796b1a4acce8
+2 167 7d94796b1a4acce8
+log Invalid read var[-1073741824]!
+0 167 7d94796b1a4acce8
+0 167 fe3ed34984c287d8
+0 167 590ea2277442e3b5
+0 167 a58c15f82eb17461
+0 40 b2962c2f8484c3d6
+0 40 b2962c2f8484c3d6
+log Invalid write var[37,42] <-> var[40,45]!
+0 45 16cfc79fa4db74ca
+log Invalid read var[-2147483647]!
+0 45 16cfc79fa4db74ca
+0 45 226eeff31eaebcd8
+0 45 9aa81edf02410a65
+-1 45 9aa81edf02410a65
+log Invalid read var[2147483647]!
+0 45 9aa81edf02410a65
+0 45 9aa81edf02410a65
+603989468 45 9aa81edf02410a65
+0 45 9aa81edf02410a65
+log Invalid write var[35,55] <<= var[var[20]]!
+hook 35 9999999
+hook 36 -16
+hook 37 46341
+hook 38 4999999
+hook 39 0
+hook 40 0
+hook 41 0
+hook 42 0
+hook 43 0
+hook 44 -9999999
+hook 45 -40
+hook 46 0
+hook 47 0
+hook 48 -20
+hook 49 0
+hook 50 0
+hook 51 0
+hook 52 0
+hook 53 0
+hook 54 0
+hook 55 0
+log Invalid write var[58] = 0!
+0 58 684f7a3816f89bdf
+0 58 42af1aeeec3ea7a3
+hook 7 196942
+196942 58 f3ff23fe76ec8def
+hook 10 33
+hook 11 33
+hook 12 32
+hook 13 0
+hook 14 0
+hook 15 33
+hook 16 32
+hook 17 0
+hook 18 0
+hook 19 33
+hook 20 33
+hook 21 1
+hook 22 33
+hook 23 0
+hook 24 0
+hook 25 1
+hook 26 33
+hook 27 0
+hook 28 0
+hook 29 0
+hook 30 32
+hook 31 33
+hook 32 1
+hook 33 0
+hook 34 0
+hook 35 0
+hook 36 32
+0 58 034b2519376177b5
+-41 58 034b2519376177b5
+16 58 034b2519376177b5
+hook 32 33
+hook 33 48
+hook 34 46
+hook 35 9999999
+hook 36 32
+hook 37 46373
+hook 38 4999999
+hook 39 32
+hook 40 32
+hook 41 32
+hook 42 32
+hook 43 48
+hook 44 -9999999
+hook 45 -8
+hook 46 32
+hook 47 32
+hook 48 -4
+hook 49 32
+hook 50 32
+hook 51 32
+hook 52 32
+hook 53 48
+hook 54 32
+hook 55 32
+hook 56 32
+hook 57 32
+0 58 d02202f81d9f5c13
+hook 7 50
+50 58 d72d875fdd841b37
+hook 35 -10
+hook 36 -10
+hook 37 -10
+hook 38 -10
+hook 39 -10
+hook 40 -10
+hook 41 -10
+hook 42 -10
+hook 43 -10
+hook 44 -10
+hook 45 -10
+hook 46 -10
+hook 47 -10
+hook 48 -10
+hook 49 -10
+hook 50 -10
+hook 51 -10
+hook 52 -10
+hook 53 -10
+0 58 d5b86561b299ea57
+log Invalid write sort_sync(var[24,53], var[33,62])!
+0 62 7883a2d1be61d829
+log Invalid write sort_sync(var[188,188], var[19,19])!
+0 188 916c0c26adbce509
+hook 30 -10
+hook 31 -10
+hook 32 -10
+hook 33 -5
+hook 34 -10
+hook 35 -10
+hook 36 -10
+hook 37 -10
+hook 38 -5
+hook 39 -10
+hook 40 -10
+hook 41 -10
+hook 42 -10
+hook 43 -5
+0 188 88d84082ba04ee8c
+0 188 23bf0f6c5bfa58a4
+-41 -6 -1 -20 5142180 9999999 50 2147483646 32 33 16 32 16 149750940 880485 32 46340 16 45 35 1 -1 -2054888374 16 -46 -10 -10 -10 -10 -10 -10 -10 -10 -5 -10 -10 -10 -5 -10 -10 -10 -10 -5 -10 0 1 1 16 16 16 16 32 46 -10 46 -10 -10 -10 -10 -10 -10 -10 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 
+0 188 23bf0f6c5bfa58a4

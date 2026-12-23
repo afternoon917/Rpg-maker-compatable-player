@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Music>
+ <name>(OFF)</name>
+ <fadein>0</fadein>
+ <volume>100</volume>
+ <tempo>100</tempo>
+ <balance>50</balance>
+</Music>

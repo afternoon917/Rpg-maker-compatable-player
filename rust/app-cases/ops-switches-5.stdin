@@ -1,0 +1,80 @@
+get 1
+get 3
+valid 29
+setrange 32 65 0
+flip 26
+setrange 36 39 1
+valid 39
+get 14
+set 145 1
+valid -26406801
+set 20 1
+flip 27
+get 1
+warnings 8
+get 788971604
+limit 0
+get 76
+setrange 13 40 0
+get 125
+set 109 1
+get 28
+set 191 0
+get -1694567415
+flip 95
+flip 28
+flip 10
+hook 1
+flip 0
+flip 8
+get 381825447
+hook 0
+setrange 94 101 0
+setrange 127 156 0
+get 15
+get 1
+hook 0
+get 30
+setrange 108 114 1
+flip 40
+setrange 52 54 1
+setrange 21 61 1
+hook 0
+get -2078805274
+get 26
+set 17 0
+get 1
+setrange 15 51 0
+get 13
+setrange 34 40 1
+setrange 9 20 1
+get 74
+flip 18
+fliprange 34 48
+fliprange 74 110
+limit 20
+setrange 5 38 0
+hook 0
+get 19
+flip 10
+fliprange 200 199
+fliprange 6 42
+flip 172
+hook 1
+set 8 1
+get 35
+get 43
+valid 12
+get 188
+valid -96969157
+warnings 17
+limit 5000
+flip 14
+warnings 18
+get 111
+get 987576730
+set 2 0
+get 38
+get 1
+get 1
+valid 1124923367

@@ -1,0 +1,107 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		-1	none
+has		-1	none
+get		EasyRPG	none
+has		EasyRPG	none
+get		Encoding	none
+string		Encoding	none
+get		GameTitle	none
+string		GameTitle	none
+get		RPG_RT	none
+string		RPG_RT	none
+get		x	none
+string		x	none
+section	-1		
+get	-1		none
+string	-1		none
+get	-1	-1	none
+has	-1	-1	none
+get	-1	EasyRPG	none
+string	-1	EasyRPG	none
+get	-1	Encoding	none
+has	-1	Encoding	none
+get	-1	GameTitle	none
+has	-1	GameTitle	none
+get	-1	RPG_RT	none
+string	-1	RPG_RT	none
+get	-1	x	none
+has	-1	x	none
+section	EasyRPG		
+get	EasyRPG		none
+string	EASYRPG		none
+get	EasyRPG	-1	none
+has	EASYRPG	-1	none
+get	EasyRPG	EasyRPG	none
+string	EASYRPG	EasyRPG	none
+get	EasyRPG	Encoding	none
+has	EASYRPG	Encoding	none
+get	EasyRPG	GameTitle	none
+string	EASYRPG	GameTitle	none
+get	EasyRPG	RPG_RT	none
+string	EASYRPG	RPG_RT	none
+get	EasyRPG	x	none
+string	EASYRPG	x	none
+section	Encoding		
+get	Encoding		none
+has	ENCODING		none
+get	Encoding	-1	none
+string	ENCODING	-1	none
+get	Encoding	EasyRPG	none
+has	ENCODING	EasyRPG	none
+get	Encoding	Encoding	none
+has	ENCODING	Encoding	none
+get	Encoding	GameTitle	none
+has	ENCODING	GameTitle	none
+get	Encoding	RPG_RT	none
+string	ENCODING	RPG_RT	none
+get	Encoding	x	none
+has	ENCODING	x	none
+section	GameTitle		
+get	GameTitle		none
+has	GAMETITLE		none
+get	GameTitle	-1	none
+has	GAMETITLE	-1	none
+get	GameTitle	EasyRPG	none
+has	GAMETITLE	EasyRPG	none
+get	GameTitle	Encoding	none
+string	GAMETITLE	Encoding	none
+get	GameTitle	GameTitle	none
+string	GAMETITLE	GameTitle	none
+get	GameTitle	RPG_RT	none
+string	GAMETITLE	RPG_RT	none
+get	GameTitle	x	none
+has	GAMETITLE	x	none
+section	RPG_RT		
+get	RPG_RT		none
+has	RPG_RT		none
+get	RPG_RT	-1	none
+has	RPG_RT	-1	none
+get	RPG_RT	EasyRPG	none
+string	RPG_RT	EasyRPG	none
+get	RPG_RT	Encoding	none
+has	RPG_RT	Encoding	none
+get	RPG_RT	GameTitle	none
+string	RPG_RT	GameTitle	none
+get	RPG_RT	RPG_RT	none
+has	RPG_RT	RPG_RT	none
+get	RPG_RT	x	none
+string	RPG_RT	x	none
+section	x		
+get	x		none
+string	X		none
+get	x	-1	none
+string	X	-1	none
+get	x	EasyRPG	none
+string	X	EasyRPG	none
+get	x	Encoding	none
+string	X	Encoding	none
+get	x	GameTitle	none
+has	X	GameTitle	none
+get	x	RPG_RT	none
+string	X	RPG_RT	none
+get	x	x	none
+string	X	x	none

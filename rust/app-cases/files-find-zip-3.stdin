@@ -1,0 +1,40 @@
+open-image		Map0001
+open-text	./sound.ogg	Cursor
+open-text		RPG_RT.lmt
+open-image	./Picture.ttf	tITLE sCREEN/
+file		x/../map0004.lmu
+file		Map0004.lmu
+music		././map0001.lmu
+image		x/../map0001
+font	Text/	X/..BMP
+open-text		ＲＰＧ＿ＲＴ 
+open-text	Music	Battle 01
+file	x/../Text	Notes.txt
+music	PICTURE	/Ｃｌｏｕｄ\
+open-image		Save01
+open-music		RPG_RT
+font	Picture	Cloud
+open-image		RPG_RT
+sound	/Text	nOTES
+open-text		Map0001
+music		Map0004
+open-text	Text	Notes
+open-text	Music	Town
+open-image		Save01.
+image		Map0004
+open-font		Map0003
+open-text	Picture	Cloud.png
+font	Music	ｘ／．．／Ｔｏｗｎ
+music	Picture	CLOUD
+image		x/../Map0001.lmu.
+open-image		RPG_RT
+music		Map0004
+open-text		./Map0001.lmu
+file	picture	Cloud.png
+open-music	Music	/Battle 01
+open-image		Map0001
+open-music		RPG_RT/
+font		RPG_RT.bmp
+open-music	Picture	Cloud.png
+music		x/../SAVE01
+open-font		./Save01~/

@@ -1,0 +1,8 @@
+limit 9
+data 1 0 1
+get 3
+new
+get 3
+valid 9
+set 2 1
+flip 2

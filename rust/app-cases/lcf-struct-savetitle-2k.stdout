@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveTitle>
+ <timestamp>0</timestamp>
+ <hero_name></hero_name>
+ <hero_level>0</hero_level>
+ <hero_hp>0</hero_hp>
+ <face1_name></face1_name>
+ <face1_id>0</face1_id>
+ <face2_name></face2_name>
+ <face2_id>0</face2_id>
+ <face3_name></face3_name>
+ <face3_id>0</face3_id>
+ <face4_name></face4_name>
+ <face4_id>0</face4_id>
+</SaveTitle>

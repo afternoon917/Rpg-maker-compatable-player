@@ -1,0 +1,11 @@
+: 4
+d	-	.data
+f	1	a
+d	-	Ab
+f	3	x?z
+.data: 1
+d	-	.data/ｃ.bmp
+.data/ｃ.bmp: 1
+f	16	.data/ｃ.bmp/Ab
+Ab: 1
+f	6	Ab/x?z

@@ -1,0 +1,57 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		GameTitle	none
+string		GameTitle	none
+get		RPG_RT	none
+string		RPG_RT	none
+get		a	none
+string		a	none
+get		﻿	none
+has		﻿	none
+section	GameTitle		
+get	GameTitle		none
+has	GAMETITLE		none
+get	GameTitle	GameTitle	none
+string	GAMETITLE	GameTitle	none
+get	GameTitle	RPG_RT	none
+string	GAMETITLE	RPG_RT	none
+get	GameTitle	a	none
+string	GAMETITLE	a	none
+get	GameTitle	﻿	none
+has	GAMETITLE	﻿	none
+section	RPG_RT		
+get	RPG_RT		none
+string	RPG_RT		none
+get	RPG_RT	GameTitle	none
+has	RPG_RT	GameTitle	none
+get	RPG_RT	RPG_RT	none
+has	RPG_RT	RPG_RT	none
+get	RPG_RT	a	none
+has	RPG_RT	a	none
+get	RPG_RT	﻿	none
+string	RPG_RT	﻿	none
+section	a		
+get	a		none
+string	A		none
+get	a	GameTitle	none
+string	A	GameTitle	none
+get	a	RPG_RT	none
+string	A	RPG_RT	none
+get	a	a	none
+has	A	a	none
+get	a	﻿	none
+string	A	﻿	none
+section	﻿		
+get	﻿		none
+has	﻿		none
+get	﻿	GameTitle	none
+string	﻿	GameTitle	none
+get	﻿	RPG_RT	none
+has	﻿	RPG_RT	none
+get	﻿	a	none
+has	﻿	a	none
+get	﻿	﻿	none
+string	﻿	﻿	none

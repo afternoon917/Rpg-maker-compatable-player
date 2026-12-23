@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["lcf", "dump", "empty.lmt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "lcf-text-empty-lmt.in"

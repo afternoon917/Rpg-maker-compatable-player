@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "list", "sample/game", "--encoding", "none"]
+status.code = 2
+fs.sandbox = true

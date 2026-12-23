@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["text", "encode", "950"]
+status.code = 0
+fs.sandbox = true

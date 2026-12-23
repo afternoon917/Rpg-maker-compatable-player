@@ -1,0 +1,40 @@
+open-sound	Text	notes.ogg
+open-music		/Rpg_Rt
+sound		./Map0003
+file		Map0003.lmu
+open-text	Picture	title screen.bmp
+music	Music	Battle 01
+image	Font	Small
+open-image		Map0003
+open-text		MAP0003
+sound		rpg_rt
+open-font		x/.././Save01
+image		RPG_RT.lmt
+music	fONT\.csv	Small
+open-sound	Music	.//bATTLE 01
+open-image		Map0003
+open-font	Text	Notes
+font		Save01
+font		Map0003
+font	Music	Town
+open-sound	CharSet	././hERO1.XYZ
+image	Text	Notes
+sound		ｒｐｇ＿ｒｔ.bmp
+open-sound		Map0003
+sound		Ｍａｐ０００１
+open-image		／Ｍａｐ０００４
+open-sound		/RPG_RT
+open-font		RPG_RT
+font		RPG_RT.ldb
+open-image		MAP0003.LMU
+open-music		Map0001.lmu
+open-font	CharSet	Ｈｅｒｏ１．ｘｙｚ＼
+image		Map0004.ttf
+open-image	Sound	CURSOR
+open-sound		／ｒｐｇ＿ｒｔ
+sound	Music	./．／Ｂａｔｔｌｅ ０１．ｍｉｄ
+image	Picture	Title Screen
+open-text	Text	Notes
+file		Map0001.lmu
+image		Map0003
+open-sound	ＦＯＮＴ	Small

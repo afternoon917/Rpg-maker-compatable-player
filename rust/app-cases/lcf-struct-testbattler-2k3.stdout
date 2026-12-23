@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestBattler id="0000">
+ <actor_id>1</actor_id>
+ <level>1</level>
+ <weapon_id>0</weapon_id>
+ <shield_id>0</shield_id>
+ <armor_id>0</armor_id>
+ <helmet_id>0</helmet_id>
+ <accessory_id>0</accessory_id>
+</TestBattler>

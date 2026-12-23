@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveInventory>
+ <party></party>
+ <item_ids></item_ids>
+ <item_counts></item_counts>
+ <item_usage></item_usage>
+ <gold>0</gold>
+ <timer1_frames>0</timer1_frames>
+ <timer1_active>F</timer1_active>
+ <timer1_visible>F</timer1_visible>
+ <timer1_battle>F</timer1_battle>
+ <timer2_frames>0</timer2_frames>
+ <timer2_active>F</timer2_active>
+ <timer2_visible>F</timer2_visible>
+ <timer2_battle>F</timer2_battle>
+ <battles>0</battles>
+ <defeats>0</defeats>
+ <escapes>0</escapes>
+ <victories>0</victories>
+ <turns>0</turns>
+ <steps>0</steps>
+</SaveInventory>

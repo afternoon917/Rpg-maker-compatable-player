@@ -1,0 +1,7 @@
+: 3
+d	-	Empty
+d	-	Music
+f	5	Notes.txt
+Empty: 0
+Music: 1
+f	4	Music/Town.ogg

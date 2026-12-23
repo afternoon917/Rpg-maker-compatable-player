@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["files", "find", "t"]
+status.code = 0
+fs.sandbox = true
+fs.base = "files-tree-find-5.in"

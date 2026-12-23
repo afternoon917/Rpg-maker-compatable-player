@@ -1,0 +1,11 @@
+: 4
+f	2	Ab
+d	-	ab.PNG
+f	2	É
+d	-	é
+ab.PNG: 1
+f	9	ab.PNG/aB
+é: 1
+d	-	é/é
+é/é: 1
+f	8	é/é/aB

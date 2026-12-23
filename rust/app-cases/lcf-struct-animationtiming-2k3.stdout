@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AnimationTiming id="0000">
+ <frame>0</frame>
+ <se>
+  <Sound>
+   <name>(OFF)</name>
+   <volume>100</volume>
+   <tempo>100</tempo>
+   <balance>50</balance>
+  </Sound>
+ </se>
+ <flash_scope>0</flash_scope>
+ <flash_red>31</flash_red>
+ <flash_green>31</flash_green>
+ <flash_blue>31</flash_blue>
+ <flash_power>31</flash_power>
+ <screen_shake>0</screen_shake>
+</AnimationTiming>

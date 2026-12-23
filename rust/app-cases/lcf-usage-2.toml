@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "dump"]
+status.code = 2
+fs.sandbox = true

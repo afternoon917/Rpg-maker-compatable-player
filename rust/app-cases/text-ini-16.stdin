@@ -1,0 +1,80 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		+949	none
+string		+949	none
+get		EasyRPG	none
+string		EasyRPG	none
+get		Encoding	none
+has		Encoding	none
+get		GameTitle	none
+has		GameTitle	none
+get		RPG_RT	none
+string		RPG_RT	none
+section	+949		
+get	+949		none
+string	+949		none
+get	+949	+949	none
+string	+949	+949	none
+get	+949	EasyRPG	none
+string	+949	EasyRPG	none
+get	+949	Encoding	none
+has	+949	Encoding	none
+get	+949	GameTitle	none
+string	+949	GameTitle	none
+get	+949	RPG_RT	none
+string	+949	RPG_RT	none
+section	EasyRPG		
+get	EasyRPG		none
+has	EASYRPG		none
+get	EasyRPG	+949	none
+string	EASYRPG	+949	none
+get	EasyRPG	EasyRPG	none
+has	EASYRPG	EasyRPG	none
+get	EasyRPG	Encoding	none
+has	EASYRPG	Encoding	none
+get	EasyRPG	GameTitle	none
+string	EASYRPG	GameTitle	none
+get	EasyRPG	RPG_RT	none
+has	EASYRPG	RPG_RT	none
+section	Encoding		
+get	Encoding		none
+has	ENCODING		none
+get	Encoding	+949	none
+has	ENCODING	+949	none
+get	Encoding	EasyRPG	none
+string	ENCODING	EasyRPG	none
+get	Encoding	Encoding	none
+has	ENCODING	Encoding	none
+get	Encoding	GameTitle	none
+string	ENCODING	GameTitle	none
+get	Encoding	RPG_RT	none
+has	ENCODING	RPG_RT	none
+section	GameTitle		
+get	GameTitle		none
+string	GAMETITLE		none
+get	GameTitle	+949	none
+string	GAMETITLE	+949	none
+get	GameTitle	EasyRPG	none
+string	GAMETITLE	EasyRPG	none
+get	GameTitle	Encoding	none
+string	GAMETITLE	Encoding	none
+get	GameTitle	GameTitle	none
+has	GAMETITLE	GameTitle	none
+get	GameTitle	RPG_RT	none
+string	GAMETITLE	RPG_RT	none
+section	RPG_RT		
+get	RPG_RT		none
+has	RPG_RT		none
+get	RPG_RT	+949	none
+string	RPG_RT	+949	none
+get	RPG_RT	EasyRPG	none
+string	RPG_RT	EasyRPG	none
+get	RPG_RT	Encoding	none
+string	RPG_RT	Encoding	none
+get	RPG_RT	GameTitle	none
+string	RPG_RT	GameTitle	none
+get	RPG_RT	RPG_RT	none
+has	RPG_RT	RPG_RT	none

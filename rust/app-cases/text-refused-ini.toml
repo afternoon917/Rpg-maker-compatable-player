@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["text", "ini", "no-such-file"]
+status.code = 1
+fs.sandbox = true

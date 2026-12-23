@@ -1,0 +1,38 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		EasyRPG	none
+string		EasyRPG	none
+get		Encoding	none
+string		Encoding	none
+get		UTF-8	none
+has		UTF-8	none
+section	EasyRPG		
+get	EasyRPG		none
+has	EASYRPG		none
+get	EasyRPG	EasyRPG	none
+has	EASYRPG	EasyRPG	none
+get	EasyRPG	Encoding	none
+string	EASYRPG	Encoding	none
+get	EasyRPG	UTF-8	none
+string	EASYRPG	UTF-8	none
+section	Encoding		
+get	Encoding		none
+has	ENCODING		none
+get	Encoding	EasyRPG	none
+string	ENCODING	EasyRPG	none
+get	Encoding	Encoding	none
+string	ENCODING	Encoding	none
+get	Encoding	UTF-8	none
+has	ENCODING	UTF-8	none
+section	UTF-8		
+get	UTF-8		none
+string	UTF-8		none
+get	UTF-8	EasyRPG	none
+string	UTF-8	EasyRPG	none
+get	UTF-8	Encoding	none
+has	UTF-8	Encoding	none
+get	UTF-8	UTF-8	none
+string	UTF-8	UTF-8	none

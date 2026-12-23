@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "find", "sample/names.zip/3"]
+status.code = 0
+fs.sandbox = true

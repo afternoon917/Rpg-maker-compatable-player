@@ -1,0 +1,40 @@
+file		Ｍａｐ０００３．ｌｍｕ
+file		RPG_RT.lmt
+open-sound		Map0004
+image	/charset.xyz	Hero1
+file	Picture	Cloud
+file		mAP0004.LMU
+open-text	Sound	Cursor
+open-sound		./MAP0004
+open-text		Save01.lsd
+music	/Music	Town.ogg
+sound	Font	sMALL.TTF
+open-music	Music	Battle 01
+open-image	CharSet	Hero1
+open-music		/save01
+font		／ｍＡＰ０００１．ＬＭＵ
+open-text	Font~	Small
+music	Sound	.//x/../Cursor
+open-image		x/../Ｍａｐ０００１～
+music	CharSet	Hero1
+music		RPG_RT
+open-image		Map0004
+open-sound		Map0003
+open-sound		.//Save01
+open-sound	CharSet	Hero1
+font		ＲＰＧ＿ＲＴ．ｉｎｉ
+music		MAP0003
+image	CharSet	././Hero1.xyz~
+music		RPG_RT
+music		./Map0001
+music		RPG_RT
+open-image		Save01
+file	CharSet	Hero1.xyz
+font		RPG_RT
+open-text		Save01
+open-sound		X/../mAP0003/
+sound	Sound	／Ｃｕｒｓｏｒ
+sound	Sound	X/..TTF
+open-image	Music	Battle 01
+open-sound		RPG_RT
+open-text		./ｍａｐ０００１．ｌｍｕ

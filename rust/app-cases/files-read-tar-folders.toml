@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "read", "sample/folders.tar"]
+status.code = 0
+fs.sandbox = true

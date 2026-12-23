@@ -1,0 +1,8 @@
+: 3
+d	-	AB.png
+f	6	ab.PNG
+d	-	c.bmp
+AB.png: 1
+f	8	AB.png/a
+c.bmp: 1
+f	8	c.bmp/Ab

@@ -1,0 +1,114 @@
+prefixes		é/.\
+canonical		
+split		:.../../
+join	.../*/?/ns://...	タ/
+prefixes		/a b\ns://\*/?/
+canonical		/タ\.../?
+split		*
+join		/
+prefixes		タ/a b/../
+canonical		/C:
+split		
+join		//
+prefixes		/C:/a b/
+canonical		a b/\ns:///
+split		\:/
+join	ns:///x.png/C:\...	/
+prefixes		/é/タ/éタ\タ
+canonical		\:/x.png/
+split		..ns://\a b/./
+join	/C:/ns:///a/.\...	/a b\C:\*....
+prefixes		/*.
+canonical		
+split		\../*/
+join	\.....\a b/...	?/a/タ\
+prefixes		?/
+canonical		ns:///*/a\
+split		ns:///é:/
+join	\a b\?\Bc/	x.png/x.png\.a\
+prefixes		:./..\
+canonical		\a\Bc
+split		\/
+join	.//	
+prefixes		\C:/../Bc
+canonical		a b/.../../
+split		/*/a b\ns:///../é/
+join		/*C:/a\
+prefixes		\../タ/../a/*/
+canonical		Bc/x.png/..\ns:///
+split		/...\タ\a/*\
+join	é.../é	.\a\.../x.png\Bc/
+prefixes		/?/:タ/
+canonical		\
+split		a\
+join	\?/:/:	\..\x.png/x.png\a/..\
+prefixes		\:/タ/Bc\
+canonical		
+split		éBc\ns://C:/
+join	C:/Bc	/x.png/../
+canonical		/..\./
+split		:\
+join	\C:	Bc/?/x.pngx.png/.../
+prefixes		ns://.\a b/a b\:/
+canonical		タ/
+split		
+join	/C:\*/	\
+prefixes		ns:///*\x.png..\/
+canonical		:\*/./../?
+split		/*/タ/\../
+join	a b..\.../*/ns:///	\../
+prefixes		/...\*/:\
+canonical		/...\é/:/
+split		\./タ\
+join	a	/?/x.png/*/
+prefixes		...\a bx.png
+canonical		\x.png/a b\*/?
+split		?...ns:///...\
+join	a b\C:/a	?C:/a/タ/
+prefixes		a/?/
+canonical		.././?ns://\
+split		../
+join	\...//	\タ
+canonical		x.png\./タ/
+split		a b/é\a b/
+join	/a b\..Bc/a b	../C:
+canonical		
+split		/:\x.png
+join	\C:/...é/x.png/	
+canonical		/
+split		../*/タ
+join	/...タx.png\	\../
+prefixes		....../*
+canonical		\C:/C:/
+split		C:
+join	\/	
+canonical		/C:\C:\**/
+split		a bC:/..\
+join	\é\a b	\Bc/:\x.png\
+canonical		タBc/タ/
+split		/x.png/タ/
+join	/aタ/:/..	\*aBc\
+prefixes		./a b\
+canonical		\C:a/../タ/../
+split		\...ns:///é/a/é
+join	タ/*/	\.Bc\ns:///C:/.../
+prefixes		C:/.../:/
+canonical		...タ/
+split		/é/
+join		\
+prefixes		Bca b/Bc
+canonical		/?a b/a b
+split		:
+join	/x.png/C:a/	*\x.png/.a\
+prefixes		/タ/.../../
+canonical		*\a b/../
+split		\...\a b\../..\
+join	/ns:///タ/x.png/../:/	\a
+prefixes		/C:\?\
+canonical		タ/C:/ns:///a b\
+split		\\aBc\é\a b/
+join	\.../a b\*/?/a b/	./x.png/?/a/タ
+prefixes		\é/\
+canonical		ns://\ns:///./タ/
+split		:\a\ns://\
+join	\C:*\	a/?/aタ../

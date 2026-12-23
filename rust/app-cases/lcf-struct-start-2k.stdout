@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Start>
+ <party_map_id>0</party_map_id>
+ <party_x>0</party_x>
+ <party_y>0</party_y>
+ <boat_map_id>0</boat_map_id>
+ <boat_x>0</boat_x>
+ <boat_y>0</boat_y>
+ <ship_map_id>0</ship_map_id>
+ <ship_x>0</ship_x>
+ <ship_y>0</ship_y>
+ <airship_map_id>0</airship_map_id>
+ <airship_x>0</airship_x>
+ <airship_y>0</airship_y>
+</Start>

@@ -1,0 +1,86 @@
+new 0 1
+limit 50
+warnings 1000
+seed 1917051325
+data -5396653 -22 45 -15 -16153834 31 46340 13210305
+sortsync 37 65 27 1
+lock 13823285
+lock 1719883030
+lock 32
+seed -8470614
+indirect + 38 60 1
+putrange 24 33
+variable | 40 70 25
+get -46341
+shuffle 20 50
+getrange 2 11
+array * 34 36 19
+get 1
+indirect ^ 3 10 3
+range >> 11 32 -44
+putrange 32 17
+limit 20
+shuffle 22 41
+one * 19 32
+seed 50
+lock 6933159
+one + -78 -46341
+one >> -46341 5
+putrange 34 15
+variable * 5 10 34
+one - 19 -13
+sortsync 14 27 10 0
+range << 5 10 1
+array + 21 48 14
+random = 4 29 -35 17
+one % 28 23
+enumerate 38 57 -46
+valid 23
+get 927056326
+shuffle 20 34
+sortsync -1 4 21 0
+get 2147483646
+warnings 17
+get 1
+range % 6 29 45
+limit 5000
+shuffle 185 189
+getindirect 15
+data -19945407 -28 -4344277 -25 2147483647 10 -5752760 32 -31 -1 -11 -1879782350 -881413102 -38 1073741824 49 -19118101 10 763528119 5 -15 29 32 1073741824 -5 65536 32 2041607061 36 -48 31 0 47 65536 33 349078 -1 -1213482476 37 2147483646
+one + 15 2147483647
+get -1162499793
+getrange 33 25
+getrange 20 5
+array << 1 16 27
+enumerate 3 17 489562
+array << 2 31 17
+variable / 39 47 9
+range + 2 24 -15451858
+sort 3 -51 1
+limit 5000
+one % 11 65536
+one ^ -46341 -16
+one >> 12 46340
+unlock
+one | 12 -40
+indirect - 35 45 8
+random >> 18 43 65535 5787934
+shufflesync 29 32 27
+random << 16 22 -7645923 2
+sortsync 7 31 29 0
+array / 27 41 31
+one % -731568316 46341
+random / 3 6 32 49
+array = 23 49 12
+warnings 10
+warnings 1
+valid 24
+range = 6 35 1627287373
+one * 10 -5609688
+one - 0 1920993
+getrange 34 5
+random ^ 1 31 -8 31
+hook 0
+getrange 10 26
+unlock
+dump

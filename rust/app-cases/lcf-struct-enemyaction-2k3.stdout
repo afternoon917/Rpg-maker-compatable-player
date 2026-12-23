@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EnemyAction id="0000">
+ <kind>0</kind>
+ <basic>0</basic>
+ <skill_id>1</skill_id>
+ <enemy_id>1</enemy_id>
+ <condition_type>0</condition_type>
+ <condition_param1>0</condition_param1>
+ <condition_param2>0</condition_param2>
+ <switch_id>1</switch_id>
+ <switch_on>F</switch_on>
+ <switch_on_id>1</switch_on_id>
+ <switch_off>F</switch_off>
+ <switch_off_id>1</switch_off_id>
+ <rating>50</rating>
+</EnemyAction>

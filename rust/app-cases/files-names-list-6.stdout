@@ -1,0 +1,22 @@
+: 7
+d	-	.data
+f	1	A
+d	-	a
+d	-	Ab
+d	-	c.bmp
+d	-	x?z
+f	2	É
+.data: 1
+f	7	.data/a
+a: 1
+f	4	a/É
+Ab: 1
+d	-	Ab/a
+Ab/a: 1
+f	11	Ab/a/AB.png
+c.bmp: 1
+f	7	c.bmp/a
+x?z: 1
+d	-	x?z/c.bmp
+x?z/c.bmp: 1
+f	16	x?z/c.bmp/ab.PNG

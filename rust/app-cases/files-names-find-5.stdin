@@ -1,0 +1,50 @@
+font		ｃ
+font	ab.PNG	AB
+open-text		ｃ
+sound		ｃ~.xyz
+music		ｃ
+open-text	É\ab.png	A
+font	ab	AB
+file	É\/ab	A
+music	É/ab.PNG	A
+open-text	É/ab.PNG	A
+open-font	ab.png~	/AB
+sound	.data/a	.data
+open-font	ab.PNG	Ab 
+music		./Ｃ
+image	ab.PNG	/Ab
+open-image	.data/a	.data
+open-text		ｃ.bmp
+image	x/../É/AB.png	A
+open-text	É/ab.PNG	A
+open-music		x/../x/../ｃ~
+sound		x/../x/../ｃ.wav
+image	ab.PNG	AB
+open-font	ab.PNG	x/../ab
+music	.data/a	.Data.Mid
+music	ab.PNG	x/../AB
+file	.data/a	.data
+open-image	É/ab.PNG	A
+font	ab.PNG	ab.png~
+file	ab.PNG	/Ab.Png
+open-text	É.png\ab.png	A
+pattern		É\ab.PN*
+pattern		*.data/a/.data
+pattern		É\ab.PNG\A
+pattern		.data/./a \./.data
+pattern		ab.pn?/AB.png
+pattern		ａｂ．ＰＮＧ/././AB.png
+pattern		*./É\/AB.PNG\A
+pattern		*
+pattern		É~/*
+pattern		.?ata\x/../a/.data
+pattern		É/AB.p*
+pattern		.da*
+pattern		.data.ogg/./a.lmu/.data
+pattern		AB.PNG/x/..*
+pattern		ｃ.bmp
+pattern		x/.*
+pattern		*/Ｃ
+pattern		É/ab.PNG/A
+pattern		É\AB.png/A
+pattern		ab.bmp/AB?png

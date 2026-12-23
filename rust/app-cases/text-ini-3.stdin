@@ -1,0 +1,138 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+has			none
+get		949	none
+string		949	none
+get		949 ; Korean	none
+string		949 ; Korean	none
+get		EASYRPG	none
+has		EASYRPG	none
+get		GameTitle	none
+string		GameTitle	none
+get		RPG_RT	none
+has		RPG_RT	none
+get		encoding	none
+string		encoding	none
+get		﻿	none
+has		﻿	none
+section	949		
+get	949		none
+string	949		none
+get	949	949	none
+has	949	949	none
+get	949	949 ; Korean	none
+has	949	949 ; Korean	none
+get	949	EASYRPG	none
+has	949	EASYRPG	none
+get	949	GameTitle	none
+has	949	GameTitle	none
+get	949	RPG_RT	none
+string	949	RPG_RT	none
+get	949	encoding	none
+string	949	encoding	none
+get	949	﻿	none
+has	949	﻿	none
+section	949 ; Korean		
+get	949 ; Korean		none
+has	949 ; KOREAN		none
+get	949 ; Korean	949	none
+has	949 ; KOREAN	949	none
+get	949 ; Korean	949 ; Korean	none
+has	949 ; KOREAN	949 ; Korean	none
+get	949 ; Korean	EASYRPG	none
+has	949 ; KOREAN	EASYRPG	none
+get	949 ; Korean	GameTitle	none
+has	949 ; KOREAN	GameTitle	none
+get	949 ; Korean	RPG_RT	none
+string	949 ; KOREAN	RPG_RT	none
+get	949 ; Korean	encoding	none
+string	949 ; KOREAN	encoding	none
+get	949 ; Korean	﻿	none
+string	949 ; KOREAN	﻿	none
+section	EASYRPG		
+get	EASYRPG		none
+string	EASYRPG		none
+get	EASYRPG	949	none
+has	EASYRPG	949	none
+get	EASYRPG	949 ; Korean	none
+string	EASYRPG	949 ; Korean	none
+get	EASYRPG	EASYRPG	none
+string	EASYRPG	EASYRPG	none
+get	EASYRPG	GameTitle	none
+has	EASYRPG	GameTitle	none
+get	EASYRPG	RPG_RT	none
+string	EASYRPG	RPG_RT	none
+get	EASYRPG	encoding	none
+has	EASYRPG	encoding	none
+get	EASYRPG	﻿	none
+has	EASYRPG	﻿	none
+section	GameTitle		
+get	GameTitle		none
+string	GAMETITLE		none
+get	GameTitle	949	none
+string	GAMETITLE	949	none
+get	GameTitle	949 ; Korean	none
+has	GAMETITLE	949 ; Korean	none
+get	GameTitle	EASYRPG	none
+has	GAMETITLE	EASYRPG	none
+get	GameTitle	GameTitle	none
+string	GAMETITLE	GameTitle	none
+get	GameTitle	RPG_RT	none
+has	GAMETITLE	RPG_RT	none
+get	GameTitle	encoding	none
+has	GAMETITLE	encoding	none
+get	GameTitle	﻿	none
+has	GAMETITLE	﻿	none
+section	RPG_RT		
+get	RPG_RT		none
+string	RPG_RT		none
+get	RPG_RT	949	none
+has	RPG_RT	949	none
+get	RPG_RT	949 ; Korean	none
+string	RPG_RT	949 ; Korean	none
+get	RPG_RT	EASYRPG	none
+has	RPG_RT	EASYRPG	none
+get	RPG_RT	GameTitle	none
+has	RPG_RT	GameTitle	none
+get	RPG_RT	RPG_RT	none
+string	RPG_RT	RPG_RT	none
+get	RPG_RT	encoding	none
+string	RPG_RT	encoding	none
+get	RPG_RT	﻿	none
+has	RPG_RT	﻿	none
+section	encoding		
+get	encoding		none
+string	ENCODING		none
+get	encoding	949	none
+string	ENCODING	949	none
+get	encoding	949 ; Korean	none
+string	ENCODING	949 ; Korean	none
+get	encoding	EASYRPG	none
+string	ENCODING	EASYRPG	none
+get	encoding	GameTitle	none
+string	ENCODING	GameTitle	none
+get	encoding	RPG_RT	none
+has	ENCODING	RPG_RT	none
+get	encoding	encoding	none
+string	ENCODING	encoding	none
+get	encoding	﻿	none
+has	ENCODING	﻿	none
+section	﻿		
+get	﻿		none
+has	﻿		none
+get	﻿	949	none
+string	﻿	949	none
+get	﻿	949 ; Korean	none
+string	﻿	949 ; Korean	none
+get	﻿	EASYRPG	none
+has	﻿	EASYRPG	none
+get	﻿	GameTitle	none
+has	﻿	GameTitle	none
+get	﻿	RPG_RT	none
+has	﻿	RPG_RT	none
+get	﻿	encoding	none
+string	﻿	encoding	none
+get	﻿	﻿	none
+string	﻿	﻿	none

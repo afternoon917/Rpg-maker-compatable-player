@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Attribute id="0000">
+ <name></name>
+ <type>0</type>
+ <a_rate>300</a_rate>
+ <b_rate>200</b_rate>
+ <c_rate>100</c_rate>
+ <d_rate>50</d_rate>
+ <e_rate>0</e_rate>
+</Attribute>

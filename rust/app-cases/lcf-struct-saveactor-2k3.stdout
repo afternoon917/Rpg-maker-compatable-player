@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveActor id="0000">
+ <name>&#xe001;</name>
+ <title>&#xe001;</title>
+ <sprite_name></sprite_name>
+ <sprite_id>0</sprite_id>
+ <transparency>0</transparency>
+ <face_name></face_name>
+ <face_id>0</face_id>
+ <level>-1</level>
+ <exp>-1</exp>
+ <hp_mod>-1</hp_mod>
+ <sp_mod>-1</sp_mod>
+ <attack_mod>0</attack_mod>
+ <defense_mod>0</defense_mod>
+ <spirit_mod>0</spirit_mod>
+ <agility_mod>0</agility_mod>
+ <skills></skills>
+ <equipped>0 0 0 0 0</equipped>
+ <current_hp>-1</current_hp>
+ <current_sp>-1</current_sp>
+ <battle_commands>-1 -1 -1 -1 -1 -1 -1</battle_commands>
+ <status></status>
+ <changed_battle_commands>F</changed_battle_commands>
+ <class_id>-1</class_id>
+ <row>0</row>
+ <two_weapon>F</two_weapon>
+ <lock_equipment>F</lock_equipment>
+ <auto_battle>F</auto_battle>
+ <super_guard>F</super_guard>
+ <battler_animation>0</battler_animation>
+</SaveActor>

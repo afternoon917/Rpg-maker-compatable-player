@@ -1,0 +1,50 @@
+open-music	.data/ｃ.bmp	Ab
+sound	.data/ｃ.bmp	Ab
+open-text		/x?z .xyz
+music		x?z
+sound	.data/ｃ.bmp	Ab
+font		x?z
+open-font	Ab	x?z
+open-image	.DATA/ｃ.bmp	/x/../Ab
+file		a
+open-image	./Ab.mp3	x?z
+font	//.data\x/../ｃ.bmp	x/../ab
+sound	.data/ｃ．ｂｍｐ	/ａｂ
+sound		./A\
+image	．／ａＢ	x?z
+image	Ab	x?z
+file	x/../.data/Ｃ．Ｂｍｐ	Ab
+font		a
+font		a
+music		a
+file	/x/../Ab	/x/../x?z
+music	Ab	x?z
+open-font	.data/ｃ.bmp	Ａｂ
+sound	.data\ｃ.bmp	Ab
+file	.data/ｃ.bmp	X/..Ogg
+image		x?z
+file		a
+open-image		a.mp3
+open-image		x?z
+open-text	.data/ｃ.bmp	．／ａｂ
+open-sound	.data/ｃ.bmp	Ab
+pattern		./x?z.png.
+pattern		/?ｃ.bmp/Ab
+pattern		.data/ｃ.bm*
+pattern		Ab/x?z
+pattern		./x?z
+pattern		Ab \\/x?z
+pattern		*mp//Ab
+pattern		ａｂ/X?Z
+pattern		x/../a.
+pattern		.data/ｃ.bmp//Ab
+pattern		Ab/x??
+pattern		AB/X?Z
+pattern		*
+pattern		*ata/ｃ.bmp/AB\
+pattern		*a
+pattern		*b/x?z.bmp
+pattern		*ｔａ/ｃ.bmp/ab
+pattern		.data\Ｃ.BMP\/Ab.
+pattern		.da?a\ｃ．ｂｍｐ/AB
+pattern		*ttf/Ｃ.Bmp/Ab

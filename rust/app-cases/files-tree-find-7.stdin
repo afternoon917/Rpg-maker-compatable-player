@@ -1,0 +1,50 @@
+music	ab.PNG/.data	A
+image		Ab
+open-image		xyz
+file		xyz
+open-font		Ab
+open-music		ab
+font		xyz
+open-sound		xyz
+file	ab.PNG/.data	A.OGG
+font	a/xyz	x/../Ab
+open-text	ab.PNG/.data	A
+open-font		ab.mid
+image		Ab.txt
+music		x/../Ab
+open-image		xyz
+music	ab.PNG/.data	Ａ
+open-font		／ｘｙｚ
+music		Xyz.Ttf
+font	ab.PNG/.data	A
+open-font		Ab
+file		Ab
+open-image	ab.PNG/.data	./a
+file		AB
+image		Ab
+sound		./xyz
+open-sound		Ｘｙｚ
+music	a/xyz	aB
+music		aB
+open-image		Ab
+file		Ab
+pattern		xyz
+pattern		xy?
+pattern		ab.PNG\*
+pattern		a \xyz /x/../A*
+pattern		*a/xyz/Ａｂ
+pattern		./ab.PNG\/.data\A
+pattern		*a \Xyz/Ab
+pattern		*
+pattern		x?z
+pattern		x*
+pattern		a/xyz\*
+pattern		ab.PNG\.D*
+pattern		A?
+pattern		*\A
+pattern		ＸＹＺ 
+pattern		*z~
+pattern		X*
+pattern		*x/../Ab
+pattern		*b.PNG/.data/A
+pattern		*Ab

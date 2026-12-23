@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveEasyRpgWindow id="0000">
+ <texts></texts>
+ <width>0</width>
+ <height>0</height>
+ <system_name></system_name>
+ <message_stretch>0</message_stretch>
+ <flags>
+  <SaveEasyRpgWindow_Flags>
+   <draw_frame>T</draw_frame>
+   <border_margin>T</border_margin>
+  </SaveEasyRpgWindow_Flags>
+ </flags>
+</SaveEasyRpgWindow>

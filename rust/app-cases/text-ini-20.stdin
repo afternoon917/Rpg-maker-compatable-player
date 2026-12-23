@@ -1,0 +1,255 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		1	none
+string		1	none
+get		2	none
+string		2	none
+get		3	none
+string		3	none
+get		4	none
+has		4	none
+get		a	none
+string		a	none
+get		b	none
+has		b	none
+get		b ;c	none
+has		b ;c	none
+get		b;c	none
+has		b;c	none
+get		s	none
+string		s	none
+get		t	none
+string		t	none
+section	1		
+get	1		none
+has	1		none
+get	1	1	none
+has	1	1	none
+get	1	2	none
+string	1	2	none
+get	1	3	none
+has	1	3	none
+get	1	4	none
+has	1	4	none
+get	1	a	none
+has	1	a	none
+get	1	b	none
+has	1	b	none
+get	1	b ;c	none
+has	1	b ;c	none
+get	1	b;c	none
+has	1	b;c	none
+get	1	s	none
+has	1	s	none
+get	1	t	none
+string	1	t	none
+section	2		
+get	2		none
+has	2		none
+get	2	1	none
+string	2	1	none
+get	2	2	none
+has	2	2	none
+get	2	3	none
+string	2	3	none
+get	2	4	none
+string	2	4	none
+get	2	a	none
+has	2	a	none
+get	2	b	none
+has	2	b	none
+get	2	b ;c	none
+string	2	b ;c	none
+get	2	b;c	none
+has	2	b;c	none
+get	2	s	none
+string	2	s	none
+get	2	t	none
+string	2	t	none
+section	3		
+get	3		none
+has	3		none
+get	3	1	none
+has	3	1	none
+get	3	2	none
+string	3	2	none
+get	3	3	none
+string	3	3	none
+get	3	4	none
+has	3	4	none
+get	3	a	none
+string	3	a	none
+get	3	b	none
+has	3	b	none
+get	3	b ;c	none
+string	3	b ;c	none
+get	3	b;c	none
+has	3	b;c	none
+get	3	s	none
+string	3	s	none
+get	3	t	none
+string	3	t	none
+section	4		
+get	4		none
+string	4		none
+get	4	1	none
+has	4	1	none
+get	4	2	none
+string	4	2	none
+get	4	3	none
+has	4	3	none
+get	4	4	none
+has	4	4	none
+get	4	a	none
+has	4	a	none
+get	4	b	none
+has	4	b	none
+get	4	b ;c	none
+string	4	b ;c	none
+get	4	b;c	none
+has	4	b;c	none
+get	4	s	none
+string	4	s	none
+get	4	t	none
+string	4	t	none
+section	a		
+get	a		none
+has	A		none
+get	a	1	none
+string	A	1	none
+get	a	2	none
+has	A	2	none
+get	a	3	none
+string	A	3	none
+get	a	4	none
+has	A	4	none
+get	a	a	none
+string	A	a	none
+get	a	b	none
+has	A	b	none
+get	a	b ;c	none
+string	A	b ;c	none
+get	a	b;c	none
+has	A	b;c	none
+get	a	s	none
+has	A	s	none
+get	a	t	none
+string	A	t	none
+section	b		
+get	b		none
+has	B		none
+get	b	1	none
+string	B	1	none
+get	b	2	none
+has	B	2	none
+get	b	3	none
+string	B	3	none
+get	b	4	none
+string	B	4	none
+get	b	a	none
+string	B	a	none
+get	b	b	none
+has	B	b	none
+get	b	b ;c	none
+has	B	b ;c	none
+get	b	b;c	none
+string	B	b;c	none
+get	b	s	none
+has	B	s	none
+get	b	t	none
+string	B	t	none
+section	b ;c		
+get	b ;c		none
+string	B ;C		none
+get	b ;c	1	none
+has	B ;C	1	none
+get	b ;c	2	none
+string	B ;C	2	none
+get	b ;c	3	none
+string	B ;C	3	none
+get	b ;c	4	none
+string	B ;C	4	none
+get	b ;c	a	none
+has	B ;C	a	none
+get	b ;c	b	none
+has	B ;C	b	none
+get	b ;c	b ;c	none
+string	B ;C	b ;c	none
+get	b ;c	b;c	none
+string	B ;C	b;c	none
+get	b ;c	s	none
+has	B ;C	s	none
+get	b ;c	t	none
+has	B ;C	t	none
+section	b;c		
+get	b;c		none
+string	B;C		none
+get	b;c	1	none
+string	B;C	1	none
+get	b;c	2	none
+has	B;C	2	none
+get	b;c	3	none
+has	B;C	3	none
+get	b;c	4	none
+string	B;C	4	none
+get	b;c	a	none
+has	B;C	a	none
+get	b;c	b	none
+has	B;C	b	none
+get	b;c	b ;c	none
+string	B;C	b ;c	none
+get	b;c	b;c	none
+string	B;C	b;c	none
+get	b;c	s	none
+string	B;C	s	none
+get	b;c	t	none
+has	B;C	t	none
+section	s		
+get	s		none
+has	S		none
+get	s	1	none
+string	S	1	none
+get	s	2	none
+string	S	2	none
+get	s	3	none
+string	S	3	none
+get	s	4	none
+string	S	4	none
+get	s	a	none
+string	S	a	none
+get	s	b	none
+has	S	b	none
+get	s	b ;c	none
+string	S	b ;c	none
+get	s	b;c	none
+string	S	b;c	none
+get	s	s	none
+string	S	s	none
+get	s	t	none
+string	S	t	none
+section	t		
+get	t		none
+string	T		none
+get	t	1	none
+has	T	1	none
+get	t	2	none
+has	T	2	none
+get	t	3	none
+string	T	3	none
+get	t	4	none
+has	T	4	none
+get	t	a	none
+has	T	a	none
+get	t	b	none
+string	T	b	none
+get	t	b ;c	none
+string	T	b ;c	none
+get	t	b;c	none
+string	T	b;c	none
+get	t	s	none
+has	T	s	none
+get	t	t	none
+string	T	t	none

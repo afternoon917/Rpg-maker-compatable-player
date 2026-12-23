@@ -1,0 +1,22 @@
+: 5
+d	-	Music
+d	-	Panorama
+d	-	Picture
+d	-	Sound
+d	-	主人公
+Music: 2
+f	6	Music/Éφô¼éP.mid
+f	6	Music/戦闘１.mid
+Panorama: 1
+d	-	Panorama/ァソゼポ
+Panorama/ァソゼポ: 1
+f	4	Panorama/ァソゼポ/ソ.png
+Picture: 3
+f	5	Picture/â^âCâgâï.png
+f	12	Picture/ソ表能.bmp
+f	5	Picture/タイトル.png
+Sound: 2
+f	10	Sound/╢░┐┘.wav
+f	10	Sound/ｶｰｿﾙ.wav
+主人公: 1
+f	6	主人公/アーク.txt

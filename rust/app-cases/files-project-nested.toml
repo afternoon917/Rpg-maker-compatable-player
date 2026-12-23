@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "project", "sample/projects.zip/nested"]
+status.code = 0
+fs.sandbox = true

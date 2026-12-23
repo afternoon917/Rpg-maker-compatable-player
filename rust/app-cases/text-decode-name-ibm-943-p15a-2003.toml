@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["text", "decode", "ibm-943_P15A-2003"]
+status.code = 0
+fs.sandbox = true

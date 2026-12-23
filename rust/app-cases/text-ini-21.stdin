@@ -1,0 +1,173 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		#a	none
+string		#a	none
+get		1	none
+string		1	none
+get		1 ;c;d	none
+has		1 ;c;d	none
+get		9	none
+string		9	none
+get		;a	none
+string		;a	none
+get		;c	none
+has		;c	none
+get		a	none
+has		a	none
+get		x;c	none
+string		x;c	none
+section	#a		
+get	#a		none
+has	#A		none
+get	#a	#a	none
+has	#A	#a	none
+get	#a	1	none
+string	#A	1	none
+get	#a	1 ;c;d	none
+string	#A	1 ;c;d	none
+get	#a	9	none
+has	#A	9	none
+get	#a	;a	none
+string	#A	;a	none
+get	#a	;c	none
+string	#A	;c	none
+get	#a	a	none
+has	#A	a	none
+get	#a	x;c	none
+string	#A	x;c	none
+section	1		
+get	1		none
+string	1		none
+get	1	#a	none
+has	1	#a	none
+get	1	1	none
+has	1	1	none
+get	1	1 ;c;d	none
+string	1	1 ;c;d	none
+get	1	9	none
+string	1	9	none
+get	1	;a	none
+string	1	;a	none
+get	1	;c	none
+has	1	;c	none
+get	1	a	none
+string	1	a	none
+get	1	x;c	none
+string	1	x;c	none
+section	1 ;c;d		
+get	1 ;c;d		none
+string	1 ;C;D		none
+get	1 ;c;d	#a	none
+string	1 ;C;D	#a	none
+get	1 ;c;d	1	none
+string	1 ;C;D	1	none
+get	1 ;c;d	1 ;c;d	none
+string	1 ;C;D	1 ;c;d	none
+get	1 ;c;d	9	none
+string	1 ;C;D	9	none
+get	1 ;c;d	;a	none
+has	1 ;C;D	;a	none
+get	1 ;c;d	;c	none
+has	1 ;C;D	;c	none
+get	1 ;c;d	a	none
+has	1 ;C;D	a	none
+get	1 ;c;d	x;c	none
+has	1 ;C;D	x;c	none
+section	9		
+get	9		none
+string	9		none
+get	9	#a	none
+has	9	#a	none
+get	9	1	none
+has	9	1	none
+get	9	1 ;c;d	none
+has	9	1 ;c;d	none
+get	9	9	none
+string	9	9	none
+get	9	;a	none
+string	9	;a	none
+get	9	;c	none
+has	9	;c	none
+get	9	a	none
+has	9	a	none
+get	9	x;c	none
+has	9	x;c	none
+section	;a		
+get	;a		none
+has	;A		none
+get	;a	#a	none
+has	;A	#a	none
+get	;a	1	none
+has	;A	1	none
+get	;a	1 ;c;d	none
+string	;A	1 ;c;d	none
+get	;a	9	none
+string	;A	9	none
+get	;a	;a	none
+has	;A	;a	none
+get	;a	;c	none
+has	;A	;c	none
+get	;a	a	none
+has	;A	a	none
+get	;a	x;c	none
+string	;A	x;c	none
+section	;c		
+get	;c		none
+has	;C		none
+get	;c	#a	none
+string	;C	#a	none
+get	;c	1	none
+string	;C	1	none
+get	;c	1 ;c;d	none
+string	;C	1 ;c;d	none
+get	;c	9	none
+string	;C	9	none
+get	;c	;a	none
+string	;C	;a	none
+get	;c	;c	none
+has	;C	;c	none
+get	;c	a	none
+has	;C	a	none
+get	;c	x;c	none
+has	;C	x;c	none
+section	a		
+get	a		none
+string	A		none
+get	a	#a	none
+has	A	#a	none
+get	a	1	none
+has	A	1	none
+get	a	1 ;c;d	none
+has	A	1 ;c;d	none
+get	a	9	none
+has	A	9	none
+get	a	;a	none
+string	A	;a	none
+get	a	;c	none
+has	A	;c	none
+get	a	a	none
+has	A	a	none
+get	a	x;c	none
+has	A	x;c	none
+section	x;c		
+get	x;c		none
+string	X;C		none
+get	x;c	#a	none
+string	X;C	#a	none
+get	x;c	1	none
+has	X;C	1	none
+get	x;c	1 ;c;d	none
+has	X;C	1 ;c;d	none
+get	x;c	9	none
+string	X;C	9	none
+get	x;c	;a	none
+has	X;C	;a	none
+get	x;c	;c	none
+has	X;C	;c	none
+get	x;c	a	none
+has	X;C	a	none
+get	x;c	x;c	none
+string	X;C	x;c	none

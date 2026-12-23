@@ -1,0 +1,40 @@
+image	Sound	Cursor.xyz
+open-sound	CharSet	Hero1
+open-font	x/../Ｔｅｘｔ	Notes 
+open-text		Map0003.lmu
+file	CharSet	Hero1.xyz
+font	mUSIC	Battle 01
+open-text	cHARsET	Hero1
+open-image	Ｐｉｃｔｕｒｅ	TITLE SCREEN~
+font		RPG_RT
+sound	Sound	x/..//Cursor.wav
+open-text	Picture	Title Screen
+open-text		x/../RPG_RT
+open-music		RPG_RT
+open-text		Save01.lsd
+image	//CharSet.wav	Hero1
+open-font		Map0001
+music	././Picture.wav	Cloud.png
+open-sound	Music	Battle 01
+sound		MAP0004
+open-music		Save01.lmu
+open-music	Font	Small
+open-music	fONT.PNG/	Small.mid
+image	Sound	Ｃｕｒｓｏｒ.
+file		Save01
+open-text	Picture	Title Screen.bmp\
+image	Music	Town
+image		RPG_RT.ini
+font	Sound	Cursor
+open-font		rpg_rt 
+open-image		RPG_RT
+font		mAP0004
+sound		//RPG_RT
+open-music		/RPG_RT.INI
+sound	Picture	/CLOUD
+open-font		/Map0001
+file	Font	Small.Ttf
+image	Picture	Cloud
+open-font		RPG_RT
+open-image	Music	Battle 01
+open-sound		/ＲＰＧ＿ＲＴ．ｌｍｔ

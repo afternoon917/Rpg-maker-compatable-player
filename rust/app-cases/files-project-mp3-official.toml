@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "project", "sample/projects.zip/mp3-official"]
+status.code = 0
+fs.sandbox = true

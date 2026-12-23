@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveScreen>
+ <tint_finish_red>100</tint_finish_red>
+ <tint_finish_green>100</tint_finish_green>
+ <tint_finish_blue>100</tint_finish_blue>
+ <tint_finish_sat>100</tint_finish_sat>
+ <tint_current_red>100</tint_current_red>
+ <tint_current_green>100</tint_current_green>
+ <tint_current_blue>100</tint_current_blue>
+ <tint_current_sat>100</tint_current_sat>
+ <tint_time_left>0</tint_time_left>
+ <flash_continuous>F</flash_continuous>
+ <flash_red>0</flash_red>
+ <flash_green>0</flash_green>
+ <flash_blue>0</flash_blue>
+ <flash_current_level>0</flash_current_level>
+ <flash_time_left>0</flash_time_left>
+ <shake_continuous>F</shake_continuous>
+ <shake_strength>0</shake_strength>
+ <shake_speed>0</shake_speed>
+ <shake_position>0</shake_position>
+ <shake_position_y>0</shake_position_y>
+ <shake_time_left>0</shake_time_left>
+ <pan_x>0</pan_x>
+ <pan_y>0</pan_y>
+ <battleanim_id>0</battleanim_id>
+ <battleanim_target>0</battleanim_target>
+ <battleanim_frame>0</battleanim_frame>
+ <battleanim_active>F</battleanim_active>
+ <battleanim_global>F</battleanim_global>
+ <weather>0</weather>
+ <weather_strength>0</weather_strength>
+</SaveScreen>

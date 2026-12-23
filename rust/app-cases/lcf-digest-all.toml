@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "digest", "sample/game/RPG_RT.ldb", "sample/game/RPG_RT.lmt", "sample/game/Map0001.lmu", "sample/game/Map0003.lmu", "sample/game/Map0004.lmu", "sample/game/Save01.lsd"]
+status.code = 0
+fs.sandbox = true

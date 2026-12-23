@@ -1,0 +1,255 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		1	none
+string		1	none
+get		2	none
+has		2	none
+get		932	none
+string		932	none
+get		EasyRPG	none
+has		EasyRPG	none
+get		Encoding	none
+string		Encoding	none
+get		FullPackageFlag	none
+string		FullPackageFlag	none
+get		GameTitle	none
+string		GameTitle	none
+get		MapEditMode	none
+string		MapEditMode	none
+get		RPG_RT	none
+has		RPG_RT	none
+get		\	none
+has		\	none
+section	1		
+get	1		none
+has	1		none
+get	1	1	none
+has	1	1	none
+get	1	2	none
+has	1	2	none
+get	1	932	none
+string	1	932	none
+get	1	EasyRPG	none
+has	1	EasyRPG	none
+get	1	Encoding	none
+has	1	Encoding	none
+get	1	FullPackageFlag	none
+string	1	FullPackageFlag	none
+get	1	GameTitle	none
+has	1	GameTitle	none
+get	1	MapEditMode	none
+string	1	MapEditMode	none
+get	1	RPG_RT	none
+has	1	RPG_RT	none
+get	1	\	none
+has	1	\	none
+section	2		
+get	2		none
+string	2		none
+get	2	1	none
+has	2	1	none
+get	2	2	none
+string	2	2	none
+get	2	932	none
+has	2	932	none
+get	2	EasyRPG	none
+string	2	EasyRPG	none
+get	2	Encoding	none
+has	2	Encoding	none
+get	2	FullPackageFlag	none
+string	2	FullPackageFlag	none
+get	2	GameTitle	none
+has	2	GameTitle	none
+get	2	MapEditMode	none
+string	2	MapEditMode	none
+get	2	RPG_RT	none
+has	2	RPG_RT	none
+get	2	\	none
+has	2	\	none
+section	932		
+get	932		none
+string	932		none
+get	932	1	none
+has	932	1	none
+get	932	2	none
+has	932	2	none
+get	932	932	none
+has	932	932	none
+get	932	EasyRPG	none
+string	932	EasyRPG	none
+get	932	Encoding	none
+string	932	Encoding	none
+get	932	FullPackageFlag	none
+string	932	FullPackageFlag	none
+get	932	GameTitle	none
+string	932	GameTitle	none
+get	932	MapEditMode	none
+string	932	MapEditMode	none
+get	932	RPG_RT	none
+has	932	RPG_RT	none
+get	932	\	none
+has	932	\	none
+section	EasyRPG		
+get	EasyRPG		none
+has	EASYRPG		none
+get	EasyRPG	1	none
+string	EASYRPG	1	none
+get	EasyRPG	2	none
+has	EASYRPG	2	none
+get	EasyRPG	932	none
+string	EASYRPG	932	none
+get	EasyRPG	EasyRPG	none
+string	EASYRPG	EasyRPG	none
+get	EasyRPG	Encoding	none
+string	EASYRPG	Encoding	none
+get	EasyRPG	FullPackageFlag	none
+string	EASYRPG	FullPackageFlag	none
+get	EasyRPG	GameTitle	none
+string	EASYRPG	GameTitle	none
+get	EasyRPG	MapEditMode	none
+string	EASYRPG	MapEditMode	none
+get	EasyRPG	RPG_RT	none
+has	EASYRPG	RPG_RT	none
+get	EasyRPG	\	none
+string	EASYRPG	\	none
+section	Encoding		
+get	Encoding		none
+string	ENCODING		none
+get	Encoding	1	none
+has	ENCODING	1	none
+get	Encoding	2	none
+string	ENCODING	2	none
+get	Encoding	932	none
+has	ENCODING	932	none
+get	Encoding	EasyRPG	none
+string	ENCODING	EasyRPG	none
+get	Encoding	Encoding	none
+has	ENCODING	Encoding	none
+get	Encoding	FullPackageFlag	none
+string	ENCODING	FullPackageFlag	none
+get	Encoding	GameTitle	none
+has	ENCODING	GameTitle	none
+get	Encoding	MapEditMode	none
+has	ENCODING	MapEditMode	none
+get	Encoding	RPG_RT	none
+string	ENCODING	RPG_RT	none
+get	Encoding	\	none
+string	ENCODING	\	none
+section	FullPackageFlag		
+get	FullPackageFlag		none
+string	FULLPACKAGEFLAG		none
+get	FullPackageFlag	1	none
+string	FULLPACKAGEFLAG	1	none
+get	FullPackageFlag	2	none
+string	FULLPACKAGEFLAG	2	none
+get	FullPackageFlag	932	none
+string	FULLPACKAGEFLAG	932	none
+get	FullPackageFlag	EasyRPG	none
+has	FULLPACKAGEFLAG	EasyRPG	none
+get	FullPackageFlag	Encoding	none
+string	FULLPACKAGEFLAG	Encoding	none
+get	FullPackageFlag	FullPackageFlag	none
+string	FULLPACKAGEFLAG	FullPackageFlag	none
+get	FullPackageFlag	GameTitle	none
+string	FULLPACKAGEFLAG	GameTitle	none
+get	FullPackageFlag	MapEditMode	none
+has	FULLPACKAGEFLAG	MapEditMode	none
+get	FullPackageFlag	RPG_RT	none
+string	FULLPACKAGEFLAG	RPG_RT	none
+get	FullPackageFlag	\	none
+has	FULLPACKAGEFLAG	\	none
+section	GameTitle		
+get	GameTitle		none
+has	GAMETITLE		none
+get	GameTitle	1	none
+has	GAMETITLE	1	none
+get	GameTitle	2	none
+string	GAMETITLE	2	none
+get	GameTitle	932	none
+has	GAMETITLE	932	none
+get	GameTitle	EasyRPG	none
+has	GAMETITLE	EasyRPG	none
+get	GameTitle	Encoding	none
+string	GAMETITLE	Encoding	none
+get	GameTitle	FullPackageFlag	none
+string	GAMETITLE	FullPackageFlag	none
+get	GameTitle	GameTitle	none
+has	GAMETITLE	GameTitle	none
+get	GameTitle	MapEditMode	none
+string	GAMETITLE	MapEditMode	none
+get	GameTitle	RPG_RT	none
+has	GAMETITLE	RPG_RT	none
+get	GameTitle	\	none
+string	GAMETITLE	\	none
+section	MapEditMode		
+get	MapEditMode		none
+has	MAPEDITMODE		none
+get	MapEditMode	1	none
+string	MAPEDITMODE	1	none
+get	MapEditMode	2	none
+string	MAPEDITMODE	2	none
+get	MapEditMode	932	none
+has	MAPEDITMODE	932	none
+get	MapEditMode	EasyRPG	none
+string	MAPEDITMODE	EasyRPG	none
+get	MapEditMode	Encoding	none
+string	MAPEDITMODE	Encoding	none
+get	MapEditMode	FullPackageFlag	none
+string	MAPEDITMODE	FullPackageFlag	none
+get	MapEditMode	GameTitle	none
+has	MAPEDITMODE	GameTitle	none
+get	MapEditMode	MapEditMode	none
+has	MAPEDITMODE	MapEditMode	none
+get	MapEditMode	RPG_RT	none
+string	MAPEDITMODE	RPG_RT	none
+get	MapEditMode	\	none
+string	MAPEDITMODE	\	none
+section	RPG_RT		
+get	RPG_RT		none
+string	RPG_RT		none
+get	RPG_RT	1	none
+has	RPG_RT	1	none
+get	RPG_RT	2	none
+has	RPG_RT	2	none
+get	RPG_RT	932	none
+has	RPG_RT	932	none
+get	RPG_RT	EasyRPG	none
+has	RPG_RT	EasyRPG	none
+get	RPG_RT	Encoding	none
+has	RPG_RT	Encoding	none
+get	RPG_RT	FullPackageFlag	none
+has	RPG_RT	FullPackageFlag	none
+get	RPG_RT	GameTitle	none
+has	RPG_RT	GameTitle	none
+get	RPG_RT	MapEditMode	none
+has	RPG_RT	MapEditMode	none
+get	RPG_RT	RPG_RT	none
+string	RPG_RT	RPG_RT	none
+get	RPG_RT	\	none
+string	RPG_RT	\	none
+section	\		
+get	\		none
+has	\		none
+get	\	1	none
+string	\	1	none
+get	\	2	none
+has	\	2	none
+get	\	932	none
+string	\	932	none
+get	\	EasyRPG	none
+has	\	EasyRPG	none
+get	\	Encoding	none
+string	\	Encoding	none
+get	\	FullPackageFlag	none
+string	\	FullPackageFlag	none
+get	\	GameTitle	none
+string	\	GameTitle	none
+get	\	MapEditMode	none
+has	\	MapEditMode	none
+get	\	RPG_RT	none
+has	\	RPG_RT	none
+get	\	\	none
+string	\	\	none

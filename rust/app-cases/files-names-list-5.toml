@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "list", "sample/names.zip/5"]
+status.code = 0
+fs.sandbox = true

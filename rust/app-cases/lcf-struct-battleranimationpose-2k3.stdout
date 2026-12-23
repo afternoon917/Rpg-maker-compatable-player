@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BattlerAnimationPose id="0000">
+ <name></name>
+ <battler_name></battler_name>
+ <battler_index>0</battler_index>
+ <animation_type>0</animation_type>
+ <battle_animation_id>1</battle_animation_id>
+</BattlerAnimationPose>

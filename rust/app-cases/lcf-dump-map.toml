@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "dump", "sample/game/Map0003.lmu"]
+status.code = 0
+fs.sandbox = true

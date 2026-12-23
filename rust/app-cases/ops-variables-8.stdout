@@ -1,0 +1,112 @@
+1 0 cbf29ce484222325
+5000 0 cbf29ce484222325
+log Seeded the RNG with -152174554.
+0 24 789abcaba76b23f5
+log Invalid read var[-1]!
+0 24 535e161beb22e707
+0 26 f8eee67eba57fa2f
+26 26 f8eee67eba57fa2f
+-1 26 3752e61e7fbf52fb
+log Invalid write var[55] -= -31!
+0 55 1035e7861f96476b
+0 55 1035e7861f96476b
+log Seeded the RNG with -16611426.
+log Invalid read var[46340]!
+0 55 1035e7861f96476b
+34 55 c8e11350019d4081
+0 55 b9e837a7fb5e21e0
+log Invalid read var[0]!
+0 55 b9e837a7fb5e21e0
+1073741824 55 b9e837a7fb5e21e0
+log Invalid read var[19069899]!
+0 55 b9e837a7fb5e21e0
+log Invalid write var[18,31] <-> var[46,59]!
+0 59 fccfd013cf78885c
+100 59 fccfd013cf78885c
+26 62 cdd5c4f5779d1e13
+0 62 02586ba6fc550751
+0 66 d5b7591a226c0102
+0 66 d5b7591a226c0102
+0 66 fedaeaa3d0631ba2
+log Invalid read var[0]!
+0 66 fedaeaa3d0631ba2
+0 66 b73a751e14c03f4a
+log Invalid write var[-10,-9] /= var[30]!
+0 66 b73a751e14c03f4a
+log Invalid write var[-3,1] *= var[var[6]]!
+log Invalid read var[0]!
+0 66 dc0878b55f1a4c3c
+0 66 6cc15e25b64c3d3c
+log Seeded the RNG with 2147483647.
+0 66 28a97b34f1348dbf
+0 66 fabef2b377fbfeae
+0 66 fabef2b377fbfeae
+0 66 d309f5cbf04158de
+0 66 d309f5cbf04158de
+0 66 d309f5cbf04158de
+0 66 1b961ddb4fcc3325
+0 66 1b961ddb4fcc3325
+0 66 1b961ddb4fcc3325
+0 66 1b961ddb4fcc3325
+0 66 d614d393a23a25a1
+0 66 56b0734d347a29fa
+0 66 56b0734d347a29fa
+0 66 56b0734d347a29fa
+0 66 56b0734d347a29fa
+0 66 4b38c113f2fef7b2
+0 66 4b38c113f2fef7b2
+0 66 4b38c113f2fef7b2
+0 66 b818e558e5a0d426
+0 66 b818e558e5a0d426
+0 66 b818e558e5a0d426
+0 66 b818e558e5a0d426
+0 66 b818e558e5a0d426
+1 66 b818e558e5a0d426
+0 66 bf6057bb8de5df4a
+0 66 bf6057bb8de5df4a
+0 66 4b0d8bbd3da4602e
+0 66 4b0d8bbd3da4602e
+9 66 98b22982b96e60af
+0 66 98b22982b96e60af
+0 66 7317479212fe592f
+0 66 e7f6f0b0dbe8bbce
+66 66 e7f6f0b0dbe8bbce
+-1 66 e7f6f0b0dbe8bbce
+0 66 e7f6f0b0dbe8bbce
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 66 327eef9a69155327
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 66 327eef9a69155327
+0 66 327eef9a69155327
+log Invalid read var[-17]!
+0 66 327eef9a69155327
+100 66 327eef9a69155327
+66 66 327eef9a69155327
+log Seeded the RNG with 65536.
+log Invalid read var[0]!
+0 66 327eef9a69155327
+0 66 327eef9a69155327
+5000 66 327eef9a69155327
+0 66 e5ec2fdabbd6d5df
+0 66 e5ec2fdabbd6d5df
+0 66 e5ec2fdabbd6d5df
+0 66 e5ec2fdabbd6d5df
+0 66 e5ec2fdabbd6d5df
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 18 19 20 21 22 23 24 25 26 0 0 0 0 0 
+0 66 e5ec2fdabbd6d5df

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Troop id="0000">
+ <name></name>
+ <members></members>
+ <auto_alignment>F</auto_alignment>
+ <terrain_set></terrain_set>
+ <appear_randomly>F</appear_randomly>
+ <pages></pages>
+</Troop>

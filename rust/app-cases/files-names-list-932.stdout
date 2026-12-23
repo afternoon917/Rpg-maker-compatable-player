@@ -1,0 +1,20 @@
+: 8
+d	-	A
+f	2	Ab
+d	-	aB
+f	6	ab.PNG
+f	5	c.bmp
+f	7	ｃ.bmp
+d	-	É
+f	2	é
+A: 1
+d	-	A/.data
+A/.data: 1
+f	10	A/.data/aB
+aB: 1
+f	8	aB/c.bmp
+É: 2
+f	9	É/ab.PNG
+d	-	É/é
+É/é: 1
+f	9	É/é/xyz

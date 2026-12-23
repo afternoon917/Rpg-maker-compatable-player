@@ -1,0 +1,13 @@
+folder sample/projects.zip/maps-few
+type Supported
+valid true
+2k true
+easyrpg false
+renamed ldb lmt
+maps -
+updated false
+updated true
+updated true
+updated true
+archive -
+game sample/projects.zip/maps-few Supported

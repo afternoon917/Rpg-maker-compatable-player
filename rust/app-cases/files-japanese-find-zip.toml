@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "find", "sample/japanese.zip", "--encoding", "932"]
+status.code = 0
+fs.sandbox = true

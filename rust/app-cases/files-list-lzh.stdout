@@ -1,0 +1,28 @@
+: 13
+d	-	CharSet
+d	-	Font
+f	8544	Map0001.lmu
+f	3257	Map0003.lmu
+f	6684	Map0004.lmu
+d	-	Music
+d	-	Picture
+f	94	RPG_RT.ini
+f	14	RPG_RT.ldb
+f	6321	RPG_RT.lmt
+f	17398	Save01.lsd
+d	-	Sound
+d	-	Text
+CharSet: 1
+f	34	CharSet/Hero1.xyz
+Font: 1
+f	31	Font/Small.ttf
+Music: 2
+f	36	Music/Battle 01.mid
+f	31	Music/Town.ogg
+Picture: 2
+f	34	Picture/Cloud.png
+f	41	Picture/Title Screen.bmp
+Sound: 1
+f	33	Sound/Cursor.wav
+Text: 1
+f	31	Text/Notes.txt

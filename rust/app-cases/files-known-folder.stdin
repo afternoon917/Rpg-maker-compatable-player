@@ -1,0 +1,84 @@
+image	Picture	Cloud
+image	Picture	CLOUD
+image	Picture	Cloud.png
+image	Picture	Cloudx
+open-image	Picture	Cloud
+open-image	Picture	CLOUD
+open-image	Picture	Cloud.png
+open-image	Picture	Cloudx
+pattern	Picture	Cl*
+pattern	Picture	*png
+pattern	Picture	?loud.png
+image	Picture	Title Screen
+image	Picture	TITLE SCREEN
+image	Picture	Title Screen.bmp
+image	Picture	Title Screenx
+open-image	Picture	Title Screen
+open-image	Picture	TITLE SCREEN
+open-image	Picture	Title Screen.bmp
+open-image	Picture	Title Screenx
+pattern	Picture	Ti*
+pattern	Picture	*bmp
+pattern	Picture	?itle Screen.bmp
+image	CharSet	Hero1
+image	CharSet	HERO1
+image	CharSet	Hero1.xyz
+image	CharSet	Hero1x
+open-image	CharSet	Hero1
+open-image	CharSet	HERO1
+open-image	CharSet	Hero1.xyz
+open-image	CharSet	Hero1x
+pattern	CharSet	He*
+pattern	CharSet	*xyz
+pattern	CharSet	?ero1.xyz
+music	Music	Battle 01
+music	Music	BATTLE 01
+music	Music	Battle 01.mid
+music	Music	Battle 01x
+open-music	Music	Battle 01
+open-music	Music	BATTLE 01
+open-music	Music	Battle 01.mid
+open-music	Music	Battle 01x
+pattern	Music	Ba*
+pattern	Music	*mid
+pattern	Music	?attle 01.mid
+music	Music	Town
+music	Music	TOWN
+music	Music	Town.ogg
+music	Music	Townx
+open-music	Music	Town
+open-music	Music	TOWN
+open-music	Music	Town.ogg
+open-music	Music	Townx
+pattern	Music	To*
+pattern	Music	*ogg
+pattern	Music	?own.ogg
+sound	Sound	Cursor
+sound	Sound	CURSOR
+sound	Sound	Cursor.wav
+sound	Sound	Cursorx
+open-sound	Sound	Cursor
+open-sound	Sound	CURSOR
+open-sound	Sound	Cursor.wav
+open-sound	Sound	Cursorx
+pattern	Sound	Cu*
+pattern	Sound	*wav
+pattern	Sound	?ursor.wav
+font	Font	Small
+font	Font	SMALL
+font	Font	Small.ttf
+font	Font	Smallx
+open-font	Font	Small
+open-font	Font	SMALL
+open-font	Font	Small.ttf
+open-font	Font	Smallx
+pattern	Font	Sm*
+pattern	Font	*ttf
+pattern	Font	?mall.ttf
+open-text	Text	Notes
+open-text	Text	NOTES
+open-text	Text	Notes.txt
+open-text	Text	Notesx
+pattern	Text	No*
+pattern	Text	*txt
+pattern	Text	?otes.txt

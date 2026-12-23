@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "rewrite", "--engine", "2k", "sample/game/Map0004.lmu", "out.bin"]
+status.code = 0
+fs.sandbox = true

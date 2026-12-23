@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveEasyRpgText>
+ <text></text>
+ <position_x>0</position_x>
+ <position_y>0</position_y>
+ <font_name></font_name>
+ <font_size>12</font_size>
+ <letter_spacing>0</letter_spacing>
+ <line_spacing>4</line_spacing>
+ <flags>
+  <SaveEasyRpgText_Flags>
+   <draw_gradient>T</draw_gradient>
+   <draw_shadow>T</draw_shadow>
+   <bold>F</bold>
+   <italic>F</italic>
+  </SaveEasyRpgText_Flags>
+ </flags>
+</SaveEasyRpgText>

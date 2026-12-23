@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SaveEventExecFrame id="0000">
+ <commands></commands>
+ <current_command>0</current_command>
+ <event_id>0</event_id>
+ <triggered_by_decision_key>F</triggered_by_decision_key>
+ <subcommand_path></subcommand_path>
+ <maniac_event_info>0</maniac_event_info>
+ <maniac_event_id>0</maniac_event_id>
+ <maniac_event_page_id>0</maniac_event_page_id>
+ <maniac_loop_info_size>0</maniac_loop_info_size>
+ <maniac_loop_info></maniac_loop_info>
+ <easyrpg_runtime_flags>
+  <SaveEventExecFrame_EasyRpgFrameRuntime_Flags>
+   <reserved_1>F</reserved_1>
+  </SaveEventExecFrame_EasyRpgFrameRuntime_Flags>
+ </easyrpg_runtime_flags>
+</SaveEventExecFrame>

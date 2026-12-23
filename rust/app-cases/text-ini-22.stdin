@@ -1,0 +1,107 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+has			none
+get		1	none
+string		1	none
+get		4	none
+has		4	none
+get		a	none
+has		a	none
+get		b	none
+has		b	none
+get		d	none
+string		d	none
+get		s	none
+has		s	none
+section	1		
+get	1		none
+has	1		none
+get	1	1	none
+string	1	1	none
+get	1	4	none
+string	1	4	none
+get	1	a	none
+has	1	a	none
+get	1	b	none
+has	1	b	none
+get	1	d	none
+has	1	d	none
+get	1	s	none
+string	1	s	none
+section	4		
+get	4		none
+has	4		none
+get	4	1	none
+string	4	1	none
+get	4	4	none
+has	4	4	none
+get	4	a	none
+string	4	a	none
+get	4	b	none
+has	4	b	none
+get	4	d	none
+has	4	d	none
+get	4	s	none
+has	4	s	none
+section	a		
+get	a		none
+has	A		none
+get	a	1	none
+string	A	1	none
+get	a	4	none
+has	A	4	none
+get	a	a	none
+string	A	a	none
+get	a	b	none
+has	A	b	none
+get	a	d	none
+string	A	d	none
+get	a	s	none
+has	A	s	none
+section	b		
+get	b		none
+string	B		none
+get	b	1	none
+has	B	1	none
+get	b	4	none
+has	B	4	none
+get	b	a	none
+has	B	a	none
+get	b	b	none
+has	B	b	none
+get	b	d	none
+has	B	d	none
+get	b	s	none
+has	B	s	none
+section	d		
+get	d		none
+string	D		none
+get	d	1	none
+string	D	1	none
+get	d	4	none
+string	D	4	none
+get	d	a	none
+string	D	a	none
+get	d	b	none
+string	D	b	none
+get	d	d	none
+string	D	d	none
+get	d	s	none
+string	D	s	none
+section	s		
+get	s		none
+string	S		none
+get	s	1	none
+has	S	1	none
+get	s	4	none
+string	S	4	none
+get	s	a	none
+has	S	a	none
+get	s	b	none
+has	S	b	none
+get	s	d	none
+string	S	d	none
+get	s	s	none
+string	S	s	none

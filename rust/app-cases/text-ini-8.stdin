@@ -1,0 +1,107 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		65001	none
+has		65001	none
+get		EasyRPG	none
+has		EasyRPG	none
+get		Encoding	none
+has		Encoding	none
+get		GameTitle	none
+has		GameTitle	none
+get		RPG_RT	none
+has		RPG_RT	none
+get		앪	none
+has		앪	none
+section	65001		
+get	65001		none
+has	65001		none
+get	65001	65001	none
+has	65001	65001	none
+get	65001	EasyRPG	none
+string	65001	EasyRPG	none
+get	65001	Encoding	none
+string	65001	Encoding	none
+get	65001	GameTitle	none
+string	65001	GameTitle	none
+get	65001	RPG_RT	none
+string	65001	RPG_RT	none
+get	65001	앪	none
+has	65001	앪	none
+section	EasyRPG		
+get	EasyRPG		none
+string	EASYRPG		none
+get	EasyRPG	65001	none
+string	EASYRPG	65001	none
+get	EasyRPG	EasyRPG	none
+has	EASYRPG	EasyRPG	none
+get	EasyRPG	Encoding	none
+string	EASYRPG	Encoding	none
+get	EasyRPG	GameTitle	none
+has	EASYRPG	GameTitle	none
+get	EasyRPG	RPG_RT	none
+string	EASYRPG	RPG_RT	none
+get	EasyRPG	앪	none
+has	EASYRPG	앪	none
+section	Encoding		
+get	Encoding		none
+has	ENCODING		none
+get	Encoding	65001	none
+string	ENCODING	65001	none
+get	Encoding	EasyRPG	none
+string	ENCODING	EasyRPG	none
+get	Encoding	Encoding	none
+has	ENCODING	Encoding	none
+get	Encoding	GameTitle	none
+string	ENCODING	GameTitle	none
+get	Encoding	RPG_RT	none
+string	ENCODING	RPG_RT	none
+get	Encoding	앪	none
+string	ENCODING	앪	none
+section	GameTitle		
+get	GameTitle		none
+has	GAMETITLE		none
+get	GameTitle	65001	none
+has	GAMETITLE	65001	none
+get	GameTitle	EasyRPG	none
+has	GAMETITLE	EasyRPG	none
+get	GameTitle	Encoding	none
+has	GAMETITLE	Encoding	none
+get	GameTitle	GameTitle	none
+string	GAMETITLE	GameTitle	none
+get	GameTitle	RPG_RT	none
+string	GAMETITLE	RPG_RT	none
+get	GameTitle	앪	none
+string	GAMETITLE	앪	none
+section	RPG_RT		
+get	RPG_RT		none
+has	RPG_RT		none
+get	RPG_RT	65001	none
+string	RPG_RT	65001	none
+get	RPG_RT	EasyRPG	none
+has	RPG_RT	EasyRPG	none
+get	RPG_RT	Encoding	none
+has	RPG_RT	Encoding	none
+get	RPG_RT	GameTitle	none
+has	RPG_RT	GameTitle	none
+get	RPG_RT	RPG_RT	none
+string	RPG_RT	RPG_RT	none
+get	RPG_RT	앪	none
+string	RPG_RT	앪	none
+section	앪		
+get	앪		none
+string	앪		none
+get	앪	65001	none
+string	앪	65001	none
+get	앪	EasyRPG	none
+string	앪	EasyRPG	none
+get	앪	Encoding	none
+string	앪	Encoding	none
+get	앪	GameTitle	none
+string	앪	GameTitle	none
+get	앪	RPG_RT	none
+string	앪	RPG_RT	none
+get	앪	앪	none
+string	앪	앪	none

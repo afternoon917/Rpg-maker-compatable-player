@@ -1,0 +1,73 @@
+new 0 5 24 1
+random 0 onebit 1487663525
+new 1 7 5 1
+random 1 clear 1571106836
+new 2 64 16 1
+random 2 onebit 957664283
+readonly 2
+new 3 3 2 1
+random 3 any 845792498
+new 4 50 5 1
+random 4 mixed 1101073349
+new 5 2 5 0
+random 5 mixed 228702700
+rectopacity 2 0 8 64 -3
+blit 4 -2 -20 1 0 0 2 5 255 255 0
+tiled 4 34 -12 2 38 27 34 54 30 0 3 5 255 255 0
+tiled 5 0 4 1 1 1 6 4 0 0 2 5 255 255 0
+blit 0 0 0 2 39 -13 68 19 255 255 0
+clearrect 1 0 0 7 5
+blit 3 3 -10 4 6 3 39 1 254 254 0
+clearrect 1 0 2 7 16
+rectopacity 0 3 7 2 7
+clear 5
+fillrect 4 36 4 11 1 1 0 254 255
+blit 3 0 0 2 21 7 5 -2 1 1 0
+new 0 7 32 1
+clear 0
+tiled 4 0 0 0 0 9 7 12 21 0 57 5 256 256 0
+tiled 1 3 2 3 0 0 3 2 0 15 7 6 255 255 0
+fillrect 3 -14 0 4 2 255 115 254 24
+clearrect 3 1 0 2 8
+fillrect 2 0 0 64 16 255 254 210 0
+random 0 opaque 1622950374
+tiled 0 0 0 3 1 0 2 2 2 0 4 32 255 255 4
+fillrect 1 -2 5 3 3 254 1 148 0
+fast 2 35 -17 4 0 3 50 1 127 254 40000
+blit 5 0 0 3 2 0 1 2 255 255 0
+fast 3 6 -7 0 0 27 7 5 255 255 0
+clear 4
+clearrect 3 0 4 3 6
+blit 2 -4 -3 3 5 0 8 2 128 128 0
+fast 3 0 0 1 32766 0 40000 5 255 255 0
+fillrect 1 1 0 19 5 168 0 254 1
+new 0 8 33 0
+blit 4 0 0 0 0 0 8 33 255 255 0
+clear 3
+rectopacity 1 -6 0 13 5
+tiled 3 94 10 2 0 2 64 11 0 -18 3 17 255 255 0
+fast 1 5 -10 3 0 -6 3 3 255 300 4
+fast 5 0 0 1 0 -16 7 14 255 255 0
+tiled 3 33 -90 5 0 0 2 5 2 0 1 2 128 128 0
+blit 5 -3 -17 3 -17 -17 15 2 127 127 4
+blit 5 0 0 4 0 -11 50 -2 255 255 0
+blit 0 -14 15 5 0 0 2 5 255 255 4
+rectopacity 1 3 -17 4 21
+rectopacity 2 0 12 64 4
+blit 2 6 -8 5 32765 -8 1000000000 16 255 255 0
+fast 3 0 0 1 0 4 7 1 255 255 0
+fill 1 0 128 99 0
+tiled 4 0 0 0 0 29 8 2 14 -20 10 15 300 118 1
+opacity 2
+blit 4 45 7 2 0 -8 64 9 255 255 0
+fast 4 0 0 2 0 9 64 17 255 255 0
+rectopacity 5 0 0 2 5
+tiled 3 41 0 2 4 2 41 2 2 0 1 2 255 255 0
+tiled 1 0 1 2 29 31 1 2 -2 -13 15 20 254 255 2
+fillrect 1 4 0 3 5 254 29 1 0
+readonly 4
+tiled 4 0 0 5 1 0 1 1 45 -4 5 13 1 1 0
+opacity 5
+random 1 clear 1813998231
+blit 4 0 0 2 0 20 64 20 228 228 0
+rectopacity 3 0 -13 3 -1

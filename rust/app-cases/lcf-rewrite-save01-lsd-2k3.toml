@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "rewrite", "--engine", "2k3", "sample/game/Save01.lsd", "out.bin"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Enemy id="0000">
+ <name></name>
+ <battler_name></battler_name>
+ <battler_hue>0</battler_hue>
+ <max_hp>10</max_hp>
+ <max_sp>10</max_sp>
+ <attack>10</attack>
+ <defense>10</defense>
+ <spirit>10</spirit>
+ <agility>10</agility>
+ <transparent>F</transparent>
+ <exp>0</exp>
+ <gold>0</gold>
+ <drop_id>0</drop_id>
+ <drop_prob>100</drop_prob>
+ <critical_hit>F</critical_hit>
+ <critical_hit_chance>30</critical_hit_chance>
+ <miss>F</miss>
+ <levitate>F</levitate>
+ <state_ranks></state_ranks>
+ <attribute_ranks></attribute_ranks>
+ <actions></actions>
+ <maniac_unarmed_animation>1</maniac_unarmed_animation>
+ <easyrpg_enemyai>-1</easyrpg_enemyai>
+ <easyrpg_prevent_critical>F</easyrpg_prevent_critical>
+ <easyrpg_raise_evasion>F</easyrpg_raise_evasion>
+ <easyrpg_immune_to_attribute_downshifts>F</easyrpg_immune_to_attribute_downshifts>
+ <easyrpg_ignore_evasion>F</easyrpg_ignore_evasion>
+ <easyrpg_hit>-1</easyrpg_hit>
+ <easyrpg_state_set></easyrpg_state_set>
+ <easyrpg_state_chance>0</easyrpg_state_chance>
+ <easyrpg_attribute_set></easyrpg_attribute_set>
+ <easyrpg_super_guard>F</easyrpg_super_guard>
+ <easyrpg_attack_all>F</easyrpg_attack_all>
+</Enemy>

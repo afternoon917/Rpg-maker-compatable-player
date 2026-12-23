@@ -1,0 +1,17 @@
+: 4
+f	1	a
+d	-	Ab
+d	-	ｃ.bmp
+d	-	É
+Ab: 1
+d	-	Ab/a
+Ab/a: 1
+f	8	Ab/a/xyz
+ｃ.bmp: 1
+d	-	ｃ.bmp/A
+ｃ.bmp/A: 1
+f	12	ｃ.bmp/A/Ab
+É: 1
+d	-	É/xyz
+É/xyz: 1
+f	13	É/xyz/AB.png

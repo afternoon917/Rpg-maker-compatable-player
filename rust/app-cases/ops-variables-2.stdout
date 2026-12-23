@@ -1,0 +1,129 @@
+1 0 cbf29ce484222325
+50 0 cbf29ce484222325
+0 0 cbf29ce484222325
+log Seeded the RNG with 1917051325.
+0 8 819228db3baf9934
+log Invalid write sort_sync(var[37,65], var[27,55])!
+0 65 c98e783d168e8c74
+log Seeded the RNG with -8470614.
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+log Invalid read var[-5396653]!
+0 65 c98e783d168e8c74
+33 65 65ef20d726e9f195
+log Invalid write var[40,70] |= var[25]!
+0 70 186a53ee176ec9a5
+log Invalid read var[-46341]!
+0 70 186a53ee176ec9a5
+0 70 36d970a35b601875
+1861393542 70 36d970a35b601875
+0 70 0de8ef8e46de2499
+-5396653 70 0de8ef8e46de2499
+0 70 3f41071f573656c6
+0 70 aa1e8865bc57458e
+17 70 43c4373368f338ea
+70 70 43c4373368f338ea
+0 70 ed539439259f072a
+0 70 ed539439259f072a
+log Seeded the RNG with 50.
+log Invalid write var[-78] += -46341!
+0 70 ed539439259f072a
+log Invalid write var[-46341] >>= 5!
+0 70 ed539439259f072a
+15 70 c61fed4dad3228c0
+0 70 c61fed4dad3228c0
+1 70 7bf8bc2edf32e541
+0 70 7bf8bc2edf32e541
+0 70 7bf8bc2edf32e541
+0 70 cf477aab7b8278ea
+0 70 916adda9a345588a
+1 70 916adda9a345588a
+0 70 e1831b496c0b6c2a
+1 70 e1831b496c0b6c2a
+log Invalid read var[927056326]!
+0 70 e1831b496c0b6c2a
+0 70 534fb1615bcee40a
+log Invalid write sort_sync(var[-1,4], var[21,26])!
+log Invalid read var[-1]!
+log Invalid read var[0]!
+0 70 a884218468583882
+log Invalid read var[2147483646]!
+0 70 a884218468583882
+0 70 a884218468583882
+0 70 a884218468583882
+0 70 a884218468583882
+5000 70 a884218468583882
+0 189 8574b3976b2c5862
+0 189 8574b3976b2c5862
+0 40 1c08ab84daf1192e
+1 40 a324d2243da2c2bf
+log Invalid read var[-1162499793]!
+0 40 a324d2243da2c2bf
+-948510536 58 36c7f47b67b32f9f
+1143182567 58 36c7f47b67b32f9f
+0 58 b321261eaff23955
+0 58 4a3a46c891cc6488
+0 58 8caac36dace2aafd
+0 58 ff0513f9bbfed785
+0 58 e271cffe823a24c5
+0 58 e271cffe823a24c5
+5000 58 e271cffe823a24c5
+0 58 e271cffe823a24c5
+log Invalid write var[-46341] ^= -16!
+0 58 e271cffe823a24c5
+0 58 e271cffe823a24c5
+0 58 e271cffe823a24c5
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+log Invalid read var[0]!
+0 58 aecddf287dd73a22
+0 58 c72abdfd90fd5534
+0 58 c72abdfd90fd5534
+0 58 c72abdfd90fd5534
+0 58 c72abdfd90fd5534
+0 58 c72abdfd90fd5534
+log Invalid write var[-731568316] %= 46341!
+0 58 c72abdfd90fd5534
+0 58 c72abdfd90fd5534
+0 58 460df47c0b5c1064
+0 58 460df47c0b5c1064
+0 58 460df47c0b5c1064
+1 58 460df47c0b5c1064
+0 58 beb1cd2ebec319f4
+0 58 68a2788ad4f9aec5
+log Invalid write var[0] -= 1920993!
+0 58 68a2788ad4f9aec5
+539535525 58 68a2788ad4f9aec5
+0 58 fb8ac09ec63997a5
+0 58 fb8ac09ec63997a5
+1147104357 58 fb8ac09ec63997a5
+0 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 
+0 58 fb8ac09ec63997a5

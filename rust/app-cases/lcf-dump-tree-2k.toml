@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "dump", "--engine", "2k", "sample/game/RPG_RT.lmt"]
+status.code = 0
+fs.sandbox = true

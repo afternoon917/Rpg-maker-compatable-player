@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["files", "project", "sample/game"]
+status.code = 0
+fs.sandbox = true
+fs.remove = ["sample/game/RPG_RT.ldb"]

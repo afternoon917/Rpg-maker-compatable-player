@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BattlerAnimationItemSkill id="0000">
+ <unknown02>0</unknown02>
+ <type>0</type>
+ <weapon_animation_id>0</weapon_animation_id>
+ <movement>0</movement>
+ <after_image>0</after_image>
+ <attacks>0</attacks>
+ <ranged>F</ranged>
+ <ranged_animation_id>0</ranged_animation_id>
+ <ranged_speed>0</ranged_speed>
+ <battle_animation_id>1</battle_animation_id>
+ <pose>3</pose>
+</BattlerAnimationItemSkill>

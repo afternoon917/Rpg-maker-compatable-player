@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["ops", "random"]
+status.code = 0
+fs.sandbox = true

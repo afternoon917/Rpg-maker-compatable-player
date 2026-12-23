@@ -1,0 +1,43 @@
+new 2 9 9 1
+new 0 0 -5 1
+opacity 0
+rectopacity 0 0 0 5 5
+clear 0
+fill 0 1 2 3 4
+clearrect 0 0 0 5 5
+fillrect 0 0 0 5 5 1 2 3 4
+random 2 any 5
+blit 2 1 1 0 0 0 4 4 255 255 0
+blit 0 0 0 2 0 0 4 4 255 255 0
+random 2 any 5
+blit 2 1 1 0 0 0 4 4 128 128 0
+blit 0 0 0 2 0 0 4 4 128 128 0
+random 2 any 5
+fast 2 1 1 0 0 0 4 4 255 255 0
+fast 0 0 0 2 0 0 4 4 255 255 0
+random 2 any 5
+fast 2 1 1 0 0 0 4 4 128 128 0
+fast 0 0 0 2 0 0 4 4 128 128 0
+random 2 any 5
+tiled 2 0 0 0 0 0 2 2 0 0 5 5 128 128 0
+new 1 -5 0 1
+opacity 1
+rectopacity 1 0 0 5 5
+clear 1
+fill 1 1 2 3 4
+clearrect 1 0 0 5 5
+fillrect 1 0 0 5 5 1 2 3 4
+random 2 any 5
+blit 2 1 1 1 0 0 4 4 255 255 0
+blit 1 0 0 2 0 0 4 4 255 255 0
+random 2 any 5
+blit 2 1 1 1 0 0 4 4 128 128 0
+blit 1 0 0 2 0 0 4 4 128 128 0
+random 2 any 5
+fast 2 1 1 1 0 0 4 4 255 255 0
+fast 1 0 0 2 0 0 4 4 255 255 0
+random 2 any 5
+fast 2 1 1 1 0 0 4 4 128 128 0
+fast 1 0 0 2 0 0 4 4 128 128 0
+random 2 any 5
+tiled 2 0 0 1 0 0 2 2 0 0 5 5 128 128 0

@@ -1,0 +1,13 @@
+: 4
+d	-	a
+f	2	Ab
+d	-	ab.PNG
+f	3	xyz
+a: 1
+d	-	a/xyz
+a/xyz: 1
+f	8	a/xyz/Ab
+ab.PNG: 1
+d	-	ab.PNG/.data
+ab.PNG/.data: 1
+f	14	ab.PNG/.data/A

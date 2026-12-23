@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["lcf", "rewrite", "a.lmu", "out.bin"]
+status.code = 1
+fs.sandbox = true
+fs.base = "lcf-refused-wrong-header.in"

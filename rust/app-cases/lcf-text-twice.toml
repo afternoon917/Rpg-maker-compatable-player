@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["lcf", "dump", "a.lmu"]
+status.code = 0
+fs.sandbox = true
+fs.base = "lcf-text-twice.in"

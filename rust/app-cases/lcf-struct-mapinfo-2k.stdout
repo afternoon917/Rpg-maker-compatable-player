@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MapInfo id="0000">
+ <name></name>
+ <parent_map>0</parent_map>
+ <indentation>0</indentation>
+ <type>0</type>
+ <scrollbar_x>0</scrollbar_x>
+ <scrollbar_y>0</scrollbar_y>
+ <expanded_node>F</expanded_node>
+ <music_type>0</music_type>
+ <music>
+  <Music>
+   <name>(OFF)</name>
+   <fadein>0</fadein>
+   <volume>100</volume>
+   <tempo>100</tempo>
+   <balance>50</balance>
+  </Music>
+ </music>
+ <background_type>0</background_type>
+ <background_name></background_name>
+ <teleport>0</teleport>
+ <escape>0</escape>
+ <save>0</save>
+ <encounters></encounters>
+ <encounter_steps>25</encounter_steps>
+ <area_rect>
+  <Rect>
+   <l>0</l>
+   <t>0</t>
+   <r>0</r>
+   <b>0</b>
+  </Rect>
+ </area_rect>
+</MapInfo>

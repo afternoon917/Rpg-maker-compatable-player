@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["lcf", "dump", "empty.ldb"]
+status.code = 0
+fs.sandbox = true
+fs.base = "lcf-text-empty-ldb.in"

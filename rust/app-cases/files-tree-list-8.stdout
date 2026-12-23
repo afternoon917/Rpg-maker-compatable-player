@@ -1,0 +1,28 @@
+: 6
+d	-	A
+f	2	Ab
+d	-	ab.PNG
+d	-	c.bmp
+d	-	xyz
+d	-	É
+A: 1
+d	-	A/c.bmp
+A/c.bmp: 1
+f	10	A/c.bmp/Ab
+ab.PNG: 2
+f	12	ab.PNG/.data
+f	13	ab.PNG/AB.png
+c.bmp: 1
+d	-	c.bmp/a
+c.bmp/a: 1
+f	13	c.bmp/a/c.bmp
+xyz: 2
+f	11	xyz/ｃ.bmp
+f	6	xyz/É
+É: 2
+d	-	É/aB
+d	-	É/ab.PNG
+É/aB: 1
+f	9	É/aB/xyz
+É/ab.PNG: 1
+f	11	É/ab.PNG/a

@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["files", "project", "g"]
+status.code = 0
+fs.sandbox = true
+fs.base = "files-project-none-made.in"

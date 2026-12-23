@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["files", "list", "sample/japanese.lzh", "--encoding", "932"]
+status.code = 0
+fs.sandbox = true

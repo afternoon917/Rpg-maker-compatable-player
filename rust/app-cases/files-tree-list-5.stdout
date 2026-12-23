@@ -1,0 +1,18 @@
+: 5
+f	1	A
+d	-	Ab
+d	-	ab.PNG
+d	-	ｃ.bmp
+d	-	É
+Ab: 1
+d	-	Ab/é
+Ab/é: 1
+f	7	Ab/é/a
+ab.PNG: 1
+f	9	ab.PNG/é
+ｃ.bmp: 1
+d	-	ｃ.bmp/Ab
+ｃ.bmp/Ab: 1
+f	13	ｃ.bmp/Ab/Ab
+É: 1
+f	5	É/É

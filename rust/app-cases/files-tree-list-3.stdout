@@ -1,0 +1,13 @@
+: 4
+d	-	a
+d	-	Ab
+d	-	c.bmp
+f	3	xyz
+a: 1
+f	4	a/Ab
+Ab: 1
+d	-	Ab/ｃ.bmp
+Ab/ｃ.bmp: 1
+f	13	Ab/ｃ.bmp/Ab
+c.bmp: 1
+f	9	c.bmp/xyz

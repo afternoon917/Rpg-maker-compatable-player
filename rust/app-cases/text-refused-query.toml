@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["text", "ini", "a.ini"]
+status.code = 1
+fs.sandbox = true
+fs.base = "text-refused-query.in"

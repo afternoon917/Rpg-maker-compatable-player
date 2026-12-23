@@ -1,0 +1,19 @@
+file	Picture	new.png
+create		sample/game/Picture/new.png
+file	Picture	new.png
+clear	Picture	
+file	Picture	new.png
+remove		sample/game/Picture/new.png
+open-image	Picture	new
+clear		
+open-image	Picture	new
+file	Picture/More	new.png
+mkdir		sample/game/Picture/more
+enter		Picture/more
+create		sample/game/Picture/more/new.png
+file	Picture/More	new.png
+clear	Picture	
+file	Picture/More	new.png
+clear	picture	
+file	Picture/More	new.png
+remove		sample/game/Picture/more/new.png

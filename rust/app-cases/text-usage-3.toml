@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["text", "normalize", "x"]
+status.code = 2
+fs.sandbox = true

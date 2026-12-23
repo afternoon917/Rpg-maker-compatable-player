@@ -1,0 +1,16 @@
+: 4
+d	-	Ab
+d	-	AB.png
+f	5	c.bmp
+f	2	É
+Ab: 2
+d	-	Ab/Ab
+d	-	Ab/c.bmp
+Ab/Ab: 1
+f	8	Ab/Ab/Ab
+Ab/c.bmp: 1
+f	11	Ab/c.bmp/aB
+AB.png: 1
+d	-	AB.png/AB.png
+AB.png/AB.png: 1
+f	15	AB.png/AB.png/a

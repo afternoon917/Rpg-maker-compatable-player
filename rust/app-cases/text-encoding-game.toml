@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["text", "encoding", "sample/game/RPG_RT.ini"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,107 @@
+error			
+string	easyrpg	encoding	none
+section			
+get			none
+string			none
+get		99999999999	none
+has		99999999999	none
+get		EasyRPG	none
+has		EasyRPG	none
+get		Encoding	none
+has		Encoding	none
+get		GameTitle	none
+string		GameTitle	none
+get		RPG_RT	none
+string		RPG_RT	none
+get		x	none
+string		x	none
+section	99999999999		
+get	99999999999		none
+has	99999999999		none
+get	99999999999	99999999999	none
+string	99999999999	99999999999	none
+get	99999999999	EasyRPG	none
+string	99999999999	EasyRPG	none
+get	99999999999	Encoding	none
+has	99999999999	Encoding	none
+get	99999999999	GameTitle	none
+string	99999999999	GameTitle	none
+get	99999999999	RPG_RT	none
+has	99999999999	RPG_RT	none
+get	99999999999	x	none
+has	99999999999	x	none
+section	EasyRPG		
+get	EasyRPG		none
+has	EASYRPG		none
+get	EasyRPG	99999999999	none
+has	EASYRPG	99999999999	none
+get	EasyRPG	EasyRPG	none
+has	EASYRPG	EasyRPG	none
+get	EasyRPG	Encoding	none
+string	EASYRPG	Encoding	none
+get	EasyRPG	GameTitle	none
+has	EASYRPG	GameTitle	none
+get	EasyRPG	RPG_RT	none
+string	EASYRPG	RPG_RT	none
+get	EasyRPG	x	none
+string	EASYRPG	x	none
+section	Encoding		
+get	Encoding		none
+has	ENCODING		none
+get	Encoding	99999999999	none
+string	ENCODING	99999999999	none
+get	Encoding	EasyRPG	none
+string	ENCODING	EasyRPG	none
+get	Encoding	Encoding	none
+string	ENCODING	Encoding	none
+get	Encoding	GameTitle	none
+string	ENCODING	GameTitle	none
+get	Encoding	RPG_RT	none
+string	ENCODING	RPG_RT	none
+get	Encoding	x	none
+string	ENCODING	x	none
+section	GameTitle		
+get	GameTitle		none
+string	GAMETITLE		none
+get	GameTitle	99999999999	none
+has	GAMETITLE	99999999999	none
+get	GameTitle	EasyRPG	none
+string	GAMETITLE	EasyRPG	none
+get	GameTitle	Encoding	none
+has	GAMETITLE	Encoding	none
+get	GameTitle	GameTitle	none
+has	GAMETITLE	GameTitle	none
+get	GameTitle	RPG_RT	none
+has	GAMETITLE	RPG_RT	none
+get	GameTitle	x	none
+string	GAMETITLE	x	none
+section	RPG_RT		
+get	RPG_RT		none
+has	RPG_RT		none
+get	RPG_RT	99999999999	none
+string	RPG_RT	99999999999	none
+get	RPG_RT	EasyRPG	none
+has	RPG_RT	EasyRPG	none
+get	RPG_RT	Encoding	none
+string	RPG_RT	Encoding	none
+get	RPG_RT	GameTitle	none
+string	RPG_RT	GameTitle	none
+get	RPG_RT	RPG_RT	none
+has	RPG_RT	RPG_RT	none
+get	RPG_RT	x	none
+has	RPG_RT	x	none
+section	x		
+get	x		none
+has	X		none
+get	x	99999999999	none
+string	X	99999999999	none
+get	x	EasyRPG	none
+has	X	EasyRPG	none
+get	x	Encoding	none
+string	X	Encoding	none
+get	x	GameTitle	none
+string	X	GameTitle	none
+get	x	RPG_RT	none
+has	X	RPG_RT	none
+get	x	x	none
+string	X	x	none

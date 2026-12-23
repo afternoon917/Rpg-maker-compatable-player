@@ -1,0 +1,4 @@
+bin.name = "quiet"
+args = ["lcf", "new-struct", "SaveEventExecFrame", "--engine", "2k"]
+status.code = 0
+fs.sandbox = true
