@@ -10,7 +10,7 @@ Rust 라이브러리가 원본 앱 안에서 동작하는지 확인하는 시험
 |---|---|
 | `android/` | 원본 앱의 Java 코드와 Gradle 빌드 |
 | `android/native/` | `libeasyrpg_android.so`, `libgamebrowser.so`를 만드는 Rust 코드 |
-| `reference/` | 원본 엔진을 화면 없이 돌리는 프로그램, 원본에 적용하는 패치, 비교용 시나리오 |
+| `reference/` | 원본 엔진을 화면 없이 돌리는 프로그램, 원본에 적용하는 패치, 비교용 시나리오, 원본의 연산 속도 기준값(`benchmarks.md`) |
 
 ## 시험 APK 빌드
 

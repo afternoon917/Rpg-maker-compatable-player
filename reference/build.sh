@@ -53,7 +53,7 @@ tool=$(find "$work/build/liblcf" -name lcf2xml -type f | head -n 1)
 for game in 2000 2003 EasyRPG Maniac PowerMode2003; do
 	mkdir -p "$work/xml/$game"
 	(cd "$work/xml/$game" && for file in "$work/testgame/TestGame-$game"/*.l[dm][btu]; do
-		"$tool" -e 1252 "$file" > /dev/null
+		"$tool" --encoding 1252 "$file" > /dev/null
 	done)
 done
 echo "driver: $work/build/player/headless"

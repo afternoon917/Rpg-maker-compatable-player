@@ -10,7 +10,7 @@ random order, for every monster party a battle, and a few written by hand.
   scenarios.py compare  DIR_A DIR_B
   scenarios.py coverage --data XML_DIR --out DIR
 
-XML_DIR holds one folder per game with the output of `lcf2xml -e 1252`.
+XML_DIR holds one folder per game with the output of `lcf2xml --encoding 1252`.
 Only the standard library is used and nothing depends on the clock or on hashing
 order, so the same data always gives the same scenarios.
 """
