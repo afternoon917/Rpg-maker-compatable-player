@@ -1,7 +1,8 @@
 /*
- * Drawing of pictures with contents, as an addition to the original's
- * bench/bitmap.cpp, where all pictures are empty. The Rust side with the same names
- * is in rust/benches/ops.rs.
+ * Additions to the original's benchmarks. In bench/bitmap.cpp all pictures are empty,
+ * and its pixel format, unlike the one the Android app uses, has no fast way to fill
+ * a rectangle. In bench/switches.cpp the compiler leaves out the read of a switch.
+ * The Rust side with the same names is in rust/benches/ops.rs.
  *
  * This file is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -10,6 +11,7 @@
  */
 #include <benchmark/benchmark.h>
 #include "bitmap.h"
+#include "game_switches.h"
 
 namespace {
 template <typename F>
@@ -56,8 +58,24 @@ void BM_TiledBlitMixed(benchmark::State& state) {
 	});
 }
 
+void BM_FillRectOpaque(benchmark::State& state) {
+	Run(state, [](Bitmap& dst) { dst.FillRect(dst.GetRect(), Color(255, 255, 255, 255)); });
+}
+
 void BM_FillRectHalf(benchmark::State& state) {
 	Run(state, [](Bitmap& dst) { dst.FillRect(dst.GetRect(), Color(200, 100, 50, 128)); });
+}
+
+void BM_SwitchGetUsed(benchmark::State& state) {
+	constexpr int size = 1024;
+	volatile int x = 0;
+	Game_Switches switches;
+	switches.Set(size, false);
+	int i = 0;
+	for (auto _ : state) {
+		x = switches.Get(i + 1);
+		i = (i + 1) % size;
+	}
 }
 }
 
@@ -67,5 +85,6 @@ BENCHMARK(BM_BlitMixedSplit);
 BENCHMARK(BM_BlitSprite);
 BENCHMARK(BM_BlitSpriteHalf);
 BENCHMARK(BM_TiledBlitMixed);
+BENCHMARK(BM_FillRectOpaque);
 BENCHMARK(BM_FillRectHalf);
-BENCHMARK_MAIN();
+BENCHMARK(BM_SwitchGetUsed);

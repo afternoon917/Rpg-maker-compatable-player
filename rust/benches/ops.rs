@@ -114,7 +114,7 @@ fn switch(bench: &Bench, name: &str, mut op: impl FnMut(&mut Switches, i32, bool
 }
 
 fn switches(bench: &Bench) {
-    switch(bench, "BM_SwitchGet", |s, id, _| {
+    switch(bench, "BM_SwitchGetUsed", |s, id, _| {
         black_box(s.get(id));
     });
     switch(bench, "BM_SwitchSet", |s, id, value| {
@@ -174,14 +174,14 @@ fn bitmaps(bench: &Bench) {
 
     let white = Color::new(255, 255, 255, 255);
     bench.run("BM_Fill", || black_box(&mut dst).fill(white));
-    bench.run("BM_FillRect", || {
+    bench.run("BM_FillRectOpaque", || {
         black_box(&mut dst).fill_rect(&rect, white)
     });
     bench.run("BM_Clear", || black_box(&mut dst).clear());
     bench.run("BM_ClearRect", || black_box(&mut dst).clear_rect(&rect));
 }
 
-/// Pictures with contents. The original side is `reference/bench_blend.cpp`.
+/// Pictures with contents. The original side is `reference/bench_host/extra.cpp`.
 fn blending(bench: &Bench) {
     let mut dst = new(320, 240);
     let rect = dst.rect();
