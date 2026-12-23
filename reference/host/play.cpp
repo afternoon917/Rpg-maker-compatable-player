@@ -220,7 +220,8 @@ void TracePixels() {
 
 void Dump(int frame) {
 	auto base = trace_path + "." + std::to_string(frame);
-	if (Main_Data::game_player && Scene::Find(Scene::Map)) {
+	// A test battle has no map
+	if (Main_Data::game_player && (Scene::Find(Scene::Map) || Scene::Find(Scene::Battle))) {
 		lcf::rpg::Save save;
 		FillAll(save);
 		std::ofstream xml(base + ".xml", std::ios::binary);

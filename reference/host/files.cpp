@@ -16,8 +16,7 @@
  *   project   what the engine finds out about a game
  *
  * E is the encoding of names in archives, UTF-8 or a Windows code page such as
- * 932. Without it the original detects the encoding, but the port takes UTF-8. That is
- * the same for archives in which all names are ASCII or marked as UTF-8.
+ * 932. Without it the engine detects the encoding.
  */
 #include "host.h"
 #include "fileext_guesser.h"

@@ -12,12 +12,14 @@ from pathlib import Path
 from checklib import Check
 
 TWO_BYTE_PAGES = [932, 936, 949, 950]
-PAGES = [437, 874, *TWO_BYTE_PAGES, *range(1250, 1259)]
+PAGES = [437, 874, *TWO_BYTE_PAGES, *range(1250, 1259), 20866, 28598, 28599]
+CODECS = {20866: "koi8-r", 28598: "iso8859-8", 28599: "iso8859-9"}
 # Names that liblcf itself uses, and some that both programs must refuse
 NAMES = [
     "", "UTF-8", "utf8", "65001", "windows-65001", "0932", " 949", "949x", "windows-949", "Windows 949",
     "ibm-943_P15A-2003", "windows-949-2000", "windows-936-2000", "ibm-5348_P100-1997", "ibm-5346_P100-1998",
     "ibm-5347_P100-1998", "ibm-9448_X100-2005", "ibm-5349_P100-1998", "ibm-9447_P100-2002", "Big5",
+    "KOI8-R", "ISO-8859-8-I", "ISO-8859-9",
     "utf.8", "ibm943p15a2003", "windows--949", "+949", "\t 949", "\v949", "949,1",
     # Numbers beyond the range of int, which wrap
     "4294968228", "-4294966364", "4294967296", "99999999999", "9223372036854775807", "9223372036854775808",
@@ -76,7 +78,7 @@ def check_pages(check, rng, rounds):
         damaged += [random_bytes(rng, borders if i % 2 else range(256), 6000) for i in range(rounds // 10)]
         compare(check, f"decode {page}: random bytes", ["text", "decode", page], hex_lines(damaged))
 
-        codec = f"cp{page}"
+        codec = CODECS.get(page, f"cp{page}")
         known = [t for t in (b.decode(codec, "ignore") for b in one + two) if len(t) == 1]
         pool = known * (1 + 4000 // len(known)) + rng.sample(SCALARS, 1000) + list("\u200b\ufeff\ufffd\uffff\U0001f600")
         texts = [random_text(rng, pool, 12) for _ in range(rounds * 5)]

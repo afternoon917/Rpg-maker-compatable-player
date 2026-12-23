@@ -91,8 +91,8 @@ def is_broken(output):
 
 
 class Files:
-    """The commands of `headless files` for both programs. Without `encoding` the
-    original detects it, which is right for names that are ASCII or marked as UTF-8."""
+    """The commands of `headless files` for both programs. Without `encoding` they
+    detect it."""
 
     def __init__(self, check, temp):
         self.check, self.temp = check, temp
@@ -196,6 +196,7 @@ def check_names(run):
         # 7-Zip writes names with the code page 437, so these are found, too.
         western = [n.encode(codec).replace(b"\\", b"/").decode("cp437") for n in files]
         run.all(f"names {page} ZIP", path, list(files) + western, page)
+        run.all(f"names {page} ZIP, detected", path, list(files) + western)
         for level in range(4):
             # Lhasa takes the second byte of some characters for a back slash in the
             # headers of level 0 and 1. The rest of the character is damaged text, which
@@ -203,6 +204,26 @@ def check_names(run):
             some = {n: d for n, d in files.items() if level > 1 or b"\\" not in n.encode(codec)}
             path = run.write(lzh_file(some, codec, level=level, system=b"M"), ".lzh")
             run.all(f"names {page} LZH level {level}", path, some, page)
+            run.all(f"names {page} LZH level {level}, detected", path, some)
+
+
+def check_detection(run):
+    """Encodings of names, also with few of them, in several folders and only partly marked."""
+    words = {"932": "タイトル 画面 戦闘 音楽 主人公 町 森 海 城 魔王 剣 盾", "949": "제목 화면 전투 음악 주인공 마을 숲 바다 성 마왕 칼",
+             "1252": "Übersicht Größe Schläge Façade Straße Tür Mädchen Wälder Höhle König", "1251": "Заставка Битва Город Лес Море Замок Герой Меч",
+             "936": "标题 画面 战斗 音乐 主角 村庄 森林 大海 城堡 魔王"}
+    for page, text in words.items():
+        codec, text = "cp" + page, text.split()
+        for number in range(40):
+            count = run.rng.choice([1, 2, 4, 9, 10, 11, 25])
+            names = {run.rng.choice(["", "Music/", "Pic/" + run.rng.choice(text) + "/"]) + "".join(run.rng.sample(text, run.rng.choice([1, 1, 2, 3])))
+                     + run.rng.choice(["", "1", ".png", ".wav"]) for _ in range(count)} | {"RPG_RT.ldb"}
+            names = [name for name in sorted(names) if b"\\" not in name.encode(codec)]
+            run.rng.shuffle(names)
+            entries = [zip_entry(name.encode(codec), b"x") if run.rng.random() < 0.8 else zip_entry(name.encode(), b"x", flags=0x800) for name in names]
+            run.ask(f"detection {page} {number} ZIP", "list", run.write(zip_file(entries)))
+            level = run.rng.randrange(4)
+            run.ask(f"detection {page} {number} LZH", "list", run.write(lzh_file({name: b"x" for name in names}, codec, level=level, system=b"M"), ".lzh"))
 
 
 def check_usage(run):
@@ -638,6 +659,7 @@ def main():
     temp = Path(tempfile.mkdtemp(prefix="files-"))
     try:
         run = Files(check, temp)
+        check_detection(run)
         check_usage(run)
         check_paths(run, rounds or 2000)
         check_games(run, Path(check.options.data))

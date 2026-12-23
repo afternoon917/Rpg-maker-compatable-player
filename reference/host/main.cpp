@@ -24,10 +24,11 @@ int main(int argc, char** argv) {
 		int (*run)(int, char**);
 	} commands[] = {
 		{"play", PlayMain}, {"lcf", LcfMain}, {"text", TextMain}, {"files", FilesMain}, {"ops", OpsMain},
+		{"exe", ExeMain},
 	};
 	for (auto& c : commands) {
 		if (argc > 1 && std::strcmp(argv[1], c.name) == 0) return c.run(argc - 2, argv + 2);
 	}
-	std::fputs("usage: headless play|lcf|text|files|ops ...\n", stderr);
+	std::fputs("usage: headless play|lcf|text|files|ops|exe ...\n", stderr);
 	return 2;
 }

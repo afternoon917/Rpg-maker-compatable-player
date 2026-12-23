@@ -15,6 +15,9 @@
  *   lines           bytes -> one line for each Utils::ReadLine, then "end"
  *   placeholders    template, letters, value of each letter -> Utils::ReplacePlaceholders;
  *                   separated by tabs, the letters are not in hex
+ *   detect          bytes -> name=confidence of every match that ucsdet_detectAll finds, then
+ *                   ">" and the names from lcf::ReaderUtil::DetectEncodings
+ *   detect-database content of an RPG_RT.ldb -> the names from DetectEncodings for it
  *   ini FILE        kind, section, name, default; separated by tabs and not in hex.
  *                   get and string print hex, integer, boolean, has, section and error
  *                   (number of the first bad line) a number
@@ -27,7 +30,9 @@
 #include "utils.h"
 #include <lcf/encoder.h>
 #include <lcf/inireader.h>
+#include <lcf/ldb/reader.h>
 #include <lcf/reader_util.h>
+#include <unicode/ucsdet.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -163,6 +168,35 @@ bool Query(const lcf::INIReader& ini, const std::string& line) {
 	return true;
 }
 
+void PrintNames(const std::vector<std::string>& names) {
+	for (size_t i = 0; i < names.size(); ++i) std::printf("%s%s", i ? " " : "", names[i].c_str());
+	std::puts("");
+}
+
+void Detect(const std::string& bytes) {
+	UErrorCode status = U_ZERO_ERROR;
+	auto* detector = ucsdet_open(&status);
+	ucsdet_setText(detector, bytes.data(), bytes.size(), &status);
+	int32_t count = 0;
+	auto** matches = ucsdet_detectAll(detector, &count, &status);
+	for (int32_t i = 0; matches && i < count; ++i) {
+		std::printf("%s=%d ", ucsdet_getName(matches[i], &status), ucsdet_getConfidence(matches[i], &status));
+	}
+	ucsdet_close(detector);
+	std::printf("> ");
+	PrintNames(lcf::ReaderUtil::DetectEncodings(bytes));
+}
+
+bool DetectDatabase(const std::string& line) {
+	std::string bytes;
+	if (!FromHex(line, bytes)) return false;
+	std::istringstream file(bytes);
+	auto db = lcf::LDB_Reader::Load(file);
+	if (!db) return false;
+	PrintNames(lcf::ReaderUtil::DetectEncodings(*db));
+	return true;
+}
+
 int EncodingAndTitle(std::istream& file) {
 	const auto encoding = lcf::ReaderUtil::GetEncoding(file);
 	file.clear();
@@ -198,6 +232,8 @@ int TextMain(int argc, char** argv) {
 	if (argc == 1 && command == "characters") return EachHexLine(Characters);
 	if (argc == 1 && command == "lines") return EachHexLine(Lines);
 	if (argc == 1 && command == "placeholders") return EachLine(Placeholders);
+	if (argc == 1 && command == "detect") return EachHexLine(Detect);
+	if (argc == 1 && command == "detect-database") return EachLine(DetectDatabase);
 	if (argc == 2 && (command == "ini" || command == "encoding")) {
 		std::ifstream file(argv[1], std::ios::binary);
 		if (!file) return Refused("cannot open the file");
@@ -207,6 +243,7 @@ int TextMain(int argc, char** argv) {
 	}
 	std::fputs("usage: headless text decode|encode ENC\n"
 		"       headless text normalize|characters|lines|placeholders\n"
+		"       headless text detect|detect-database\n"
 		"       headless text ini|encoding FILE\n", stderr);
 	return 2;
 }
