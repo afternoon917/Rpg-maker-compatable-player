@@ -80,6 +80,10 @@ public class BridgeTest {
         savedGames(false);
         savedGames(true);
         interruptedWriting(16);
+        ContentResolver.failsAfterRename = true;
+        savedGames(false);
+        interruptedWriting(16);
+        ContentResolver.failsAfterRename = false;
         ContentResolver.canRename = false;
         interruptedWriting(32);
         ContentResolver.canRename = true;
@@ -139,7 +143,9 @@ public class BridgeTest {
         check("a full storage", false, Files.exists(games.resolve("Packed.zip.part")));
         ContentResolver.freeBytes = -1;
         SettingsManager.clearGamesCache();
+        ContentResolver.failsAfterRename = true;
         Map<String, Game> found = scan();
+        ContentResolver.failsAfterRename = false;
         List<String> names = List.of("Ace", "Archive.zip", "First", "Missing files", "Old picture",
                 "Packed.zip", "Plain", "Second", "three", "two", "日本語", "한국어 100% +%2F");
         check("games", names, new ArrayList<>(found.keySet()));
@@ -307,6 +313,8 @@ public class BridgeTest {
             ContentResolver.calls.clear();
             run(Stream.concat(line.stream(), start.stream()).toArray(String[]::new), 12_000);
             check("a saved game", true, Files.exists(file));
+            String messages = Files.readString(easyRpg.resolve("saves/easyrpg-player.log"));
+            check("no warning", false, messages.contains("Failed saving"));
             check("its start", "LcfSaveData", new String(Files.readAllBytes(file), 1, 11, UTF_8));
             long renamed = ContentResolver.calls.stream()
                     .filter(call -> call.contains("Save01.lsd.easyrpg-") && call.startsWith("rename"))

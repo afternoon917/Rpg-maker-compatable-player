@@ -53,7 +53,9 @@ class PackedGames {
         boolean isDone = false;
         try {
             write(context, name, file.getUri());
-            isDone = file.renameTo(name);
+            // Android 9 renames it and fails after that
+            isDone = file.renameTo(name)
+                    || !file.exists() && Helper.findFileUri(context, gamesFolder.getUri(), name) != null;
         } finally {
             if (!isDone) {
                 // With a full storage no game could be saved otherwise

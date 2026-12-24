@@ -30,6 +30,8 @@ public class ContentResolver {
     public static boolean isLast;
     /** Not every provider can give a file another name. */
     public static boolean canRename = true;
+    /** Android 9 gives a file its new name, then looks for the old one and throws. */
+    public static boolean failsAfterRename;
     /** How much fits into {@link #openOutputStream} and pipes, negative for everything */
     public static int freeBytes = -1;
 

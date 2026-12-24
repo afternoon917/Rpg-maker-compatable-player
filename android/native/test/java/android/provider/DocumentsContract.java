@@ -5,6 +5,7 @@ import android.content.Context;
 import android.net.Uri;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 
 public class DocumentsContract {
@@ -55,6 +56,9 @@ public class DocumentsContract {
         File target = unique(file.getParentFile(), name);
         if (!file.renameTo(target)) {
             throw new IllegalStateException("Failed to rename to " + target);
+        }
+        if (ContentResolver.failsAfterRename) {
+            throw new FileNotFoundException("Missing file for " + uri);
         }
         return buildDocumentUriUsingTree(uri, getDocumentId(uri).replaceFirst("[^/]*$", "") + target.getName());
     }

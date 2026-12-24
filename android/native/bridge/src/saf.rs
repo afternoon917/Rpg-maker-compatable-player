@@ -88,13 +88,15 @@ impl SafStorage {
 
 /// What [`write`] and [`finish_writing`] need of the files of another app
 trait Files {
-    fn is_file(&self, path: &str) -> bool;
+    /// An error if the other app gives no answer. Then nothing may be changed.
+    fn is_file(&self, path: &str) -> io::Result<bool>;
     /// Whether a new file has everything that was written. None if there is no such file.
     fn is_complete(&self, path: &str, bytes: &[u8]) -> Option<bool>;
     fn read(&self, path: &str) -> io::Result<Vec<u8>>;
     /// Not every failure is seen here, see `is_complete`.
     fn write_in_place(&self, path: &str, bytes: &[u8]) -> io::Result<()>;
-    /// Not every app can do that.
+    /// Not every app can do that. And Android 9 does it, but then looks for the old name and
+    /// fails: false only means that nobody knows.
     fn rename(&self, path: &str, name: &str) -> bool;
     fn remove(&self, path: &str) -> bool;
 }
@@ -102,7 +104,7 @@ trait Files {
 /// Android does not give the name of a file that is there to another one. So the old file is
 /// removed when the new one is complete, and [`finish_writing`] helps if the app ends just then.
 fn write(files: &impl Files, path: &str, bytes: &[u8]) -> io::Result<()> {
-    let is_there = files.is_file(path);
+    let is_there = files.is_file(path)?;
     let new = [path, if is_there { REPLACEMENT } else { UNFINISHED }].concat();
     files.write_in_place(&new, bytes).inspect_err(|_| {
         files.remove(&new);
@@ -110,8 +112,18 @@ fn write(files: &impl Files, path: &str, bytes: &[u8]) -> io::Result<()> {
     let (_, name) = path::split(path);
     let is_complete = files.is_complete(&new, bytes);
     match is_complete {
-        Some(true) if (!is_there || files.remove(path)) && files.rename(&new, &name) => {
-            return Ok(());
+        Some(true) => {
+            if (!is_there || files.remove(path)) && files.rename(&new, &name) {
+                return Ok(());
+            }
+            if !files.is_file(&new)? {
+                // It has the name all the same, or nothing works any more. Writing again could
+                // destroy the only complete one
+                return match files.read(path)? == bytes {
+                    true => Ok(()),
+                    false => Err(io::ErrorKind::AlreadyExists.into()),
+                };
+            }
         }
         // Then there is no room for it in the place of the old one either
         Some(false) => {
@@ -119,10 +131,10 @@ fn write(files: &impl Files, path: &str, bytes: &[u8]) -> io::Result<()> {
             return Err(io::ErrorKind::WriteZero.into());
         }
         // The app that has the folder may have chosen another name for the new file
-        _ => {}
+        None => {}
     }
-    if !is_there && files.is_file(path) {
-        // It is there after all, the first question has failed. It has to stay
+    if !is_there && !matches!(files.is_file(path), Ok(false)) {
+        // Somebody else has made it meanwhile. It has to stay
         files.remove(&new);
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -137,6 +149,13 @@ fn write(files: &impl Files, path: &str, bytes: &[u8]) -> io::Result<()> {
     }
     files.remove(&new);
     result
+}
+
+fn has_moved(files: &impl Files, from: &str, to: &str) -> bool {
+    matches!(
+        (files.is_file(from), files.is_file(to)),
+        (Ok(false), Ok(true))
+    )
 }
 
 fn write_completely(files: &impl Files, path: &str, bytes: &[u8]) -> io::Result<()> {
@@ -188,11 +207,13 @@ fn finish_writing(files: &impl Files, folder: &str, entries: &mut Vec<Entry>) {
             files.remove(&new);
             continue;
         }
+        let path = path::join(folder, name);
+        let rename = || files.rename(&new, name) || has_moved(files, &new, &path);
         let copy = || {
             let bytes = files.read(&new)?;
-            write_over(files, &path::join(folder, name), &new, &bytes)
+            write_over(files, &path, &new, &bytes)
         };
-        if !(!is_there && files.rename(&new, name) || copy().is_ok()) {
+        if !(!is_there && rename() || copy().is_ok()) {
             // Next time
             marks.push(mark);
         } else if !is_there {
@@ -210,8 +231,8 @@ fn finish_writing(files: &impl Files, folder: &str, entries: &mut Vec<Entry>) {
 }
 
 impl Files for SafStorage {
-    fn is_file(&self, path: &str) -> bool {
-        Storage::is_file(self, path)
+    fn is_file(&self, path: &str) -> io::Result<bool> {
+        self.with_file(path, |env, file| ask(env, file, jni_str!("isFile")))
     }
 
     fn is_complete(&self, path: &str, bytes: &[u8]) -> Option<bool> {
@@ -417,6 +438,8 @@ mod tests {
     struct Folder {
         files: RefCell<BTreeMap<String, Vec<u8>>>,
         can_rename: bool,
+        /// Says that it cannot, but only after it has done it
+        hides_rename: bool,
         can_remove: bool,
         /// Steps until it fails. The step that fails has done half of its work.
         steps: Cell<usize>,
@@ -449,8 +472,11 @@ mod tests {
     }
 
     impl Files for Folder {
-        fn is_file(&self, path: &str) -> bool {
-            self.files.borrow().contains_key(path)
+        fn is_file(&self, path: &str) -> io::Result<bool> {
+            match self.step() {
+                true => Ok(self.files.borrow().contains_key(path)),
+                false => Err(io::ErrorKind::Other.into()),
+            }
         }
 
         fn is_complete(&self, path: &str, bytes: &[u8]) -> Option<bool> {
@@ -479,11 +505,14 @@ mod tests {
             if !self.step() || !self.can_rename {
                 return false;
             }
-            assert!(!self.is_file(name), "Android would choose another name");
+            assert!(
+                !self.files.borrow().contains_key(name),
+                "Android would choose another name"
+            );
             let mut files = self.files.borrow_mut();
-            files
-                .remove(path)
-                .is_some_and(|bytes| files.insert(name.into(), bytes).is_none())
+            let bytes = files.remove(path);
+            bytes.is_some_and(|bytes| files.insert(name.into(), bytes).is_none())
+                && !self.hides_rename
         }
 
         fn remove(&self, path: &str) -> bool {
@@ -497,15 +526,16 @@ mod tests {
     fn a_failure_at_every_step_keeps_a_saved_game() {
         const NAME: &str = "Save01.lsd";
         let (old, new) = (b"old game".to_vec(), b"new saved game".to_vec());
-        for options in 0..64 {
+        for options in 0..128 {
             let is_set = |bit: usize| options & bit != 0;
-            for steps in 0..12 {
+            for steps in 0..=20 {
                 let folder = Folder {
                     can_rename: is_set(1),
                     can_remove: is_set(2) || !is_set(1),
                     steps: Cell::new(steps),
                     once: is_set(4),
                     is_pipe: is_set(32),
+                    hides_rename: is_set(64),
                     ..Default::default()
                 };
                 let had_old = is_set(8);
@@ -523,6 +553,9 @@ mod tests {
                 finish_writing(&folder, "", &mut entries);
 
                 let case = format!("options {options}, steps {steps}: {result:?}");
+                if steps == 20 {
+                    assert!(result.is_ok(), "nothing has failed, {case}");
+                }
                 let files = folder.files.borrow();
                 let content = files.get(NAME);
                 match result {
