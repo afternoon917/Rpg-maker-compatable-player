@@ -19,6 +19,14 @@ pub struct FpsOverlay {
 }
 
 impl FpsOverlay {
+    /// With a fixed number, for the headless program, which has no clock
+    pub fn fixed(fps: i32) -> Self {
+        Self {
+            fps,
+            last_refresh: None,
+        }
+    }
+
     /// Once in each picture
     pub fn update(&mut self, clock: &Clock) {
         let now = clock.frame_time();

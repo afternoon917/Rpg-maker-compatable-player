@@ -46,6 +46,10 @@ android {
             jniLibs.srcDirs = [sdlLibs, rustLibs]
         }
     }
+    androidResources {
+        // A game in the APK can only be read in parts if it is not compressed again
+        noCompress 'zip', 'easyrpg'
+    }
     lint {
         abortOnError = false
         disable 'MissingTranslation'

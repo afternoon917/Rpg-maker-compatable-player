@@ -1,12 +1,119 @@
 //! The state in the form of a saved game: `Scene_Save::Save` and `Game_Map::PrepareSave`.
-//! The trace hashes it, so it is made for every compared frame. M4 writes files.
+//! The trace hashes it, so it is made for every compared frame.
+
+use std::time::SystemTime;
 
 use super::game::Game;
+use super::output;
 use super::scene::SceneKind;
 use super::vehicle::VehicleType;
-use crate::lcf::{Save, SaveCommonEvent};
+use crate::files::savegame_name;
+use crate::lcf::{self, Save, SaveCommonEvent, SaveSystem, SaveTitle};
 use crate::probe::fnv1a;
 use crate::text::Encoding;
+
+/// `PLAYER_SAVEGAME_VERSION`: version 0.8.1 of EasyRPG
+pub const VERSION: i32 = 810;
+
+/// `Scene_Save::Save`: writes the file with this number. False if this fails; the player sees
+/// a warning, and a file that was there before is still there.
+///
+/// The original does not notice a full disk: then the old file is lost without a word.
+pub fn save(game: &mut Game, slot: i32) -> bool {
+    let name = savegame_name(slot);
+    let name = game.files.save.find(&name).unwrap_or(name);
+    output::debug(format_args!("Saving to {name}"));
+
+    let old = (game.system.data.save_slot, game.system.data.save_count);
+    let bytes = make_file(game, slot).map_err(std::io::Error::other);
+    if let Err(error) = bytes.and_then(|bytes| game.files.save.write(&name, &bytes)) {
+        output::debug(format_args!("{error}"));
+        output::warning(format_args!("Failed saving to {name}"));
+        (game.system.data.save_slot, game.system.data.save_count) = old;
+        return false;
+    }
+    // M6: what DynRPG plugins save
+    true
+}
+
+/// The content of the file. The game counts that it was saved.
+pub fn make_file(game: &mut Game, slot: i32) -> lcf::Result<Vec<u8>> {
+    let mut save = fill_save(game);
+    save.title = title(game);
+    save.system.save_slot = slot;
+    // M6: with a translation the texts are in UTF-8
+    save.prepare_save(VERSION, 0, now(game));
+    save.system.scene = rpg_rt_scene(game.scenes.current());
+    if game.env.is_rpg2k() {
+        for event in &mut save.map_info.events {
+            event.base.map_id = 0;
+        }
+    }
+    let system = &mut game.system.data;
+    system.save_slot = slot;
+    system.save_count = save.system.save_count;
+    save.write(game.env.lcf_engine(), game.env.encoding)
+}
+
+/// Seconds since 1970
+fn now(game: &Game) -> i64 {
+    game.start.fixed_time.unwrap_or_else(|| {
+        let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        time.map_or(0, |time| time.as_secs() as i64)
+    })
+}
+
+/// What the list of the saved games shows
+fn title(game: &Game) -> SaveTitle {
+    let env = &game.env;
+    let mut title = SaveTitle::default();
+    for (index, id) in game.party.actor_ids().take(4).enumerate() {
+        let Some(actor) = game.actors.get(id) else {
+            continue;
+        };
+        let (face_name, face_id) = match index {
+            0 => (&mut title.face1_name, &mut title.face1_id),
+            1 => (&mut title.face2_name, &mut title.face2_id),
+            2 => (&mut title.face3_name, &mut title.face3_id),
+            _ => (&mut title.face4_name, &mut title.face4_id),
+        };
+        let (name, face) = actor.face(env);
+        face_name.push_str(name);
+        *face_id = face;
+        if index == 0 {
+            title.hero_name = actor.name(env).to_owned();
+            title.hero_level = actor.level();
+            title.hero_hp = actor.hp();
+        }
+    }
+    title
+}
+
+/// `Scene::rpgRtSceneFromSceneType`
+fn rpg_rt_scene(kind: SceneKind) -> i32 {
+    match kind {
+        SceneKind::Null | SceneKind::GameBrowser | SceneKind::Logo => -1,
+        SceneKind::Title => SaveSystem::SCENE_TITLE,
+        SceneKind::Map => SaveSystem::SCENE_MAP,
+        SceneKind::Menu
+        | SceneKind::Item
+        | SceneKind::Skill
+        | SceneKind::Equip
+        | SceneKind::ActorTarget
+        | SceneKind::Status
+        | SceneKind::Teleport
+        | SceneKind::Order
+        | SceneKind::End
+        | SceneKind::Settings
+        | SceneKind::Language => SaveSystem::SCENE_MENU,
+        SceneKind::File | SceneKind::Save | SceneKind::Load => SaveSystem::SCENE_FILE,
+        SceneKind::Battle => SaveSystem::SCENE_BATTLE,
+        SceneKind::Shop => SaveSystem::SCENE_SHOP,
+        SceneKind::Name => SaveSystem::SCENE_NAME,
+        SceneKind::Gameover => SaveSystem::SCENE_GAME_OVER,
+        SceneKind::Debug => SaveSystem::SCENE_DEBUG,
+    }
+}
 
 /// All chunks as the driver of the original fills them (`FillAll` in `reference/host/play.cpp`).
 /// What an object keeps in another form is put together by its `save_data`.

@@ -30,7 +30,7 @@ use super::command_list::CommandList;
 use super::env::Env;
 use super::game::{CharId, Game, InterpreterId};
 use super::input::Button;
-use super::scene::{self, SceneKind, SceneRequest};
+use super::scene::{self, SceneRequest};
 use super::variables::Op;
 use super::{character, event, map, message, output, party, player, system};
 use crate::lcf::{EventCommand, SaveEventExecFrame, SaveEventExecState};
@@ -76,6 +76,35 @@ pub enum InterpreterKey {
     Event(i32),
     /// ID of a common event
     Common(i32),
+}
+
+/// An event that waits for the result of a scene: the place of its command. The original gives
+/// the scene a function. It is no `Continuation`, because the scene itself answers when it is
+/// left, before anything else goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchTarget {
+    interpreter: InterpreterKey,
+    indent: i32,
+}
+
+impl BranchTarget {
+    /// For the command that runs now. Also makes the place for the result, so that the saved
+    /// state has it from now on.
+    pub fn reserve(game: &mut Game, id: InterpreterId, indent: i32) -> Self {
+        game.interpreter_mut(id).reserve_subcommand_index(indent);
+        Self {
+            interpreter: game.interpreter_key(id),
+            indent,
+        }
+    }
+
+    /// The event goes on with this branch. Nothing happens if there is no such event any more.
+    pub fn choose(self, game: &mut Game, branch: u8) {
+        if let Some(id) = game.find_interpreter(self.interpreter) {
+            let interpreter = game.interpreter_mut(id);
+            interpreter.set_subcommand_index(self.indent, branch);
+        }
+    }
 }
 
 /// An entry of the call stack.
@@ -290,6 +319,25 @@ impl Interpreter {
         self.keyinput.to_save(&mut state, env);
         state
     }
+
+    /// `SetState`: goes on with a saved state.
+    pub fn set_state(&mut self, env: &Env, mut save: SaveEventExecState) {
+        self.clear();
+        self.keyinput = KeyInputState::from_save(&save, env);
+        self.stack = (std::mem::take(&mut save.stack).into_iter())
+            .map(|mut data| Frame {
+                commands: CommandList::new(std::mem::take(&mut data.commands)),
+                data,
+            })
+            .collect();
+        self.state = save;
+    }
+}
+
+/// Whether a parallel event was in the middle of something when it was saved. RPG_RT saves a
+/// stack without commands if not.
+pub fn has_commands(save: &SaveEventExecState) -> bool {
+    (save.stack.first()).is_some_and(|frame| !frame.commands.is_empty())
 }
 
 /// `PushInternal`: starts an event on top of the running ones. Empty lists do nothing.
@@ -601,7 +649,7 @@ pub fn check_game_over(game: &mut Game) -> bool {
     if game.party.actor_ids().next().is_none() {
         return false;
     }
-    scene::set_requested_scene(game, SceneRequest::new(SceneKind::Gameover));
+    scene::set_requested_scene(game, SceneRequest::Gameover);
     true
 }
 

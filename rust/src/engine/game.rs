@@ -19,6 +19,7 @@ use super::output::{self, Level};
 use super::party::Party;
 use super::pictures::Pictures;
 use super::player::Player;
+use super::player_settings::PlayerSettings;
 use super::program::StartOptions;
 use super::rand::Rand;
 use super::scene::Scenes;
@@ -69,8 +70,7 @@ pub struct Game {
 
     // `Player` and the scenes
     pub start: StartOptions,
-    /// `FileFinder::HasSavegame()`. M4 asks the folder.
-    pub has_savegame: bool,
+    pub player_settings: PlayerSettings,
     /// `Player::frames`: goes on over a new game, read only by the audio without sound.
     pub frames: i32,
     pub exit_flag: bool,
@@ -126,7 +126,7 @@ impl Game {
             audio: Audio::default(),
             images: Cache::default(),
             start: StartOptions::default(),
-            has_savegame: false,
+            player_settings: PlayerSettings::default(),
             frames: 0,
             exit_flag: false,
             reset_flag: false,

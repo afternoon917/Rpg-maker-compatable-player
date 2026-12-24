@@ -9,6 +9,9 @@ EasyRPG's TestGame has no recorded inputs, so this script writes them. The sets:
   maps          walks that stay on the map: no menu, shop, battle, name input or title
                 screen. All patches are off, so the games run like plain RPG Maker games,
                 and the first language is chosen without its menu
+  menus         walks through menus, shops, name inputs, saved games and the title screen
+                (menu_walks.py writes their buttons into menu_walks.json), and the walks of
+                "maps" that end where one of these opens, without this end
 
   scenarios.py list     --data XML_DIR [--set NAME]
   scenarios.py run      --data XML_DIR [--set NAME] --games TESTGAME_DIR --engine HEADLESS --out DIR
@@ -67,8 +70,12 @@ PARTS = {
 }
 HEADER = "H EasyRPG Player Recording\nV 2 0.8.1\n"
 DIRECTIONS = ["UP", "RIGHT", "DOWN", "LEFT"]
-SETS = ["all", "maps"]
+SETS = ["all", "maps", "menus"]
 ENDS = Path(__file__).resolve().with_name("scenario_ends.json")
+MENU_WALKS = Path(__file__).resolve().with_name("menu_walks.json")
+# Scenes that an engine with menus runs. In the set "menus" only other scenes end a walk.
+MENU_SCENES = ("Menu", "Item", "Skill", "Equip", "Status", "Order", "ActorTarget", "Teleport", "Save", "Load", "End", "Shop", "Name",
+               "Gameover")
 # Scenes before the map appears. Every other scene ends a walk on the map.
 BEFORE_MAP = ("Logo", "Title", "Language")
 WALK_FRAMES = 600
@@ -194,8 +201,11 @@ def field_walk(seed, last, toward, direction_share, extra):
     return presses
 
 
-def map_walks(data):
-    ends = json.loads(ENDS.read_text()).get("maps", {}) if ENDS.exists() else {}
+def known_ends(name):
+    return json.loads(ENDS.read_text()).get(name, {}) if ENDS.exists() else {}
+
+
+def map_walks(data, ends):
     result = []
     for game in GAMES:
         folder = Path(data) / game
@@ -229,9 +239,27 @@ def map_walks(data):
     return result
 
 
+def menu_walks(data):
+    result = []
+    for case in json.loads(MENU_WALKS.read_text()):
+        lines = "".join(f"F {frame},{','.join(buttons)}\n" if buttons else f"F {frame}\n" for frame, buttons in case["lines"])
+        result.append({"name": case["name"], "game": case["game"], "encoding": case["encoding"],
+                       "args": [*case["args"], "--max-frames", "40000"], "log": HEADER + lines})
+    # The walks on the map that stop where a menu, shop, name input or game over opens go on here
+    maps = known_ends("maps")
+    longer = {name for name, end in maps.items() if end["before"] in MENU_SCENES}
+    ends = {**{name: end for name, end in maps.items() if name not in longer}, **known_ends("menus")}
+    for scenario in map_walks(data, ends):
+        if scenario["name"] in longer:
+            result.append({**scenario, "name": scenario["name"] + "-on"})
+    return result
+
+
 def scenarios(data, name="all"):
     if name == "maps":
-        return map_walks(data)
+        return map_walks(data, known_ends("maps"))
+    if name == "menus":
+        return menu_walks(data)
     result = []
 
     def add(name, game, args, presses, last, menu=None):
@@ -439,9 +467,12 @@ def trim_all(all_scenarios, set_name, options):
     known = ends.setdefault(set_name, {})
     found = {}
     for scenario in all_scenarios:
+        if set_name == "menus" and not scenario["name"].endswith("-on"):
+            continue  # walker.py ends these itself
         path = Path(options.out) / scenario["name"] / "trace.txt"
-        planned = int(scenario["log"].split()[-1])
-        end = field_end(path, planned, options.why) if path.exists() else None
+        planned = int(scenario["log"].split()[-1].split(",")[0])
+        allowed = MENU_SCENES if set_name == "menus" else ()
+        end = field_end(path, planned, options.why, allowed) if path.exists() else None
         if end:
             found[scenario["name"]] = end
     known.update(found)
@@ -450,8 +481,9 @@ def trim_all(all_scenarios, set_name, options):
     return 0
 
 
-def field_end(path, planned, why):
+def field_end(path, planned, why, allowed=()):
     """Where a walk has to end so that no other scene appears and the engine does not crash. None: where it ends now.
+    allowed: scenes beside the map that may appear.
     planned: the frame counter where it ends now. The counter stands still during transitions, and events can start
     one after the other for ever. Such a walk only costs time."""
     last = frames = 0
@@ -466,7 +498,7 @@ def field_end(path, planned, why):
             last = max(last, int(scene.group(2) or 0))
             if frames > planned + SPARE_FRAMES:
                 return {"last": last, "before": "one transition after the other"}
-        elif scene.group(1) not in (*BEFORE_MAP, "Null"):
+        elif scene.group(1) not in (*BEFORE_MAP, "Null", *allowed):
             why = scene.group(1)
             break
     # The last lines are missing in the file when the program is stopped

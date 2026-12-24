@@ -70,7 +70,7 @@ fn charset_image(variant: usize) -> Vec<u8> {
 }
 
 /// Chipset 1 and 2 with images. Some tiles are above the characters.
-fn with_images(ldb_id: i32) -> Database {
+pub(super) fn with_images(ldb_id: i32) -> Database {
     let mut database = database_of(ldb_id);
     let passages = |count, step| {
         let above = |index| match index % step {
@@ -108,7 +108,7 @@ fn with_images(ldb_id: i32) -> Database {
     database
 }
 
-fn images() -> Vec<(&'static str, Vec<u8>)> {
+pub(super) fn images() -> Vec<(&'static str, Vec<u8>)> {
     let panorama = |size, variant| squares(size, 20, variant, |_, _| false);
     vec![
         ("ChipSet/tiles1.png", chipset_image(1)),
@@ -123,7 +123,7 @@ fn images() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 /// A map with all kinds of tiles
-fn mixed_map(width: i32, height: i32, events: Vec<Event>) -> lcf::Map {
+pub(super) fn mixed_map(width: i32, height: i32, events: Vec<Event>) -> lcf::Map {
     let mut map = map_of_size(width, height, events);
     let place = |at: usize| mix(at % width as usize, at / width as usize, 77);
     for (at, tile) in map.lower_layer.iter_mut().enumerate() {
@@ -147,13 +147,13 @@ fn mixed_map(width: i32, height: i32, events: Vec<Event>) -> lcf::Map {
 }
 
 /// An event that runs once in parallel
-fn script(id: i32, mut commands: Vec<EventCommand>) -> Event {
+pub(super) fn script(id: i32, mut commands: Vec<EventCommand>) -> Event {
     commands.push(command(EventCommand::ERASE_EVENT, &[]));
     event(id, 0, 0, EventPage::TRIGGER_PARALLEL, commands)
 }
 
 /// A character of the charset, `change` for the rest
-fn person(id: i32, x: i32, y: i32, change: impl Fn(&mut EventPage)) -> Event {
+pub(super) fn person(id: i32, x: i32, y: i32, change: impl Fn(&mut EventPage)) -> Event {
     let mut event = event(id, x, y, EventPage::TRIGGER_ACTION, vec![]);
     let page = &mut event.pages[0];
     page.character_name = "people".into();
@@ -164,7 +164,7 @@ fn person(id: i32, x: i32, y: i32, change: impl Fn(&mut EventPage)) -> Event {
 }
 
 /// The start of the party, with the airship at the same place
-fn start_at(x: i32, y: i32) -> TreeMap {
+pub(super) fn start_at(x: i32, y: i32) -> TreeMap {
     let mut tree = tree();
     (tree.start.party_x, tree.start.party_y) = (x, y);
     tree.start.airship_map_id = 1;
@@ -173,13 +173,13 @@ fn start_at(x: i32, y: i32) -> TreeMap {
 }
 
 /// `RPG_RT.ini` for a screen of another size
-fn screen_of_size(width: i32, height: i32) -> (&'static str, Vec<u8>) {
+pub(super) fn screen_of_size(width: i32, height: i32) -> (&'static str, Vec<u8>) {
     let ini = format!("[RPG_RT]\nGameTitle=test\nFullPackageFlag=1\nWinW={width}\nWinH={height}\n");
     ("RPG_RT.ini", ini.into_bytes())
 }
 
 /// Around in a circle, `frame` is the number of the first direction.
-fn walk(frame: i32) -> Vec<Button> {
+pub(super) fn walk(frame: i32) -> Vec<Button> {
     let directions = [
         Button::Right,
         Button::Down,
@@ -192,7 +192,7 @@ fn walk(frame: i32) -> Vec<Button> {
     vec![directions[(frame / 90) as usize % 7]]
 }
 
-fn tint(color: [i32; 4], tenths: i32) -> EventCommand {
+pub(super) fn tint(color: [i32; 4], tenths: i32) -> EventCommand {
     let [red, green, blue, gray] = color;
     command(
         EventCommand::TINT_SCREEN,

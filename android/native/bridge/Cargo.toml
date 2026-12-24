@@ -1,0 +1,15 @@
+[package]
+name = "bridge"
+description = "What both libraries need of Java: calls into it, and the folders that Android gives to the app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+easyrpg.workspace = true
+jni.workspace = true
+
+[lints]
+workspace = true

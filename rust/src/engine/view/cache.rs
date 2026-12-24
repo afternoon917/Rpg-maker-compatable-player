@@ -19,7 +19,7 @@ use crate::gfx::rect::Rect;
 pub const DEFAULT_BITMAP: &str = "\x01";
 
 /// The system graphic for games without one (`default_graphics.h`)
-static SYSTEM_PNG: &[u8] = include_bytes!("../font/system.png");
+pub static SYSTEM_PNG: &[u8] = include_bytes!("../font/system.png");
 
 /// Microseconds of one frame
 const FRAME_TIME: u64 = 16_666;

@@ -15,7 +15,9 @@ use crate::engine::constants::ConstantOverrides;
 use crate::engine::env::{Env, GameConfig, Language, engine_type};
 use crate::engine::font::FontAssets;
 use crate::engine::output::{self, Message};
-use crate::files::{self, Entry, Extensions, GameFiles, Rtp, Stream, View, path};
+use crate::files::{
+    self, Entry, Extensions, GameFiles, Rtp, SaveFolder, Storages, Stream, View, path,
+};
 use crate::lcf::{Database, TreeMap};
 use crate::text::detect::detect_database_encodings;
 use crate::text::{Encoding, Ini};
@@ -31,8 +33,6 @@ pub struct GameSetup {
     /// With configuration, database, map tree, encoding, sizes and constants
     pub env: Env,
     pub files: GameFiles,
-    /// The folder with the saved games has at least one
-    pub has_savegame: bool,
     /// Logos of the game after the one of EasyRPG: `Logo/LOGO1` to `LOGO99` or, without that
     /// folder, those of `RPG_RT.exe`
     pub extra_logos: Vec<Vec<u8>>,
@@ -54,7 +54,6 @@ impl GameSetup {
                 encoding,
             ),
             files: GameFiles::new(View::disk(None)),
-            has_savegame: false,
             extra_logos: Vec::new(),
             title: String::new(),
             messages: Vec::new(),
@@ -70,6 +69,9 @@ pub struct Folders {
     pub save: Option<View>,
     /// `None` for `Language` in that of the game
     pub language: Option<View>,
+    /// For an app with settings for it: has the RTP in `2000` and `2003`. The command line and
+    /// the environment do not count then (`filefinder_rtp.cpp`).
+    pub rtp: Option<View>,
 }
 
 impl Folders {
@@ -77,14 +79,18 @@ impl Folders {
     /// folder, which an app on Android may not open.
     ///
     /// `Err` has the text of the `Output::Error` of the original, as in [`load`].
-    pub fn open(command_line: &CommandLine, game: Option<View>) -> Result<Self, String> {
+    pub fn open(
+        command_line: &CommandLine,
+        game: Option<View>,
+        storages: &Storages,
+    ) -> Result<Self, String> {
         // Those of a game before this one
         output::take_messages();
         let open = |option, folder: &Option<String>| {
             let Some(folder) = folder else {
                 return Ok(None);
             };
-            let view = View::disk(None).enter(&path::canonical(folder));
+            let view = storages.enter(folder);
             view.map(Some)
                 .ok_or_else(|| format!("Invalid {option} {folder}"))
         };
@@ -99,6 +105,7 @@ impl Folders {
             game,
             save: open("--save-path", &command_line.save_path)?,
             language: open("--language-path", &command_line.language_path)?,
+            rtp: None,
         })
     }
 }
@@ -131,13 +138,13 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
 
     let encoding = find_encoding(&folder, &extensions, &command_line.encoding)?;
     let languages = find_languages(&folder, folders.language);
-    let save_folder = match folders.save {
+    let save = match folders.save {
         Some(folder) if folder.archive().is_some() => {
             let path = folder.full_path();
             return Err(format!("{path} is not a valid save path (not writable)"));
         }
-        Some(folder) => Some(folder),
-        None => save_folder(&folder),
+        Some(folder) => SaveFolder::new(folder),
+        None => SaveFolder::of_game(&folder),
     };
     let (db, tree) = load_database(&folder, &extensions, encoding)?;
     let ini = read_ini(&folder, "RPG_RT.ini");
@@ -185,16 +192,15 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     let names_size = |name| ini.get("RPG_RT", name).is_some();
     env.has_custom_resolution = names_size("WinW") || names_size("WinH");
 
-    let has_savegame = save_folder.is_some_and(|folder| has_savegame(&folder));
     let mut files = GameFiles::new(folder);
+    files.save = save;
     let exfont = find_exfont(&files, &env.config.engine_path);
-    if let Some(rtp) = find_rtp(command_line, &ini, env.is_rpg2k()) {
+    if let Some(rtp) = find_rtp(command_line, folders.rtp, &ini, env.is_rpg2k()) {
         files.set_rtp(rtp);
     }
     env.fonts = Rc::new(FontAssets::new(exfont));
     Ok(GameSetup {
         env,
-        has_savegame,
         extra_logos: load_logos(&files),
         title,
         messages,
@@ -202,9 +208,15 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     })
 }
 
-/// The RTP in the folders of the command line, then of the environment. Each can be a list.
-/// The usual folders of a system, which the original also tries, are missing here.
-fn find_rtp(command_line: &CommandLine, ini: &Ini, is_rpg2k: bool) -> Option<Rtp> {
+/// The RTP in the folder of the app, else in those of the command line, then of the
+/// environment. Each can be a list. The usual folders of a system, which the original also
+/// tries, are missing here.
+fn find_rtp(
+    command_line: &CommandLine,
+    of_app: Option<View>,
+    ini: &Ini,
+    is_rpg2k: bool,
+) -> Option<Rtp> {
     if command_line.no_rtp {
         return None;
     }
@@ -212,11 +224,21 @@ fn find_rtp(command_line: &CommandLine, ini: &Ini, is_rpg2k: bool) -> Option<Rtp
         true => ("2000", "RPG2K_RTP_PATH"),
         false => ("2003", "RPG2K3_RTP_PATH"),
     };
+    let is_full_package = ini.get("RPG_RT", "FullPackageFlag") == Some(b"1");
+    if let Some(folder) = of_app {
+        return Rtp::new(folder.subfolder(version), version, is_full_package);
+    }
     let variables = [variable, "RPG_RTP_PATH"].map(|name| std::env::var(name).ok());
     let lists = [command_line.rtp_path.clone()].into_iter().chain(variables);
     let lists = lists.flatten().collect::<Vec<_>>().join(";");
     let folders = lists.split([':', ';']).filter(|folder| !folder.is_empty());
-    let is_full_package = ini.get("RPG_RT", "FullPackageFlag") == Some(b"1");
+    let folders = folders.filter_map(|folder| {
+        let view = View::disk(None).enter(&path::canonical(folder));
+        if view.is_none() {
+            output::debug(format_args!("No RTP in {folder}"));
+        }
+        view
+    });
     Rtp::new(folders, version, is_full_package)
 }
 
@@ -370,12 +392,14 @@ fn find_languages(
             folder: folder.clone(),
             name: value("Name").unwrap_or_else(|| folder.clone()),
             description: value("Description").unwrap_or_default(),
+            term: value("Term").unwrap_or_default(),
         };
         if folder != "default" || ini.is_none() {
             languages.push(language);
             continue;
         }
         default_language.name = language.name;
+        default_language.term = language.term;
         if !language.description.is_empty() {
             default_language.description = language.description;
         }
@@ -485,22 +509,4 @@ fn detect_patches(config: &mut GameConfig, folder: &View) {
     }
     // The first map of these games is their title
     config.new_game |= config.patch_better_aep != 0;
-}
-
-/// `FileFinder::Save` without `--save-path`: the folder of the game or, if that is in an
-/// archive, one beside the archive. `None` if it does not exist yet.
-pub fn save_folder(folder: &View) -> Option<View> {
-    match folder.archive() {
-        None => Some(folder.clone()),
-        Some((archive, rest)) => {
-            let path = path::join(&format!("{archive}.save"), &rest);
-            View::disk(None).enter(&path)
-        }
-    }
-}
-
-/// `FileFinder::HasSavegame`
-fn has_savegame(folder: &View) -> bool {
-    let is_there = |number| folder.find(&format!("Save{number:02}.lsd"), &[]).is_some();
-    (1..=15).any(is_there)
 }

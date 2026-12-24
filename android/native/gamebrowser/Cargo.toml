@@ -10,5 +10,11 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[dependencies]
+bridge.workspace = true
+easyrpg.workspace = true
+flate2 = "1.1"
+jni.workspace = true
+
 [lints]
 workspace = true

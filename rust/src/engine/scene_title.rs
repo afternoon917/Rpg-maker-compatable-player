@@ -3,7 +3,9 @@
 use super::env::SCREEN_SIZE;
 use super::game::Game;
 use super::input::Button;
-use super::scene::{self, SceneKind};
+use super::player_settings::Resolution;
+use super::scene::{self, SceneKind, SceneRequest};
+use super::scene_state::Scene;
 use super::system::{self, Sfx};
 use super::transition::{self, Type};
 use super::view::list::Id;
@@ -13,25 +15,19 @@ use super::view::{self, message_overlay, title};
 use super::{output, program};
 use crate::lcf::BattleCommands;
 
-#[derive(Default)]
 pub struct SceneTitle {
-    /// `restart_title_cache`: a game was started or the language was changed, so everything
-    /// begins anew when the title comes back.
-    pub game_was_started: bool,
-    pub window: Option<TitleWindow>,
-}
-
-/// The commands
-pub struct TitleWindow {
-    pub command: WindowCommand,
-    pub items: Vec<TitleItem>,
+    command: WindowCommand,
+    /// What the commands do
+    items: Vec<TitleItem>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TitleItem {
+enum TitleItem {
     NewGame,
     /// Gray without a saved game
     Load,
+    /// A setting of the player shows it.
+    Settings,
     /// Only with translations
     Language,
     Exit,
@@ -45,40 +41,49 @@ fn is_shown(game: &Game) -> bool {
         && game.start.battle_test.is_none()
 }
 
-pub fn start(game: &mut Game) {
-    system::reset_system_graphic(game);
-    change_resolution(game);
-    if is_shown(game) && !game.start.hide_title {
-        title::create(game);
-        system::bgm_stop(game);
-        let db = game.env.db.clone();
-        system::bgm_play(game, &db.system.title_music);
+impl SceneTitle {
+    pub fn start(game: &mut Game) -> Self {
+        system::reset_system_graphic(game);
+        change_resolution(game);
+        if is_shown(game) && !game.start.hide_title {
+            title::create(game);
+            system::bgm_stop(game);
+            let db = game.env.db.clone();
+            system::bgm_play(game, &db.system.title_music);
+        }
+        let mut items = vec![TitleItem::NewGame, TitleItem::Load];
+        if game.player_settings.settings_in_title {
+            items.push(TitleItem::Settings);
+        }
+        if !game.env.languages.is_empty() && game.player_settings.language_in_title {
+            items.push(TitleItem::Language);
+        }
+        items.push(TitleItem::Exit);
+        let terms = &game.env.db.terms;
+        let names = items.iter().map(|item| match item {
+            TitleItem::NewGame => terms.new_game.clone(),
+            TitleItem::Load => terms.load_game.clone(),
+            TitleItem::Settings => "Settings".into(),
+            // `GetExVocabTranslateTitleText`, without a translation in use
+            TitleItem::Language => match game.env.default_language.term.as_str() {
+                "" => "Language".into(),
+                term => term.into(),
+            },
+            TitleItem::Exit => terms.exit_game.clone(),
+        });
+        let mut command = WindowCommand::new(game, names.collect(), None, None);
+        place_window(game, &mut command.window);
+        if game.files.save.has_savegame() {
+            command.list.set_index(&mut command.window, 1);
+        } else {
+            command.set_enabled(game, 1, false);
+        }
+        if !game.start.hide_title {
+            command.window.open(OPENING_FRAMES);
+        }
+        set_transparency(game, &mut command.window);
+        Self { command, items }
     }
-    // The settings of the player can add their own scene here: M6
-    let mut items = vec![TitleItem::NewGame, TitleItem::Load, TitleItem::Exit];
-    if !game.env.languages.is_empty() {
-        items.insert(2, TitleItem::Language);
-    }
-    let terms = &game.env.db.terms;
-    let names = items.iter().map(|item| match item {
-        TitleItem::NewGame => terms.new_game.clone(),
-        TitleItem::Load => terms.load_game.clone(),
-        TitleItem::Language => "Translate".into(),
-        TitleItem::Exit => terms.exit_game.clone(),
-    });
-    let mut command = WindowCommand::new(game, names.collect(), None, None);
-    place_window(game, &mut command.window);
-    if game.has_savegame {
-        command.list.set_index(&mut command.window, 1);
-    } else {
-        command.set_enabled(game, 1, false);
-    }
-    if !game.start.hide_title {
-        command.window.open(OPENING_FRAMES);
-    }
-    set_transparency(game, &mut command.window);
-    game.scenes.title.window = Some(TitleWindow { command, items });
-    game.view.list.add(Id::TitleWindow);
 }
 
 const OPENING_FRAMES: i32 = 8;
@@ -102,8 +107,15 @@ pub(super) fn set_transparency(game: &Game, window: &mut Window) {
     }
 }
 
-/// `Player::ChangeResolution`: the logo still has the size of a normal game.
+/// `Player::ChangeResolution`: the logo still has the size of a normal game. A game that does
+/// not set its own takes the one of the settings.
 fn change_resolution(game: &mut Game) {
+    let env = &mut game.env;
+    if !env.has_custom_resolution {
+        let resolution = game.player_settings.video.resolution;
+        env.screen_width = resolution.width();
+        env.config.fake_resolution |= resolution != Resolution::Original;
+    }
     let (width, height) = (game.env.screen_width, game.env.screen_height);
     if view::resize_screen(game) {
         let center = |size: i32, usual: i32| ((size - usual) / 2).max(0);
@@ -118,82 +130,86 @@ fn change_resolution(game: &mut Game) {
     }
 }
 
-pub fn continue_(game: &mut Game, previous: SceneKind) {
-    system::reset_system_graphic(game);
-    if game.scenes.title.game_was_started {
-        game.images.clear_all();
-        program::reset_game_objects(game);
-        start(game);
-        game.scenes.title.game_was_started = false;
-    } else if is_shown(game) && !game.start.hide_title {
-        title::create(game);
+impl Scene for SceneTitle {
+    fn window(&self, index: usize) -> Option<&Window> {
+        [&self.command.window].get(index).copied()
     }
-    if previous != SceneKind::Load
-        && !game.start.hide_title
-        && let Some(title) = &mut game.scenes.title.window
-    {
-        title.command.window.open(OPENING_FRAMES);
-    }
-}
 
-pub fn transition_in(game: &mut Game, previous: SceneKind) {
-    if !is_shown(game) {
-        return;
-    }
-    if previous == SceneKind::Load || game.start.hide_title {
-        scene::default_transition_in(game);
-        return;
-    }
-    transition::init_show(game, Type::FadeIn, None);
-}
-
-pub fn update(game: &mut Game) {
-    if let Some(test) = game.start.battle_test.clone() {
-        program::setup_battle_test(game, &test);
-        game.scenes.title.game_was_started = true;
-        return;
-    }
-    if !is_shown(game) {
-        program::setup_new_game(game);
-        if game.env.debug_flag && game.start.hide_title {
-            scene::push(game, SceneKind::Load);
+    fn suspend(&mut self, game: &mut Game, next: SceneKind) {
+        // The other language or font can change all that the title has
+        if matches!(next, SceneKind::Settings | SceneKind::Language) {
+            game.scenes.restart_title = true;
         }
-        return;
+        // Loaded again when the scene comes back
+        game.view.sprites.clear();
     }
-    let Some(mut window) = game.scenes.title.window.take() else {
-        return;
-    };
-    let moved = window.command.update(game);
-    let item = window.items[window.command.list.index as usize];
-    game.scenes.title.window = Some(window);
-    if moved {
-        system::se_play_system(game, Sfx::Cursor);
+
+    fn continue_(&mut self, game: &mut Game, previous: SceneKind) {
+        system::reset_system_graphic(game);
+        if game.scenes.restart_title {
+            game.images.clear_all();
+            program::reset_game_objects(game);
+            *self = Self::start(game);
+            game.view.list.add(Id::Window(0));
+            game.scenes.restart_title = false;
+        } else if is_shown(game) && !game.start.hide_title {
+            title::create(game);
+        }
+        if previous != SceneKind::Load && !game.start.hide_title {
+            self.command.window.open(OPENING_FRAMES);
+        }
     }
-    let shift = game.input.is_triggered(Button::Shift);
-    if game.input.is_triggered(Button::Decision) || (shift && item == TitleItem::Load) {
-        choose(game, item, shift);
+
+    fn transition_in(&mut self, game: &mut Game, previous: SceneKind) {
+        if !is_shown(game) {
+            return;
+        }
+        if previous == SceneKind::Load || game.start.hide_title {
+            scene::default_transition_in(game);
+            return;
+        }
+        transition::init_show(game, Type::FadeIn, None);
+    }
+
+    fn update(&mut self, game: &mut Game) {
+        if let Some(test) = game.start.battle_test.clone() {
+            program::setup_battle_test(game, &test);
+            game.scenes.restart_title = true;
+            return;
+        }
+        if !is_shown(game) {
+            program::setup_new_game(game);
+            if game.env.debug_flag && game.start.hide_title {
+                scene::push(game, SceneRequest::Load);
+            }
+            return;
+        }
+        self.command.update(game);
+        let item = self.items[self.command.list.index as usize];
+        let shift = game.input.is_triggered(Button::Shift);
+        if game.input.is_triggered(Button::Decision) || (shift && item == TitleItem::Load) {
+            let can_load = shift || self.command.is_enabled(1);
+            choose(game, item, can_load);
+        }
     }
 }
 
-/// `CommandNewGame` and the others. `shift` opens the list of saved games also if it is empty.
-fn choose(game: &mut Game, item: TitleItem, shift: bool) {
+/// `CommandNewGame` and the others. With shift the list of saved games opens also if it is empty.
+fn choose(game: &mut Game, item: TitleItem, can_load: bool) {
     if item == TitleItem::NewGame && game.env.tree.start.party_map_id <= 0 {
         output::warning(format_args!("The game has no start location set."));
         return;
     }
-    if item == TitleItem::Load && !game.has_savegame && !shift {
+    if item == TitleItem::Load && !can_load {
         system::se_play_system(game, Sfx::Buzzer);
         return;
     }
     system::se_play_system(game, Sfx::Decision);
     match item {
         TitleItem::NewGame => program::setup_new_game(game),
-        TitleItem::Load => scene::push(game, SceneKind::Load),
-        TitleItem::Language => {
-            // `Suspend`: the other language can change all that the title has
-            game.scenes.title.game_was_started = true;
-            scene::push(game, SceneKind::Language);
-        }
+        TitleItem::Load => scene::push(game, SceneRequest::Load),
+        TitleItem::Settings => scene::push(game, SceneRequest::Settings),
+        TitleItem::Language => scene::push(game, SceneRequest::Language),
         TitleItem::Exit => {
             transition::init_erase(game, Type::FadeOut, None);
             scene::pop(game);

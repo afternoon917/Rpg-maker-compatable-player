@@ -99,6 +99,12 @@ The state that is compared is `save::fill_save`, the same as `FillAll` in
 `reference/host/play.cpp`. Where an object keeps a value in another form it has a `save_data`
 that brings it back (`Interpreter::save_state`, `Event::save_data`).
 
+`save::save` writes this state, with a title for the list of files, through `game.files.save`: a
+`SaveFolder` over the trait `files::Storage`, which writes a whole file or leaves the old one.
+`load::load_savegame` reads it. Each object has a `set_save_data` or `setup_from_save` that takes
+its chunk and makes the hidden values new. A saved game is data of a game like any other: the
+map, the database or the file itself can have changed since it was written.
+
 ## 5. A frame
 
 `program::main_loop` → `scene::main_function` → `program::update` (`Player::Update`):
@@ -138,11 +144,7 @@ The inn and the quick teleport need two waits. What comes after both is kept in
 location` does with the player on board, without any patch; a usual teleport that was reserved
 before it comes back afterwards.
 
-**Scenes.** A command requests one with `scene::set_requested_scene`; the scene changes after the
-frame. The stack is `scenes.stack`; the state of the scenes is in `scenes.map`, `scenes.title`...
-`scenes.shown` is the scene before a change; `start`, `continue_` and the transitions ask for it.
-What a scene draws lives until the next scene is shown, not until the scene leaves the stack:
-`view::list::change_scene` drops it.
+**Scenes.** Section 13.
 
 **Messages.** The window lives in `game.message.window` and is updated by step 2 above.
 Interpreters only ask `message::can_show_message` and `is_message_active`, and hand over a
@@ -183,8 +185,8 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
 
 | stage | what is prepared | what happens now |
 |---|---|---|
-| M4 menus, sound, saving | `SceneKind` has all scenes; `Audio` is one struct with the calls that ask it something | a request for such a scene is accepted, the frame ends as in the original, then the program stops with `report.missing_scene`; the app goes on instead (section 12). Sounds only give their warning. No game can be loaded |
-| M5 battle | `prepare_encounter` takes the random numbers | the scene `Battle` is a missing scene; `game.is_battle_running()` is false |
+| M4-2 sound | `Audio` is one struct with the calls that ask it something; everything that plays a sound calls `system` | sounds only give their warning |
+| M5 battle | `prepare_encounter` takes the random numbers | `Battle` is a missing scene, see `missing_scene`; `game.is_battle_running()` is false |
 | M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
 
 Keep the branches for later stages that the original has in ported functions, for example
@@ -195,9 +197,7 @@ Keep the branches for later stages that the original has in ported functions, fo
 - `grep -rn 'todo!("M4' src` finds functions without a body (also M5 and M6). Nothing reaches
   them yet: each needs a scene or a patch that is missing.
 - `grep -rnw M4 src` also finds the comments at places where a stage adds something.
-- `SceneKind::is_ported` lists the scenes that exist. A new one gets its state in `Scenes` and a
-  branch in each `match` on the kind in `scene.rs`. What a command has to tell it, such as the
-  goods of a shop, becomes a part of `SceneRequest`.
+- `SceneKind::is_ported` tells which scenes exist. Section 13 has the steps to add one.
 - `command_missing` marks commands and operands of M6. The first use of each writes
   `Command ... is not ported yet` to the log. That is no warning: those are on the screen.
 - Some parts of patches do nothing yet and tell nobody: the scripts of the KeyPatch
@@ -209,7 +209,7 @@ code:
 
 | stage | functions |
 |---|---|
-| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle`, `cache::game_over`, most of `view/window_base.rs` (faces, levels, HP, numbers, equipment) |
+| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle`, parameters and equipment in `view/window_base.rs`, `WindowCommandHorizontal`, movement and margins of `Window`, `WindowHelp::set_animation`, text with colors in `WindowHelp` |
 | M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting`, `cache::backdrop`, `battle_charset`, `battle_weapon`, `monster`, `system2` with `set_system2_name`, `priority::for_battle_layer`; in `view/battle_animation.rs` `invert` and `target_offset` for other heights |
 | M6 | `map_data::index_to_chip_id`, `passability::check_way` |
 
@@ -233,6 +233,10 @@ Three ways, from small to large:
    messages. Break a rule once to see that the case notices it: a wait that ends with a button
    hides a wrong duration.
 
+   `testing::save_and_go_on(&case, &moments)` saves the game at some frames in both programs,
+   compares the files byte by byte and goes on with them. Whoever adds a hidden value to an object
+   thinks of what it is after loading, and adds a moment to a case.
+
    If other parts are missing yet, name only your chunks (`Case::chunks`):
 
    | chunk | what |
@@ -248,14 +252,16 @@ Three ways, from small to large:
 
    With `Case::pixels: Some(n)` it also compares the picture of every frame, from the frame
    counter `n` on. The first frame that differs is printed with the rectangle and the number of
-   pixels; `EASYRPG_KEEP_PICTURES=<folder>` keeps both pictures there. `testing::Image` makes
+   pixels; `EASYRPG_KEEP_PICTURES=<folder>` keeps both pictures there, and with
+   `EASYRPG_KEEP_EVERY=10` also every tenth picture, to see what a case plays. `testing::Image` makes
    small PNG, BMP and XYZ files for `Case::files`.
 3. **Whole games**: `headless play --trace` here and in `reference/host`, with the scenarios of
    `reference/scenarios.py` (set `maps`), the random games of `reference/random_maps.py` and
    those with images of `reference/draw_maps.py`. They stop before the first menu or battle, and
    all lines are equal up to there, with the state and with the pictures (`--layers
    state,pixels`). `reference/pixel_diff.py` shows where pictures differ. The README next to this
-   file has the commands. Whoever ports a scene removes the ends that name it, see
+   file has the commands. `--save-frame N` of both programs writes a saved game after frame `N`
+   without a menu, and `--load-game-id` goes on with one. Whoever ports a scene removes the ends that name it, see
    `scenarios.py --help`.
 
 For things that are not in the state (encoding, `RPG_RT.exe`, widths of characters) add a command
@@ -292,7 +298,7 @@ changes its image in `update`, its position in `draw`), so look at both function
 
 `view::draw` takes the `View` out of the game for its time. So a thing gets `&Game` and may change
 itself, but nobody finds `game.view` inside of `draw`. Windows are the exception: they live with
-the state of their scene (`message.window`, `scenes.title.window`), so their `draw` has `&self`,
+the state of their scene (`message.window`, `SceneMenu::command`), so their `draw` has `&self`,
 and they get what they need in `update`.
 
 **The list.** `view.list` has `(z, Id)`; `View::place` tells the `z` and `View::draw` draws what an
@@ -323,7 +329,8 @@ system graphic for its colors, or one plain color.
 
 1. Its file in `view/` with the struct, `new`, `update` if it has one, and `draw`. If it is an
    image with a position, it has a `Sprite`.
-2. A place for it: a field of `View` or of the state of its scene. `view::drop_scene` removes it.
+2. A place for it: a field of `View` or of the state of its scene. `list::change_scene` drops
+   both.
 3. An `Id`, with its lines in `View::place` and `View::draw`, and `is_shared` if needed.
 4. `list.add` where the original makes it.
 5. A case with `pixels`.
@@ -341,6 +348,10 @@ fills `app.devices` (keys that are down, sticks, fingers), calls `app.next_pictu
 picture of the display and shows `app.picture()`. Time is a `Duration` that the platform passes,
 so tests play minutes in no time (`app/tests.rs`).
 
+- **Files.** The platform adds its foreign file systems to `app.storages` (`files::Storage`: folders
+  behind addresses such as `content://`). `files::Folders::open` asks them for each path they know, so
+  the engine sees one kind of folder (`files::View`). A list is asked for once and kept, because each
+  question can cost milliseconds. `app.open_asset` opens a file inside the program (`apk://`).
 - **Time.** `app::clock` decides how many frames a picture gets, with 60 in a second: none, one or
   more. `program::next_frame` plays one, and `view::draw` draws once after the last of them. The
   `headless` program uses `program::main_loop`, which draws every frame; the order of the calls is
@@ -350,6 +361,87 @@ so tests play minutes in no time (`app/tests.rs`).
   replay, which has its own `game.input.source`.
 - **Errors.** `Output::Error` and a panic both end in `App::fail`: a text over the last picture until
   a key is pressed. Nothing of the game runs any more then.
-- **Missing scenes.** The app sets `StartOptions::skip_missing_scenes`. Then `engine::missing_scene`
-  takes the place of each scene that is not ported: a warning, and the player has left it at once.
-  Who ports a scene removes its lines there.
+- **Missing scenes.** The app sets `StartOptions::skip_missing_scenes`. Then a scene does not
+  end the program because it is not finished. `engine::missing_scene` takes the place of battles
+  and of the debug menu: a warning, and the player has left at once.
+
+## 13. Scenes
+
+`scene.rs` has the stack and what goes on between two frames; the trait `Scene` in
+`scene_state.rs` says what a scene can do; each scene is a struct in its file, with its windows
+as fields. `SceneState` is an `enum` of all of them, the macro there writes the `match`. The logo
+and the map are older and have their state in `Scenes`. Small examples: `scene_end.rs`, then
+`scene_menu.rs`.
+
+**What a scene is told** is a variant of `SceneRequest`, the arguments of the constructor in the
+original: `SceneRequest::Skill(ActorChoice::of_party(game, 0))`. Three ways to it:
+
+- a command: `scene::set_requested_scene(game, request)`; the map pushes it after its update;
+- another scene: `scene::push(game, request)`, or `scene::replace` for `Push(.., true)`;
+- `scene::pop`, `pop_until(game, kind)`, `return_to_title` go back.
+
+All of them only change the stack, the rest of the function still runs. So `return` after them
+where the original does.
+
+**The life of a scene**
+
+| when | what |
+|---|---|
+| `push` | the request waits in the `SceneEntry`, no window exists yet |
+| its first frame | `SceneX::start(game, ..)` makes it with its windows |
+| each frame, but not in transitions | `update(game)` |
+| another scene comes on top or it has ended | `suspend(game, next)`, before the first frame of the next scene is drawn |
+| the scenes above it are gone | `continue_(game, previous)` instead of `start` |
+| it has left the stack | it stays in `scenes.ended`, because its windows are drawn until the next scene is shown; `list::change_scene` drops it |
+
+`transition_in` and `transition_out` have the usual fades of 6 frames unless a scene has its own.
+While a function of a scene runs, its state is out of `game`: use `self`, not `game.scenes`.
+The background is black, or the picture of the title for title, settings and languages
+(`view::title`). A picture or another image that is no window goes to `view.sprites` and gets
+`Id::Sprite(number)` in the list.
+
+**Windows.** `Scene::window(index)` lists all windows of the scene, also those that are not
+visible, **in the order of the constructors in the original**: windows have equal `z`, so this is
+the order in which they are drawn. A window that is made later (a list of the settings, for
+example) gets the next number and `view.list.add(Id::Window(number))`; it is drawn while `window`
+returns it.
+
+A window is a struct with `pub window: Window`, `new` (constructor and first `refresh`), `refresh`
+and, if the original has one, `update`. `Window` has place, size, frame, cursor, contents and its
+animations: `draw_text`, `draw_text_in` (aligned in a rectangle), `start_movement`, `margins`.
+`view/window_base.rs` has all that draws something of the game: faces, HP, states, money, names of
+parameters, `item_color`. A window shows the system graphic of its last `update`. Some scenes do
+not update all of their windows; keep that.
+
+**Lists.** `Selectable` is the cursor of a window: `index` (-1 for none), columns, scrolling, keys.
+The window keeps the rows, so both are passed: `list.set_index(&mut window, 0)`,
+`list.item_rect(&window, index)`. In `update` call `list.update_window(&mut window, game)`, it
+also updates the window and plays the sound of the cursor. `Cursor::Large` is for faces. Make the
+contents with `list.create_contents` after `item_max` is known. Which entries are disabled is a
+matter of the window: it draws them with `item_color(false)`, and the scene plays the buzzer.
+
+**Help texts.** The original lets a list call `UpdateHelp` on another window. Here the list
+remembers that and for which entry: after everything that moves the cursor, also `set_index`, call
+`if let Some(index) = list.take_help()` and set the text of the `WindowHelp`. While a list scrolls
+the text is old, and `None` leaves it so; do not use `index` instead. `SetHelpWindow` is
+`list.request_help(&window)`.
+
+**Results for events.** An event that waits for a scene has two ways:
+
+- something that goes on in the scene of the map in a later frame, such as a message or a
+  teleport, is a variant of `scene::Continuation`;
+- a branch that the scene chooses itself (transaction of a shop) is a `BranchTarget`, made by the
+  command and told to the scene, which calls `target.choose(game, branch)`. This has to happen in
+  `suspend`, before the map goes on, so it can be no continuation of the map.
+
+Everything else, such as a new name, is written into the game at once by the scene.
+
+**To add or to fill in a scene**
+
+1. Its file with the struct, `start` and `impl Scene`; its windows in `view/window_*.rs`.
+2. A new one: a variant of `SceneRequest` with what it is told and its line in `kind()`, a line in
+   `scene_state!` and one in `SceneState::start`.
+3. Rules, such as using an item, go to `party.rs` and `actors.rs`, not into the scene.
+4. Cases with pixels: `engine/tests/scene_menu.rs` has a database with names and images for
+   everything that menus show (`menu_database`, `menu_case`) and `presses` for a list of keys.
+   Compare 2000, 2003 and English 2003 (`ENGINES`), and a larger screen once.

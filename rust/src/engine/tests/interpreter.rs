@@ -34,10 +34,8 @@ fn in_engines(
             name: &format!("{name}-{engine}"),
             database: &database,
             maps,
-            tree: case.tree.clone(),
             options: &options,
-            files: case.files.clone(),
-            ..*case
+            ..case.clone()
         })
     };
     engines.iter().copied().map(play).collect()

@@ -4,7 +4,7 @@ EasyRPG Player(RPG Maker 2000/2003 호환 플레이어)의 Android용 엔진을 
 Java 화면과 SDL3는 원본을 그대로 쓰고, 네이티브 라이브러리만 Rust로 바꿉니다.
 
 **아직 게임을 끝까지 할 수 없습니다.** 게임 데이터를 다루는 부분, 맵·이벤트·파티·메시지의 규칙과 그 화면은 Rust로 옮겼습니다(`rust/`).
-시험 앱은 APK에 넣은 게임 하나를 실행해서 제목 화면과 맵을 보여 줍니다. 소리, 메뉴와 저장, 전투, 상점, 패치는 아직 없습니다.
+시험 앱은 휴대폰 폴더에 넣은 게임을 목록에서 골라 실행하고 제목 화면과 맵을 보여 줍니다. 소리, 메뉴와 저장, 전투, 상점, 패치는 아직 없습니다.
 그 밖에 원본과 비교하기 위한 기준 프로그램이 있습니다.
 
 | 폴더 | 내용 |
@@ -24,15 +24,34 @@ cd android
 ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-게임은 ZIP 파일로 묶어 `android/app/src/main/assets/game.zip`에 넣고 빌드합니다. 그러면 앱이 게임 목록 없이 바로 그 게임을 시작합니다.
-ZIP 안에서 게임은 맨 위나 폴더 하나 안에 있으면 됩니다. 휴대폰 폴더에 있는 게임을 목록에서 골라 여는 기능은 아직 없습니다.
+같은 서명으로 계속 업데이트하려면 `TEST_STORE_FILE`, `TEST_STORE_PASSWORD`, `TEST_KEY_ALIAS`를 `-P`로 넘깁니다.
+
+APK에 게임을 함께 넣을 수도 있습니다. 게임은 ZIP 파일로 묶고, ZIP 안에서는 맨 위나 폴더 하나 안에 두면 됩니다.
+두 방법 중 하나를 고르세요. 넣은 파일은 저장소에 올라가지 않습니다.
+
+- `android/app/src/main/assets/games/`에 넣은 파일은 앱이 게임 목록을 처음 열 때 휴대폰의 `games` 폴더로 한 번 복사합니다.
+  그래서 목록에 자기 게임과 함께 나옵니다. 휴대폰에서 지운 게임은 다시 복사하지 않습니다.
+- `android/app/src/main/assets/game.zip`이 있으면 앱이 목록 없이 바로 그 게임만 시작합니다. 게임 하나를 앱으로 만들 때 쓰는 원본의 기능입니다.
+
+## 휴대폰에 게임 넣기
+
+1. 휴대폰의 내장 저장소에 빈 폴더를 하나 만듭니다. 예: `Documents/easyrpg`. Android 11부터는 저장소 맨 위와 다운로드 폴더를 앱에 줄 수 없습니다.
+2. 앱을 처음 켜면 나오는 "EasyRPG 폴더 선택"을 누르고 그 폴더를 고릅니다. 앱이 그 안에 `games`, `rtp`, `saves` 같은 폴더를 만듭니다.
+3. 파일 관리자 앱이나 USB로 연결한 컴퓨터로 게임을 `games`에 넣습니다. 게임 폴더를 통째로 넣어도 되고 ZIP이나 LZH 파일 그대로 넣어도 됩니다.
+   RAR, 7z, EXE는 먼저 풀어야 합니다. 폴더 안에 또 폴더가 있으면 세 단계까지 찾습니다.
+4. 목록에서 게임을 누르면 시작합니다. 앱을 켜 둔 채 게임을 넣었으면 "새로고침"을 누르세요.
+
+- 짧은 한국어·일본어 제목은 깨져 보일 수 있습니다. 게임의 메뉴에서 "게임 언어 선택"으로 언어를 고르면 제목이 바로잡히고, 게임도 그 언어로 읽습니다.
+- RTP(여러 게임이 함께 쓰는 그림과 소리)가 필요한 게임은 RPG Maker 2000용을 `rtp/2000`, 2003용을 `rtp/2003`에 넣어 주세요. 설정의 "EasyRPG 폴더"에서 찾았는지 볼 수 있습니다.
+- 세이브 파일은 그 게임의 폴더 안에 생기고, ZIP이나 LZH로 넣은 게임은 `saves` 안의 같은 이름 폴더에 생깁니다. PC의 세이브 파일도 같은 곳에 두면 읽습니다.
+- 다른 엔진(RPG Maker XP, VX, MV 등)의 게임은 이름만 나오고 실행되지 않습니다.
+- 기록은 `saves/easyrpg-player.log`에 있습니다. `game.zip`을 넣은 앱에서는 휴대폰의 `Android/data/org.easyrpg.player.rust/files/easyrpg-player.log`입니다.
+
+### 지금 되는 것과 안 되는 것
 
 아직 없는 부분은 바로 지나가고, 화면 위쪽에 영어로 알려 줍니다. 메뉴·저장·설정 화면은 곧바로 닫히고, 상점에서는 아무것도 사지 않고 나오며,
 이름은 바뀌지 않습니다. 전투는 이긴 것으로 치지만 경험치와 돈은 받지 않고, 게임 오버가 되면 제목 화면으로 돌아갑니다.
 오류가 나면 빨간 화면에 내용이 나오고, 아무 버튼이나 누르거나 화면을 건드리면 앱이 끝납니다.
-기록은 휴대폰의 `Android/data/org.easyrpg.player.rust/files/easyrpg-player.log`에 있습니다.
-
-같은 서명으로 계속 업데이트하려면 `TEST_STORE_FILE`, `TEST_STORE_PASSWORD`, `TEST_KEY_ALIAS`를 `-P`로 넘깁니다.
 
 ## Rust 엔진 빌드와 검사
 
@@ -43,6 +62,13 @@ cd rust
 cargo build --release                        # rust/target/release/headless가 생김
 cargo test                                   # 자체 테스트
 cargo clippy --all-targets -- -D warnings    # 코드 검사
+```
+
+게임 목록과 휴대폰 폴더를 다루는 부분은 Java를 거칩니다. APK를 한 번 빌드한 뒤 PC에서 휴대폰 없이 검사할 수 있습니다.
+Java 21과 PC용 `libSDL3.so`가 필요하고, `GAME`은 제목 그림이 있는 작은 게임의 폴더입니다.
+
+```sh
+android/native/test/run.sh GAME PATH/libSDL3.so    # 마지막 줄이 All right이면 통과
 ```
 
 ## 원본 엔진과 비교

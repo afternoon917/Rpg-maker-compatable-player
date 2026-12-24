@@ -29,6 +29,81 @@ struct Files {
 }
 
 /// The RTP that are installed, for one version of RPG Maker (`FileFinder_RTP`)
+/// How much of an RTP is in a folder (`RtpHitInfo`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FoundRtp {
+    pub name: &'static str,
+    /// Files that are there, and how many it has
+    pub hits: usize,
+    pub count: usize,
+}
+
+impl FoundRtp {
+    /// Looks which RTP is in a folder. `version` is 2000 or 2003.
+    pub fn detect(folder: &View, version: &str) -> Option<Self> {
+        detect(&known(version), folder).into_iter().next()
+    }
+
+    fn rate(&self) -> f32 {
+        self.hits as f32 / self.count as f32
+    }
+}
+
+fn known(version: &str) -> Vec<Files> {
+    let lines = NAMES.lines().map(|line| line.split('\t'));
+    let known = lines.filter_map(|mut line| {
+        (line.next()? == version).then_some(Files {
+            rtp: line.next()?,
+            folder: line.next()?,
+            names: line.collect(),
+        })
+    });
+    known.collect()
+}
+
+/// The RTP in a folder: the one with the largest part of its files there, or more if they are
+/// equal (`RTP::Detect`).
+fn detect(known: &[Files], view: &View) -> Vec<FoundRtp> {
+    let mut found: Vec<FoundRtp> = Vec::new();
+    for files in known {
+        let index = found.iter().position(|rtp| rtp.name == files.rtp);
+        let index = index.unwrap_or_else(|| {
+            found.push(FoundRtp {
+                name: files.rtp,
+                hits: 0,
+                count: 0,
+            });
+            found.len() - 1
+        });
+        let rtp = &mut found[index];
+        let extensions: &[&str] = match files.folder {
+            "sound" => &[".wav", ".mp3"],
+            "music" => &[".wav", ".mid"],
+            "movie" => &[".avi"],
+            _ => &[".png"],
+        };
+        let names = files.names.iter().filter(|name| !name.is_empty());
+        rtp.count += names.clone().count();
+        let mut misses = 0;
+        for name in names {
+            match view.find(&path::join(files.folder, name), extensions) {
+                Some(_) => rtp.hits += 1,
+                None => misses += 1,
+            }
+            // Not this one
+            if misses > 10 {
+                break;
+            }
+        }
+    }
+    let best = found.iter().map(FoundRtp::rate).fold(0.0, f32::max);
+    found.retain(|rtp| rtp.hits > 0 && rtp.rate() == best);
+    for FoundRtp { name, hits, count } in &found {
+        output::debug(format_args!("RTP is \"{name}\" ({hits}/{count})"));
+    }
+    found
+}
+
 #[derive(Debug)]
 pub struct Rtp {
     version: &'static str,
@@ -46,83 +121,31 @@ pub struct Rtp {
 
 impl Rtp {
     /// `version` is 2000 or 2003. `None` if there is nothing in the folders.
-    pub fn new<'a>(
-        folders: impl Iterator<Item = &'a str>,
+    pub fn new(
+        folders: impl IntoIterator<Item = View>,
         version: &'static str,
         is_full_package: bool,
     ) -> Option<Self> {
-        let lines = NAMES.lines().map(|line| line.split('\t'));
-        let known = lines.filter_map(|mut line| {
-            (line.next()? == version).then_some(Files {
-                rtp: line.next()?,
-                folder: line.next()?,
-                names: line.collect(),
-            })
-        });
         let mut rtp = Self {
             version,
-            known: known.collect(),
+            known: known(version),
             folders: Vec::new(),
             installed: Vec::new(),
             of_game: RefCell::default(),
             is_full_package,
             was_warned: Cell::new(false),
         };
-        for folder in folders {
-            let view = View::disk(None).enter(&path::canonical(folder));
-            let view = view.filter(|view| view.list("").is_some_and(|list| !list.is_empty()));
-            let Some(view) = view else {
-                output::debug(format_args!("No RTP in {folder}"));
+        for view in folders {
+            if view.list("").is_none_or(|list| list.is_empty()) {
+                output::debug(format_args!("No RTP in {}", view.full_path()));
                 continue;
-            };
-            rtp.installed.extend(rtp.detect(&view));
+            }
+            let found = detect(&rtp.known, &view).into_iter();
+            let found = found.map(|found| (found.name, view.clone()));
+            rtp.installed.extend(found);
             rtp.folders.push(view);
         }
         (!rtp.folders.is_empty()).then_some(rtp)
-    }
-
-    /// The RTP in a folder: the one with the largest part of its files there, or more if they
-    /// are equal (`RTP::Detect`).
-    fn detect(&self, view: &View) -> Vec<(&'static str, View)> {
-        let mut found: Vec<(&str, usize, usize)> = Vec::new();
-        for files in &self.known {
-            if !found.iter().any(|(rtp, ..)| *rtp == files.rtp) {
-                found.push((files.rtp, 0, 0));
-            }
-            let (_, hits, count) = found
-                .iter_mut()
-                .find(|(rtp, ..)| *rtp == files.rtp)
-                .unwrap();
-            let extensions: &[&str] = match files.folder {
-                "sound" => &[".wav", ".mp3"],
-                "music" => &[".wav", ".mid"],
-                "movie" => &[".avi"],
-                _ => &[".png"],
-            };
-            let names = files.names.iter().filter(|name| !name.is_empty());
-            *count += names.clone().count();
-            let mut misses = 0;
-            for name in names {
-                match view.find(&path::join(files.folder, name), extensions) {
-                    Some(_) => *hits += 1,
-                    None => misses += 1,
-                }
-                // Not this one
-                if misses > 10 {
-                    break;
-                }
-            }
-        }
-        let rate = |hits, count| hits as f32 / count as f32;
-        let best = found.iter().map(|&(_, hits, count)| rate(hits, count));
-        let best = best.fold(0.0, f32::max);
-        found.retain(|&(_, hits, count)| hits > 0 && rate(hits, count) == best);
-        for (rtp, hits, count) in &found {
-            output::debug(format_args!("RTP is \"{rtp}\" ({hits}/{count})"));
-        }
-        { found.into_iter() }
-            .map(|(rtp, ..)| (rtp, view.clone()))
-            .collect()
     }
 
     fn files(&self, folder: &str) -> impl Iterator<Item = &Files> {

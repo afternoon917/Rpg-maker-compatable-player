@@ -16,9 +16,13 @@
  *   --state-every N    write the save data hashes only every N frames (default: 1)
  *   --max-frames N     stop with exit code 3 after N frames (default: 20000)
  *   --dump-frame N     write FILE.N.xml (state) and FILE.N.ppm (screen); repeatable
+ *   --save-frame N     write FILE.N.lsd, the saved game 1 as after this frame; repeatable
  *   --coverage FILE    event command codes that were executed, with counts
  *   --timing FILE      CPU time per frame in microseconds (not deterministic)
  *   --log FILE         engine log
+ *   --follow           one line per frame on standard output, written at once: what a program that
+ *                      plays the game needs to choose its next buttons (reference/walker.py). It can
+ *                      give them one line at a time when --replay-input names a pipe.
  */
 #include "host.h"
 #include "platform/libretro/ui.h"
@@ -29,6 +33,8 @@
 #include "game_battle.h"
 #include "game_enemy.h"
 #include "game_enemyparty.h"
+#include "game_interpreter_map.h"
+#include "game_message.h"
 #include "game_map.h"
 #include "game_party.h"
 #include "game_pictures.h"
@@ -45,6 +51,8 @@
 #include "player.h"
 #include "rand.h"
 #include "scene.h"
+#include "scene_name.h"
+#include "scene_save.h"
 #include <lcf/lsd/reader.h>
 #include <lcf/rpg/save.h>
 
@@ -238,10 +246,49 @@ void Dump(int frame) {
 	}
 }
 
+// As if the player had opened the menu to save, but without a sound or a scene.
+void SaveGame(int frame) {
+	if (!Main_Data::game_player || !Scene::Find(Scene::Map)) return;
+	std::ofstream lsd(trace_path + "." + std::to_string(frame) + ".lsd", std::ios::binary);
+	Scene_Save::Save(lsd, 1, true);
+}
+
 int64_t CpuUsec() {
 	timespec ts;
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
 	return ts.tv_sec * 1000000ll + ts.tv_nsec / 1000;
+}
+
+// The page of the keyboard that the name input shows, which the scene keeps to itself and its heirs
+struct NamePage : Scene_Name {
+	static int Of(Scene& scene) { return static_cast<Scene_Name&>(scene).*(&NamePage::layout_index); }
+};
+
+// Scene (with the page for the name input), frame counter, map:x,y, is something running on the map, gold, items as id:count and
+// for every actor of the party id/hp/sp/level/skills/equipment/states.
+void Follow(int frame) {
+	std::printf("%d %s", frame, Scene::instance ? Scene::scene_names[Scene::instance->type] : "-");
+	if (Scene::instance && Scene::instance->type == Scene::Name) std::printf(":%d", NamePage::Of(*Scene::instance));
+	std::printf(" %d", Main_Data::game_system ? Main_Data::game_system->GetFrameCounter() : -1);
+	if (Main_Data::game_system && Main_Data::game_player && Scene::Find(Scene::Map)) {
+		const bool busy = Game_Message::IsMessageActive() || Game_Map::GetInterpreter().IsRunning();
+		std::printf(" %d:%d,%d %d %d ", Game_Map::GetMapId(), Main_Data::game_player->GetX(), Main_Data::game_player->GetY(),
+			static_cast<int>(busy), Main_Data::game_party->GetGold());
+		std::vector<int> items;
+		Main_Data::game_party->GetItems(items);
+		std::printf("I");
+		for (int id : items) std::printf("%d:%d,", id, Main_Data::game_party->GetItemCount(id));
+		for (auto* a : Main_Data::game_party->GetActors()) {
+			std::printf(" A%d/%d/%d/%d/", a->GetId(), a->GetHp(), a->GetSp(), a->GetLevel());
+			for (int id : a->GetSkills()) std::printf("%d,", id);
+			std::printf("/");
+			for (int i = 1; i <= 5; ++i) std::printf("%d,", a->GetEquipment(i) ? a->GetEquipment(i)->ID : 0);
+			std::printf("/");
+			for (int id : a->GetInflictedStates()) std::printf("%d,", id);
+		}
+	}
+	std::printf("\n");
+	std::fflush(stdout);
 }
 
 // Also runs when the engine ends the process itself after a fatal error.
@@ -253,6 +300,8 @@ void Finish() {
 		std::ofstream out(coverage_path);
 		for (auto& [code, n] : coverage) out << code << ' ' << n << '\n';
 	}
+	// The player has made an empty configuration file there
+	unlink((std::string(config_dir) + "/config.ini").c_str());
 	rmdir(config_dir);
 }
 
@@ -264,7 +313,8 @@ int Usage(const char* why) {
 
 int PlayMain(int argc, char** argv) {
 	int max_frames = 20000;
-	std::set<int> dumps;
+	bool follow = false;
+	std::set<int> dumps, saves;
 	std::vector<std::string> args{"easyrpg-player"};
 	for (int i = 0; i < argc; ++i) {
 		std::string a = argv[i];
@@ -281,9 +331,11 @@ int PlayMain(int argc, char** argv) {
 		else if (a == "--state-every") state_every = std::max(1, std::atoi(value().c_str()));
 		else if (a == "--max-frames") max_frames = std::atoi(value().c_str());
 		else if (a == "--dump-frame") dumps.insert(std::atoi(value().c_str()));
+		else if (a == "--save-frame") saves.insert(std::atoi(value().c_str()));
 		else if (a == "--coverage") coverage_path = value();
 		else if (a == "--timing") timing.open(value());
 		else if (a == "--log") log_out.open(value());
+		else if (a == "--follow") follow = true;
 		else args.push_back(a);
 	}
 	if (trace_path.empty()) return Usage("--trace is required");
@@ -291,9 +343,16 @@ int PlayMain(int argc, char** argv) {
 	if (!trace) return Usage("cannot write the trace file");
 
 	// An empty configuration folder of its own keeps the user's settings out.
-	if (!mkdtemp(config_dir)) return Usage("cannot create a configuration folder");
 	std::atexit(Finish);
-	args.insert(args.end(), {"--config-path", config_dir, "--no-audio", "--no-log-color"});
+	if (std::find(args.begin(), args.end(), "--config-path") == args.end()) {
+		if (!mkdtemp(config_dir)) return Usage("cannot create a configuration folder");
+		args.insert(args.end(), {"--config-path", config_dir});
+	}
+	// --audio keeps the sound, for the settings of the audio
+	auto audio = std::find(args.begin(), args.end(), "--audio");
+	if (audio != args.end()) args.erase(audio);
+	else args.push_back("--no-audio");
+	args.push_back("--no-log-color");
 
 	LibretroUi::environ_cb = Environment;
 	LibretroUi::input_poll_cb = InputPoll;
@@ -324,8 +383,10 @@ int PlayMain(int argc, char** argv) {
 		if (layer_state) TraceState(frame);
 		if (layer_pixels) TracePixels();
 		trace << '\n';
+		if (follow) Follow(frame);
 		if (timing) timing << frame << ' ' << Scene::scene_names[Scene::instance->type] << ' ' << used << '\n';
 		if (dumps.count(frame)) Dump(frame);
+		if (saves.count(frame)) SaveGame(frame);
 	}
 	trace << "END " << frame << '\n';
 	Finish();

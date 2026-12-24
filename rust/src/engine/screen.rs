@@ -54,6 +54,8 @@ impl Particle {
 #[derive(Default)]
 pub struct Screen {
     pub data: SaveScreen,
+    /// These two are not saved. In a loaded game a flash that repeats goes on without a color;
+    /// the original has any numbers here then.
     pub flash_sat: i32,
     pub flash_period: i32,
     pub particles: Vec<Particle>,
@@ -172,6 +174,12 @@ fn cancel_battle_animation(game: &mut Game) {
     let animation = screen.animation.take();
     screen.data.battleanim_frame = animation.map_or(0, |animation| animation.num_frames);
     screen.data.battleanim_active = false;
+}
+
+/// `SetSaveData`
+pub fn set_save_data(game: &mut Game, save: SaveScreen) {
+    cancel_battle_animation(game);
+    game.screen.data = save;
 }
 
 /// `InitGraphics`, at the start of a map scene

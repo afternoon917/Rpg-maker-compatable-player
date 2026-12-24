@@ -1,13 +1,15 @@
 //! Thin safe layer over the parts of SDL3 the app needs, see `src/platform/sdl/sdl3_ui.cpp`.
 
 use std::ffi::{CStr, CString, c_int, c_void};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::marker::PhantomData;
-use std::ptr;
+use std::ptr::{self, NonNull};
 use std::time::Duration;
 
-use easyrpg::app::config::{Scaling, VideoConfig};
 use easyrpg::app::devices::Devices;
 use easyrpg::app::layout;
+use easyrpg::engine::player_settings::{Scaling, VideoSettings};
+use easyrpg::files::{Packed, Stream};
 use easyrpg::gfx::bitmap::Bitmap;
 use sdl3_sys::everything as ffi;
 
@@ -39,6 +41,8 @@ pub struct Screen {
     is_lost: bool,
     /// Showing a picture waits for the display.
     pub is_synchronized: bool,
+    /// What the settings wanted when `is_synchronized` was set
+    wants_vsync: bool,
     // SDL video functions must stay on the thread that created the window.
     _not_send: PhantomData<*mut ()>,
 }
@@ -69,27 +73,59 @@ pub fn log(message: &str) {
     unsafe { ffi::SDL_Log(c"%s".as_ptr(), message.as_ptr()) };
 }
 
-/// Reads a whole file. On Android a path without a slash in front is that of an asset in the
-/// APK.
-pub fn read_file(path: &str) -> Option<Vec<u8>> {
+/// An open file of SDL
+#[derive(Debug)]
+struct Asset(NonNull<ffi::SDL_IOStream>);
+
+/// Opens a file. On Android a path without a slash in front is that of an asset in the APK.
+pub fn open_file(path: &str) -> Option<Stream> {
     let path = CString::new(path).ok()?;
-    // SAFETY: the stream is checked, used only here and closed once. SDL writes at most the
-    // given number of bytes into the vector, which is that long.
-    unsafe {
-        let stream = ffi::SDL_IOFromFile(path.as_ptr(), c"rb".as_ptr());
-        if stream.is_null() {
-            return None;
+    // SAFETY: both are C strings that outlive the call.
+    let file = unsafe { ffi::SDL_IOFromFile(path.as_ptr(), c"rb".as_ptr()) };
+    Some(Stream::from_app(Asset(NonNull::new(file)?)))
+}
+
+impl Packed for Asset {}
+
+impl Read for Asset {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let (file, size) = (self.0.as_ptr(), buffer.len());
+        // SAFETY: the file is open until the drop, and SDL writes at most `size` bytes.
+        let count = unsafe { ffi::SDL_ReadIO(file, buffer.as_mut_ptr().cast(), size) };
+        // SAFETY: as above
+        let status = unsafe { ffi::SDL_GetIOStatus(file) };
+        if count == 0 && status == ffi::SDL_IO_STATUS_ERROR {
+            return Err(io::Error::other(last_error()));
         }
-        let size = usize::try_from(ffi::SDL_GetIOSize(stream)).unwrap_or(0);
-        let mut bytes = vec![0; size];
-        let read = ffi::SDL_ReadIO(stream, bytes.as_mut_ptr().cast::<c_void>(), size);
-        ffi::SDL_CloseIO(stream);
-        (read == size).then_some(bytes)
+        Ok(count)
+    }
+}
+
+impl Seek for Asset {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let (offset, start) = match position {
+            SeekFrom::Start(offset) => {
+                let offset = i64::try_from(offset).map_err(io::Error::other)?;
+                (offset, ffi::SDL_IO_SEEK_SET)
+            }
+            SeekFrom::Current(offset) => (offset, ffi::SDL_IO_SEEK_CUR),
+            SeekFrom::End(offset) => (offset, ffi::SDL_IO_SEEK_END),
+        };
+        // SAFETY: the file is open until the drop.
+        let position = unsafe { ffi::SDL_SeekIO(self.0.as_ptr(), offset, start) };
+        u64::try_from(position).map_err(|_| io::Error::other(last_error()))
+    }
+}
+
+impl Drop for Asset {
+    fn drop(&mut self) {
+        // SAFETY: it was open until now.
+        unsafe { ffi::SDL_CloseIO(self.0.as_ptr()) };
     }
 }
 
 impl Screen {
-    pub fn new(title: &str, config: &VideoConfig) -> Result<Self, String> {
+    pub fn new(title: &str, config: &VideoSettings) -> Result<Self, String> {
         // SAFETY: called on the SDL main thread, before any other SDL function.
         let started = unsafe { ffi::SDL_Init(ffi::SDL_INIT_VIDEO) };
         check(started, "video start-up")?;
@@ -101,6 +137,7 @@ impl Screen {
             is_fullscreen: false,
             is_lost: false,
             is_synchronized: false,
+            wants_vsync: false,
             _not_send: PhantomData,
         };
         let title = c_string(title);
@@ -118,7 +155,7 @@ impl Screen {
         Ok(screen)
     }
 
-    fn create_renderer(&mut self, config: &VideoConfig) -> Result<(), String> {
+    fn create_renderer(&mut self, config: &VideoSettings) -> Result<(), String> {
         // SAFETY: the window exists. The old pointers are null, which SDL ignores, or were
         // created here, and are replaced at once.
         unsafe {
@@ -129,12 +166,19 @@ impl Screen {
             self.renderer = ffi::SDL_CreateRenderer(self.window, ptr::null());
             check(!self.renderer.is_null(), "renderer")?;
             self.is_lost = false;
-            self.is_synchronized = config.vsync && ffi::SDL_SetRenderVSync(self.renderer, 1);
+            self.set_vsync(config.vsync);
             // Black until the first picture is there
             ffi::SDL_RenderClear(self.renderer);
             ffi::SDL_RenderPresent(self.renderer);
         }
         Ok(())
+    }
+
+    fn set_vsync(&mut self, vsync: bool) {
+        self.wants_vsync = vsync;
+        // SAFETY: the renderer exists.
+        let done = unsafe { ffi::SDL_SetRenderVSync(self.renderer, c_int::from(vsync)) };
+        self.is_synchronized = vsync && done;
     }
 
     fn create_texture(&mut self, width: i32, height: i32) -> Result<(), String> {
@@ -156,9 +200,12 @@ impl Screen {
 
     /// `UpdateDisplay`: shows a finished picture. With `is_synchronized` it waits for the
     /// display.
-    pub fn show(&mut self, picture: &Bitmap, config: &VideoConfig) -> Result<(), String> {
+    pub fn show(&mut self, picture: &Bitmap, config: &VideoSettings) -> Result<(), String> {
         if self.is_lost {
             self.create_renderer(config)?;
+        }
+        if self.wants_vsync != config.vsync {
+            self.set_vsync(config.vsync);
         }
         let size = (picture.width(), picture.height());
         if self.texture_size != size {

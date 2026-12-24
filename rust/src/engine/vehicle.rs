@@ -207,6 +207,15 @@ pub fn play_bgm(game: &mut Game, which: VehicleType) {
     system::bgm_play(game, &music);
 }
 
-pub fn set_save_data(_game: &mut Game, _which: VehicleType, _save: SaveVehicleLocation) {
-    todo!("M4: game_vehicle.cpp SetSaveData")
+pub fn set_save_data(game: &mut Game, which: VehicleType, save: SaveVehicleLocation) {
+    let data = &mut game.map.vehicles[which as usize].data;
+    *data = save;
+    // Old saved games of EasyRPG do not have it
+    data.vehicle = which.number();
+    let name = match which {
+        VehicleType::Boat => "Vehicle Boat",
+        VehicleType::Ship => "Vehicle Ship",
+        VehicleType::Airship => "Vehicle Airship",
+    };
+    data.base.sanitize(name);
 }

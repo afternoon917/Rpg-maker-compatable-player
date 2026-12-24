@@ -35,7 +35,7 @@ fn wallpaper(width: usize, height: usize) -> Image {
     })
 }
 
-fn picture_files<'a>() -> Vec<(&'a str, Vec<u8>)> {
+pub(super) fn picture_files<'a>() -> Vec<(&'a str, Vec<u8>)> {
     vec![
         ("Picture/small.png", pattern(47, 32).png()),
         ("Picture/large.png", pattern(400, 300).png()),
@@ -44,7 +44,7 @@ fn picture_files<'a>() -> Vec<(&'a str, Vec<u8>)> {
     ]
 }
 
-fn show(name: &str, parameters: &[i32]) -> EventCommand {
+pub(super) fn show(name: &str, parameters: &[i32]) -> EventCommand {
     text_command(SHOW, 0, name, parameters)
 }
 
@@ -219,7 +219,7 @@ impl Picture2003E {
     }
 }
 
-const ENGLISH_2003: &[&str] = &["--engine", "rpg2k3e"];
+pub(super) const ENGLISH_2003: &[&str] = &["--engine", "rpg2k3e"];
 
 /// Animated and fixed frames of a sheet, and frames that do not exist
 #[test]
@@ -571,7 +571,7 @@ fn from_the_logo_to_a_small_game() {
     });
 }
 
-fn cell(cell_id: i32, x: i32, y: i32) -> AnimationCellData {
+pub(super) fn cell(cell_id: i32, x: i32, y: i32) -> AnimationCellData {
     AnimationCellData {
         cell_id,
         x,
@@ -581,7 +581,7 @@ fn cell(cell_id: i32, x: i32, y: i32) -> AnimationCellData {
 }
 
 /// Six frames with several cells: zoom, tone, transparency, gaps, and flashes
-fn animation(id: i32, name: &str) -> Animation {
+pub(super) fn animation(id: i32, name: &str) -> Animation {
     let tinted = |tone: [i32; 4], cell| AnimationCellData {
         tone_red: tone[0],
         tone_green: tone[1],

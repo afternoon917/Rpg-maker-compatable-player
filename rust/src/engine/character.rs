@@ -306,7 +306,7 @@ impl SaveMapEventBase {
 }
 
 /// `name` is the text before the chunk in the warning, such as `Event 5`.
-fn sanitize_move_route(name: &str, route: &MoveRoute, index: &mut i32, chunk: &str) {
+pub fn sanitize_move_route(name: &str, route: &MoveRoute, index: &mut i32, chunk: &str) {
     let count = route.move_commands.len() as i32;
     if !(0..=count).contains(index) {
         *index = count;

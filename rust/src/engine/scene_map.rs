@@ -7,7 +7,7 @@ use super::async_op::{AsyncOp, MapUpdateAsyncContext, SuspendedAt};
 use super::game::Game;
 use super::input::Button;
 use super::player::{TeleportTarget, TeleportType};
-use super::scene::{self, Continuation, SceneKind, async_next};
+use super::scene::{self, Continuation, SceneKind, SceneRequest, async_next};
 use super::system::{self, Bgm, SystemTransition};
 use super::transition::{self, Type};
 use super::view::spriteset_map;
@@ -26,7 +26,7 @@ pub struct TeleportParams {
 /// A new one for each `push`
 #[derive(Debug, Default)]
 pub struct SceneMap {
-    /// Number of the saved game that was loaded, 0 for a new game. M4
+    /// Number of the saved game that was loaded, 0 for a new game
     pub from_save_id: i32,
     pub screen_erased_by_event: bool,
     pub inn_started: bool,
@@ -193,19 +193,19 @@ pub fn update_stage2(game: &mut Game) {
 
 /// Changes to the scene that a command or a key wants.
 pub fn update_scene_calling(game: &mut Game) {
-    let mut call = game.scenes.take_requested_scene(THIS).map(|call| call.kind);
-    let mut or_key = |button: Button, kind: SceneKind| {
+    let mut call = game.scenes.take_requested_scene(THIS);
+    let mut or_key = |button: Button, request: SceneRequest| {
         if call.is_none() && game.input.is_triggered(button) {
-            call = Some(kind);
+            call = Some(request);
         }
     };
-    or_key(Button::SettingsMenu, SceneKind::Settings);
+    or_key(Button::SettingsMenu, SceneRequest::Settings);
     if game.env.debug_flag {
-        or_key(Button::DebugMenu, SceneKind::Debug);
-        or_key(Button::DebugSave, SceneKind::Save);
+        or_key(Button::DebugMenu, SceneRequest::Debug);
+        or_key(Button::DebugSave, SceneRequest::Save);
     }
-    if let Some(kind) = call {
-        scene::push(game, kind);
+    if let Some(request) = call {
+        scene::push(game, request);
     }
 }
 

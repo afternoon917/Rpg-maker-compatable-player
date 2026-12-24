@@ -6,7 +6,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
-import android.util.Log;
 
 import androidx.documentfile.provider.DocumentFile;
 
@@ -44,12 +43,8 @@ public class SafFile {
         // The /Title/Title.png must be URL encoded, otherwise DocumentFile rejects it
 
         int encoded_slash_pos = path.lastIndexOf("%2F");
-        if (encoded_slash_pos == -1) {
-            // Should not happen because the game is in a subdirectory
-            Log.e("EasyRPG", "Strange Uri " + path);
-            return null;
-        }
-        int slash_pos = path.indexOf("/", encoded_slash_pos);
+        // Without one it is a folder in the root of a SD card
+        int slash_pos = encoded_slash_pos == -1 ? -1 : path.indexOf("/", encoded_slash_pos);
 
         // A file is provided when a / is after the encoded / (%2F)
         if (slash_pos > -1) {
@@ -164,6 +159,23 @@ public class SafFile {
                     return -1;
                 }
             }
+        }
+    }
+
+    /** Gives the file another name in the same folder. */
+    public boolean renameTo(String name) {
+        try {
+            return DocumentsContract.renameDocument(context.getContentResolver(), rootUri, name) != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public boolean delete() {
+        try {
+            return DocumentsContract.deleteDocument(context.getContentResolver(), rootUri);
+        } catch (IOException e) {
+            return false;
         }
     }
 

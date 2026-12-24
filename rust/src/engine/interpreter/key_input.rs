@@ -41,6 +41,50 @@ pub struct KeyInputState {
 }
 
 impl KeyInputState {
+    /// `fromSave`
+    pub(super) fn from_save(save: &SaveEventExecState, env: &Env) -> Self {
+        let (is_rpg2k3, is_maniac) = (env.is_rpg2k3(), env.is_patch_maniac());
+        let mut state = Self {
+            wait: save.keyinput_wait,
+            timed: save.keyinput_timed,
+            variable: save.keyinput_variable.into(),
+            time_variable: save.keyinput_time_variable,
+            ..Default::default()
+        };
+        // The Maniac patch has the mouse in the second bit
+        let mut set = |value: i32, key: Key, mouse: Option<Key>| {
+            state.keys[key as usize] |= value & if is_maniac { 1 } else { -1 } != 0;
+            if let Some(mouse) = mouse.filter(|_| is_rpg2k3 && is_maniac) {
+                state.keys[mouse as usize] = value & 2 != 0;
+            }
+        };
+        set(save.keyinput_decision, Key::Decision, Some(Key::MouseLeft));
+        set(save.keyinput_cancel, Key::Cancel, Some(Key::MouseRight));
+        let shift_2k3 = save.keyinput_2kleft_2k3shift;
+        // The mouse counts also with all directions
+        if is_rpg2k3 {
+            set(save.keyinput_2k3down, Key::Down, Some(Key::MouseScrollDown));
+            set(save.keyinput_2k3left, Key::Left, None);
+            set(save.keyinput_2k3right, Key::Right, None);
+            set(save.keyinput_2k3up, Key::Up, Some(Key::MouseScrollUp));
+            set(shift_2k3, Key::Shift, Some(Key::MouseMiddle));
+            set(save.keyinput_2kshift_2k3numbers, Key::Numbers, None);
+            set(save.keyinput_2kdown_2k3operators, Key::Operators, None);
+        } else {
+            set(save.keyinput_2kdown_2k3operators, Key::Down, None);
+            set(save.keyinput_2kleft_2k3shift, Key::Left, None);
+            set(save.keyinput_2kright, Key::Right, None);
+            set(save.keyinput_2kup, Key::Up, None);
+            set(save.keyinput_2kshift_2k3numbers, Key::Shift, None);
+        }
+        if save.keyinput_all_directions {
+            for key in [Key::Down, Key::Left, Key::Right, Key::Up] {
+                state.keys[key as usize] = true;
+            }
+        }
+        state
+    }
+
     fn has(&self, key: Key) -> bool {
         self.keys[key as usize]
     }
@@ -76,12 +120,16 @@ impl KeyInputState {
             save.keyinput_2kleft_2k3shift = key(Key::Shift, Some(Key::MouseMiddle));
             save.keyinput_2kshift_2k3numbers = key(Key::Numbers, None);
             save.keyinput_2kdown_2k3operators = key(Key::Operators, None);
+            // From a game that was saved with the other engine
+            (save.keyinput_2kright, save.keyinput_2kup) = (0, 0);
         } else {
             save.keyinput_2kdown_2k3operators = direction(Key::Down, None);
             save.keyinput_2kleft_2k3shift = direction(Key::Left, None);
             save.keyinput_2kright = direction(Key::Right, None);
             save.keyinput_2kup = direction(Key::Up, None);
             save.keyinput_2kshift_2k3numbers = key(Key::Shift, None);
+            (save.keyinput_2k3down, save.keyinput_2k3left) = (0, 0);
+            (save.keyinput_2k3right, save.keyinput_2k3up) = (0, 0);
         }
     }
 

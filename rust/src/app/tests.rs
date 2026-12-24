@@ -11,7 +11,7 @@ use crate::engine::output::{self, Level};
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
 use crate::engine::testing::{self, Case, TestFolder, command, count_in, event, map_with};
-use crate::files::zip_for_tests as zip;
+use crate::files::{View, zip_for_tests as zip};
 use crate::lcf::{self, Database, EventCommand, EventPage};
 use crate::probe::play;
 
@@ -89,6 +89,30 @@ impl Session {
             }
         }
         panic!("{scene:?} never came");
+    }
+
+    /// Leaves the scenes until this one is back.
+    fn back_to(&mut self, scene: SceneKind) {
+        for _ in 0..100 {
+            self.pictures(10);
+            let game = self.game();
+            let scenes = [game.scenes.shown, game.scenes.current()];
+            if scenes[0] != scenes[1] || game.transition.is_active() {
+                continue;
+            }
+            if scenes[0] == scene {
+                return;
+            }
+            if scenes[0] != SceneKind::Name {
+                self.hold(Key::ESCAPE, 2);
+                continue;
+            }
+            // The input of a name has no way back: "Done" is at the bottom right
+            for key in [Key::LEFT, Key::UP, Key::RETURN] {
+                self.hold(key, 2);
+            }
+        }
+        panic!("{scene:?} never came back");
     }
 
     fn has_failed(&self) -> bool {
@@ -285,7 +309,7 @@ fn an_error_is_shown_until_a_key_is_pressed() {
 }
 
 #[test]
-fn scenes_that_are_missing_are_left_at_once() {
+fn events_go_on_after_other_scenes() {
     let mut database = database_with_troop();
     database.actors = vec![lcf::Actor {
         id: 1,
@@ -339,9 +363,9 @@ fn scenes_that_are_missing_are_left_at_once() {
         commands.extend([testing::count(9), erase_event()]);
         let name = format!("app-missing-{number}");
         let mut session = Session::with_events(&name, &database, commands);
-        for _ in 0..600 {
-            session.pictures(1);
-        }
+        session.pictures(60);
+        session.back_to(SceneKind::Map);
+        session.pictures(60);
         let game = session.game();
         assert_eq!(game.scenes.current(), SceneKind::Map, "{number}");
         assert_eq!(game.variables.get(9), 1, "{number}");
@@ -415,7 +439,7 @@ fn encounters_on_the_way_are_won() {
 }
 
 #[test]
-fn keys_for_scenes_that_are_missing() {
+fn keys_for_scenes() {
     let database = testing::database();
     let options = &["--new-game", "--test-play"];
     let case = Case::new("app-keys", &database, vec![map_with(vec![])]);
@@ -425,11 +449,11 @@ fn keys_for_scenes_that_are_missing() {
     for key in [Key::ESCAPE, Key::F1, Key::F9, Key::F11] {
         session.hold(key, 2);
         assert_ne!(session.game().scenes.current(), SceneKind::Map, "{key:?}");
-        session.until(SceneKind::Map);
+        session.back_to(SceneKind::Map);
     }
     session.app.request(Request::OpenSettings);
     session.until(SceneKind::Settings);
-    session.until(SceneKind::Map);
+    session.back_to(SceneKind::Map);
 }
 
 #[test]
@@ -441,11 +465,11 @@ fn settings_and_a_new_game_at_the_same_time() {
     session.app.devices.keys.set(Key::F1, true);
     session.hold(Key::RETURN, 2);
     session.app.devices.keys.set(Key::F1, false);
-    session.until(SceneKind::Map);
+    session.back_to(SceneKind::Map);
     // The settings are still below the map
     session.hold(Key::F1, 2);
     session.until(SceneKind::Settings);
-    session.until(SceneKind::Map);
+    session.back_to(SceneKind::Map);
     session.app.request(Request::Reset);
     session.until(SceneKind::Title);
 }
@@ -461,26 +485,52 @@ fn game_over_goes_to_the_title() {
         session.until(SceneKind::Title);
         session.hold(Key::RETURN, 2);
         session.until(SceneKind::Gameover);
+        session.hold(Key::RETURN, 2);
     }
     session.until(SceneKind::Title);
 }
 
 #[test]
-fn battle_tests_and_saved_games() {
+fn battle_test() {
     let database = database_with_troop();
-    let maps = vec![map_with(vec![])];
-    let mut case = Case::new("app-battle-test", &database, maps);
+    let case = Case::new("app-battle-test", &database, vec![map_with(vec![])]);
     let mut session = Session::new(&case, &["--battle-test", "1"]);
     assert!(session.ends());
+}
 
-    case.name = "app-load";
-    let mut session = Session::new(&case, &["--load-game-id", "1"]);
+#[test]
+fn a_saved_game_goes_on() {
+    let database = testing::database();
+    let case = Case::new("app-save", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &["--test-play"]);
     session.until(SceneKind::Title);
-    // The list of saved games
+    // The list of saved games also opens when it is empty
     session.hold(Key::DOWN, 2);
     session.hold(Key::LSHIFT, 2);
     session.until(SceneKind::Load);
+    session.back_to(SceneKind::Title);
+    session.hold(Key::UP, 2);
+    session.hold(Key::RETURN, 2);
+
+    session.until(SceneKind::Map);
+    session.hold(Key::RIGHT, 40);
+    session.hold(Key::F11, 2);
+    session.until(SceneKind::Save);
+    session.hold(Key::RETURN, 2);
+    session.until(SceneKind::Map);
+    let place = |session: &Session| session.game().player.data.base.position_x;
+    let saved = place(&session);
+    session.hold(Key::RIGHT, 40);
+    assert_ne!(place(&session), saved);
+
+    session.app.request(Request::Reset);
     session.until(SceneKind::Title);
+    // The cursor is on the saved game
+    session.hold(Key::RETURN, 2);
+    session.until(SceneKind::Load);
+    session.hold(Key::RETURN, 2);
+    session.until(SceneKind::Map);
+    assert_eq!(place(&session), saved);
 }
 
 #[test]
@@ -545,7 +595,7 @@ fn a_game_that_is_packed_into_the_app() {
     let game = format!("apk://{}", path.display());
     let args = ["--project-path", &game, "--save-path", save, "--new-game"];
     let args = args.map(String::from).to_vec();
-    let mut app = App::new(args, |path| std::fs::read(path).ok());
+    let mut app = App::new(args, |path| View::disk(None).open_exact(path).ok());
     for picture in 1..200 {
         assert!(app.next_picture(Duration::from_millis(17 * picture)));
     }

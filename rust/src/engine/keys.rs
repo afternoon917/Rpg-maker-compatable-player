@@ -1,7 +1,8 @@
-//! Keys of keyboards, game pads and touches, and the buttons they stand for:
-//! `src/keys.h` and `src/input_buttons_desktop.cpp`.
+//! Keys of keyboards, game pads and touches, and the buttons they stand for: `src/keys.h`,
+//! `src/input_buttons_desktop.cpp` and `src/platform/libretro/input_buttons.cpp`.
 
-use crate::engine::input::Button;
+use super::input::Button;
+use super::player_settings::Ui;
 
 macro_rules! keys {
     ($($name:ident)*) => {
@@ -28,7 +29,11 @@ keys! {
     JOY_DPAD_UP JOY_DPAD_DOWN JOY_DPAD_LEFT JOY_DPAD_RIGHT
     JOY_A JOY_B JOY_C JOY_X JOY_Y JOY_Z JOY_BACK JOY_GUIDE JOY_START JOY_TOUCH
     JOY_LSTICK JOY_RSTICK JOY_SHOULDER_LEFT JOY_SHOULDER_RIGHT
-    JOY_REAR_LEFT_1 JOY_REAR_LEFT_2 JOY_REAR_RIGHT_1 JOY_REAR_RIGHT_2 JOY_OTHER_1
+    JOY_REAR_LEFT_1 JOY_REAR_LEFT_2 JOY_REAR_RIGHT_1 JOY_REAR_RIGHT_2
+    JOY_OTHER_0 JOY_OTHER_1 JOY_OTHER_2 JOY_OTHER_3 JOY_OTHER_4 JOY_OTHER_5 JOY_OTHER_6
+    JOY_OTHER_7 JOY_OTHER_8 JOY_OTHER_9 JOY_OTHER_10 JOY_OTHER_11 JOY_OTHER_12 JOY_OTHER_13
+    JOY_OTHER_14 JOY_OTHER_15 JOY_OTHER_16 JOY_OTHER_17 JOY_OTHER_18 JOY_OTHER_19
+    JOY_OTHER_20 JOY_OTHER_21 JOY_OTHER_22 JOY_OTHER_23
     JOY_LSTICK_LEFT JOY_LSTICK_RIGHT JOY_LSTICK_DOWN JOY_LSTICK_UP
     JOY_RSTICK_LEFT JOY_RSTICK_RIGHT JOY_RSTICK_DOWN JOY_RSTICK_UP
     JOY_RSTICK_UP_RIGHT JOY_RSTICK_UP_LEFT JOY_RSTICK_DOWN_LEFT JOY_RSTICK_DOWN_RIGHT
@@ -39,15 +44,47 @@ keys! {
 impl Key {
     pub const COUNT: usize = Self::NAMES.len();
 
+    /// The name in `config.ini`
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    /// The name that the settings show (`GetInputKeyNames`)
+    pub fn label(self, ui: Ui) -> &'static str {
+        use Key::*;
+        if ui == Ui::Android {
+            return self.name();
+        }
+        match self {
+            JOY_DPAD_UP => "D-Pad Up",
+            JOY_DPAD_DOWN => "D-Pad Down",
+            JOY_DPAD_LEFT => "D-Pad Left",
+            JOY_DPAD_RIGHT => "D-Pad Right",
+            JOY_A => "A",
+            JOY_B => "B",
+            JOY_X => "X",
+            JOY_Y => "Y",
+            JOY_SHOULDER_LEFT => "L",
+            JOY_SHOULDER_RIGHT => "R",
+            JOY_LTRIGGER_FULL => "L2",
+            JOY_RTRIGGER_FULL => "R2",
+            JOY_LSTICK => "L3",
+            JOY_RSTICK => "R3",
+            JOY_BACK => "Select",
+            JOY_START => "Start",
+            _ => self.name(),
+        }
+    }
+
     fn by_name(name: &str) -> Option<Self> {
         let index = Self::NAMES.iter().position(|known| *known == name)?;
         Some(Self::ALL[index])
     }
 }
 
-/// The keys of every button (`GetDefaultButtonMappings`).
+/// The keys of every button (`GetDefaultButtonMappings`) in an app.
 #[rustfmt::skip]
-const DEFAULT: &[(Button, &[Key])] = {
+const ANDROID: &[(Button, &[Key])] = {
     use Button as B;
     use Key::*;
     &[
@@ -95,31 +132,104 @@ const DEFAULT: &[(Button, &[Key])] = {
     ]
 };
 
+/// The same for libretro, which the headless original is built with: only a game pad.
+#[rustfmt::skip]
+const LIBRETRO: &[(Button, &[Key])] = {
+    use Button as B;
+    use Key::*;
+    &[
+        (B::Up, &[JOY_DPAD_UP, JOY_LSTICK_UP]),
+        (B::Down, &[JOY_DPAD_DOWN, JOY_LSTICK_DOWN]),
+        (B::Left, &[JOY_DPAD_LEFT, JOY_LSTICK_LEFT]),
+        (B::Right, &[JOY_DPAD_RIGHT, JOY_LSTICK_RIGHT]),
+        (B::Decision, &[JOY_A]),
+        (B::Cancel, &[JOY_B, JOY_X]),
+        (B::Shift, &[JOY_Y]),
+        (B::N0, &[JOY_LSTICK]),
+        (B::N1, &[JOY_RSTICK_DOWN_LEFT]),
+        (B::N2, &[JOY_RSTICK_DOWN]),
+        (B::N3, &[JOY_RSTICK_DOWN_RIGHT]),
+        (B::N4, &[JOY_RSTICK_LEFT]),
+        (B::N5, &[JOY_RSTICK]),
+        (B::N6, &[JOY_RSTICK_RIGHT]),
+        (B::N7, &[JOY_RSTICK_UP_LEFT]),
+        (B::N8, &[JOY_RSTICK_UP]),
+        (B::N9, &[JOY_RSTICK_UP_RIGHT]),
+        (B::DebugMenu, &[JOY_LTRIGGER_FULL]),
+        (B::DebugThrough, &[JOY_LTRIGGER_SOFT]),
+        (B::DebugSave, &[JOY_SHOULDER_RIGHT]),
+        (B::DebugAbortEvent, &[JOY_SHOULDER_LEFT]),
+        (B::SettingsMenu, &[JOY_START]),
+        (B::Reset, &[JOY_BACK]),
+        (B::FastForwardA, &[JOY_RTRIGGER_SOFT]),
+        (B::FastForwardB, &[JOY_RTRIGGER_FULL]),
+    ]
+};
+
 /// Which button each key is. A key can be more than one, and a button can have several keys.
+/// The pairs are in the order of the buttons and then of the keys, as `config.ini` has them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mapping(Vec<(Button, Key)>);
 
 impl Default for Mapping {
     fn default() -> Self {
-        let mut pairs = Vec::new();
-        for (button, keys) in DEFAULT {
-            pairs.extend(keys.iter().map(|key| (*button, *key)));
-        }
-        Self(pairs)
+        Self::of(Ui::default())
     }
 }
 
 impl Mapping {
-    /// Gives `button` other keys: their names with commas between them, as in `config.ini`.
-    /// Without any the button is gone, but not one that the player needs.
-    pub fn set(&mut self, button: Button, names: &str) {
-        let keys = names.split(',').filter_map(Key::by_name);
-        let keys: Vec<_> = keys.map(|key| (button, key)).collect();
-        if keys.is_empty() && is_protected(button) {
-            return;
+    /// `GetDefaultButtonMappings`
+    pub fn of(ui: Ui) -> Self {
+        let mut mapping = Self(Vec::new());
+        for (button, keys) in defaults(ui) {
+            keys.iter().for_each(|key| {
+                mapping.add(*button, *key);
+            });
         }
+        mapping
+    }
+
+    /// The keys of a button
+    pub fn keys(&self, button: Button) -> impl Iterator<Item = Key> + '_ {
+        let pairs = self.0.iter().filter(move |(other, _)| *other == button);
+        pairs.map(|(_, key)| *key)
+    }
+
+    /// False if it was there already
+    pub fn add(&mut self, button: Button, key: Key) -> bool {
+        let place = |pair: &(Button, Key)| (pair.0 as usize, pair.1 as usize);
+        match self.0.binary_search_by_key(&place(&(button, key)), place) {
+            Ok(_) => false,
+            Err(at) => {
+                self.0.insert(at, (button, key));
+                true
+            }
+        }
+    }
+
+    pub fn remove(&mut self, button: Button, key: Key) {
+        self.0.retain(|pair| *pair != (button, key));
+    }
+
+    fn remove_all(&mut self, button: Button) {
         self.0.retain(|(other, _)| *other != button);
-        self.0.extend(keys);
+    }
+
+    /// `ResetDefaultMapping`
+    pub fn reset(&mut self, button: Button, ui: Ui) {
+        self.remove_all(button);
+        for key in Self::of(ui).keys(button) {
+            self.add(button, key);
+        }
+    }
+
+    /// Gives `button` other keys: their names with commas between them, as in `config.ini`.
+    /// Without any name of a key it has none, also one that the player needs.
+    pub fn set(&mut self, button: Button, names: &str) {
+        self.remove_all(button);
+        for key in names.split(',').filter_map(Key::by_name) {
+            self.add(button, key);
+        }
     }
 
     /// The buttons of the keys that are down
@@ -129,8 +239,15 @@ impl Mapping {
     }
 }
 
+fn defaults(ui: Ui) -> &'static [(Button, &'static [Key])] {
+    match ui {
+        Ui::Libretro => LIBRETRO,
+        Ui::Android => ANDROID,
+    }
+}
+
 /// `IsProtectedButton`: without a key for it the program cannot be used.
-fn is_protected(button: Button) -> bool {
+pub fn is_protected(button: Button) -> bool {
     use Button::*;
     matches!(
         button,
@@ -157,6 +274,16 @@ impl KeySet {
         self.0[key as usize] = is_down;
     }
 
+    /// How many keys are down
+    pub fn count(&self) -> usize {
+        self.0.iter().filter(|is_down| **is_down).count()
+    }
+
+    /// The keys that are down, in the order of `InputKey`
+    pub fn iter(&self) -> impl Iterator<Item = Key> + '_ {
+        Key::ALL.iter().copied().filter(|key| self.contains(*key))
+    }
+
     pub fn swap(&mut self, one: Key, other: Key) {
         self.0.swap(one as usize, other as usize);
     }
@@ -177,7 +304,7 @@ mod tests {
 
     #[test]
     fn several_keys_are_one_button() {
-        let mapping = Mapping::default();
+        let mapping = Mapping::of(Ui::Android);
         let buttons = |keys: &[Key]| {
             let mut set = KeySet::default();
             keys.iter().for_each(|key| set.set(*key, true));
@@ -195,7 +322,7 @@ mod tests {
 
     #[test]
     fn keys_of_the_player() {
-        let mut mapping = Mapping::default();
+        let mut mapping = Mapping::of(Ui::Android);
         mapping.set(Button::Decision, "Q,NOTHING,JOY_Z");
         mapping.set(Button::Cancel, "NOTHING");
         mapping.set(Button::Shift, "");
@@ -204,6 +331,15 @@ mod tests {
             set.set(key, true);
         }
         let buttons = mapping.buttons(&set);
-        assert_eq!(buttons, [Button::Cancel, Button::Decision]);
+        assert_eq!(buttons, [Button::Decision]);
+
+        mapping.reset(Button::Decision, Ui::Libretro);
+        assert_eq!(
+            mapping.keys(Button::Decision).collect::<Vec<_>>(),
+            [Key::JOY_A]
+        );
+        assert!(!mapping.add(Button::Decision, Key::JOY_A));
+        mapping.remove(Button::Decision, Key::JOY_A);
+        assert_eq!(mapping.keys(Button::Decision).count(), 0);
     }
 }

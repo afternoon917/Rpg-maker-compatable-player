@@ -11,17 +11,18 @@ state and its pictures can be compared with the original frame by frame.
 | Game files (database, maps, map tree, saved games) | read and written |
 | Text encodings, INI files, folders, ZIP, LZH and TAR archives | done |
 | Start of a game: encoding, engine version, patches, options, `RPG_RT.exe` | done |
-| Logo, title and language choice | done; saved games cannot be loaded yet |
+| Logo, title and language choice | done |
 | Maps, events, event commands, movement, vehicles, messages and choices | done. The commands of the Maniac patch and of EasyRPG itself are skipped with a warning |
 | Party, items, levels, timers, pictures, screen effects, transitions, weather, battle animations on the map | done |
 | Images (PNG, BMP, XYZ), texts with the built-in fonts and ExFont | done. Fonts in the folder of a game are not used |
-| Run Time Package (RTP) | found with `--rtp-path` or in `RPG2K_RTP_PATH`, `RPG2K3_RTP_PATH` and `RPG_RTP_PATH`, also under the names of another language. The app does not look for one yet |
+| Run Time Package (RTP) | found with `--rtp-path` or in `RPG2K_RTP_PATH`, `RPG2K3_RTP_PATH` and `RPG_RTP_PATH`, also under the names of another language. The app uses the `rtp` folder of its settings |
 | Sound and music | missing, only a sound file of an unknown format gives its warning |
-| Menus, shop, name input, game over, saving and loading | missing. `headless` ends when a game opens one, the app leaves it at once |
+| Saving and loading, with the lists of saved games | done |
+| Menus, shop, name input, game over | missing. `headless` ends when a game opens one, the app leaves it at once |
 | Battles | missing. `headless` ends when one starts, in the app they count as won |
 | Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
 | Projects of the EasyRPG editor (XML) | refused with a message |
-| The app (time, keys, touches, settings, log, error screen) | starts the one game in its APK, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (title, map, touch), not on a phone yet |
+| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (title, map, touch), not on a phone yet |
 
 "Done" means equal state and equal pictures in everything that is compared below. The places
 where the port differs on purpose have a comment in the code.
@@ -101,8 +102,34 @@ quarter of them; then add `--common` to `compare`.
 sorts them by the place of the first difference and makes images of both pictures and of the
 difference; `--help` has the arguments.
 
-The walks end before the first menu, shop or battle. They say nothing about sound, and nothing
-about patches, which are off. No commercial game is among them.
+The walks of these three sets end before the first menu, shop or battle. They say nothing about
+sound, and nothing about patches, which are off. No commercial game is among them.
+
+### Walks through menus
+
+Two more sets go through the menu and its scenes, shops, inns, the name input, saved games, the
+game over and title screens; only battles end a walk. The set `menus` of `scenarios.py` is for the
+test games (its buttons are in `reference/menu_walks.json`), `menu_games.py` makes 172 small games
+of its own. The saved games that a walk writes are compared too.
+
+```sh
+python3 reference/scenarios.py run --set menus --data WORK_DIR/xml --games WORK_DIR/testgame \
+    --engine "$1" --out "$2" --jobs 2 -- --layers state,pixels
+python3 reference/menu_games.py make --lcf2xml WORK_DIR/build/liblcf/lcf2xml --engine $CPP --out WORK_DIR/menus
+python3 reference/menu_games.py run --games WORK_DIR/menus --engine "$1" --out "$2" --jobs 2 -- --layers state,pixels
+python3 reference/menu_games.py longer --games WORK_DIR/random --engine "$1" --out "$2" -- --layers state,pixels
+```
+
+`make` plays each walk with the original to choose the buttons (`reference/walker.py`; it needs
+Linux). `longer` adds the random walks that the second set stops at a game over. To check that each
+program continues the saved games of the other one, `resume` loads every saved game of a finished
+run and plays on:
+
+```sh
+python3 reference/menu_games.py resume --games WORK_DIR/menus --saves RUN_DIR --engine $CPP --out A -- --layers state,pixels
+python3 reference/menu_games.py resume --games WORK_DIR/menus --saves RUN_DIR --engine $RUST --out B -- --layers state,pixels
+python3 reference/scenarios.py compare A B
+```
 
 ### Single parts
 

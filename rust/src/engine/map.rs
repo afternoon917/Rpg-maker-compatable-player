@@ -18,7 +18,9 @@ use super::variables::Op;
 use super::vehicle::{self, Vehicle, VehicleType};
 use super::view::spriteset_map;
 use super::{character, message, output, party, passability, pictures, player, screen, system};
-use crate::lcf::{self, Chipset, EventPage, MapInfo, SaveMapInfo, SavePanorama, TreeMap};
+use crate::lcf::{
+    self, Chipset, EventPage, MapInfo, SaveMapEvent, SaveMapInfo, SavePanorama, TreeMap,
+};
 
 /// Size of a tile in 1/16 pixels
 pub const SCREEN_TILE_SIZE: i32 = 256;
@@ -335,9 +337,81 @@ fn setup_permissions(game: &mut Game, mut info: MapInfo) {
     system.teleport_allowed = teleport != MapInfo::TRI_STATE_FORBID;
 }
 
-/// `SetupFromSave`
-pub fn setup_from_save(_game: &mut Game, _map: lcf::Map, _save: lcf::Save) {
-    todo!("M4: game_map.cpp SetupFromSave")
+/// `SetupFromSave`. The player is loaded already. When the map was changed in the editor after
+/// the game was saved, its events begin anew and the one that ran ends.
+pub fn setup_from_save(game: &mut Game, map: lcf::Map, mut save: lcf::Save) {
+    let saved_events = std::mem::take(&mut save.map_info.events);
+    game.map.info = save.map_info;
+    game.map.panorama = save.panorama;
+    setup_common(game, map);
+
+    let player = &game.player.data;
+    let same_database = player.database_save_count == game.env.db.system.save_count;
+    let same_map = player.map_save_count == map_save_count(game);
+
+    let Game { map, env, .. } = &mut *game;
+    map.init_common_events(env);
+    if same_database && same_map {
+        for (event, save) in map.common_events.iter_mut().zip(save.common_events) {
+            event.set_save_data(env, save.parallel_event_execstate);
+        }
+    }
+    if same_map {
+        map.load_events(env, saved_events);
+    }
+    // M6: events that `CloneMapEvent` has made
+    map.foreground.clear();
+
+    vehicle::set_save_data(game, VehicleType::Boat, save.boat_location);
+    vehicle::set_save_data(game, VehicleType::Ship, save.ship_location);
+    vehicle::set_save_data(game, VehicleType::Airship, save.airship_location);
+
+    let Game { map, env, .. } = &mut *game;
+    if same_map {
+        map.foreground
+            .set_state(env, save.foreground_event_execstate);
+    } else {
+        map.panorama = SavePanorama::default();
+    }
+
+    set_encounter_steps(game, game.map.info.encounter_steps);
+    // Only the English version loads the chipset
+    let chipset_id = match game.env.is_rpg2k3_e() {
+        true => game.map.info.chipset_id,
+        false => 0,
+    };
+    set_chipset(game, chipset_id);
+    parallax::change_bg_to_current(game);
+}
+
+impl Map {
+    /// The list is sorted like the events of the map. An event that is not in it was destroyed
+    /// by a command.
+    fn load_events(&mut self, env: &Env, saved_events: Vec<SaveMapEvent>) {
+        let mut saved_events = saved_events.into_iter().peekable();
+        self.events.retain_mut(|event| {
+            let id = event.event.id;
+            let Some(save) = saved_events.next_if(|save| save.id == id) else {
+                let Some(save) = saved_events.peek() else {
+                    return true;
+                };
+                if save.id < id {
+                    output::debug(format_args!(
+                        "SetupFromSave: Unexpected ID {}/{id}",
+                        save.id
+                    ));
+                }
+                return save.id < id;
+            };
+            event.set_save_data(env, save);
+            true
+        });
+        self.cache = RefreshCache::default();
+        for index in 0..self.events.len() {
+            let event = self.events[index].event.clone();
+            self.add_event_to_cache(&event);
+        }
+    }
 }
 
 pub fn dispose(game: &mut Game) {

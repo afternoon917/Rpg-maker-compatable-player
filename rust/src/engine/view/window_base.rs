@@ -1,7 +1,8 @@
 //! What windows show about the party, its things and the enemies: the functions for drawing of
 //! `src/window_base.cpp`. All of them draw into the contents.
 //!
-//! Names of actors, items and skills need nothing special: [`Window::draw_text`].
+//! Names of actors, items and skills need nothing special: [`Window::draw_text`] with
+//! [`item_color`]. The gauge of battles comes with them.
 
 use super::cache;
 use super::window::Window;
@@ -15,6 +16,9 @@ use crate::gfx::rect::Rect;
 
 /// The color of the system graphic for the names of values
 const NAME: i32 = 1;
+
+/// Pixels from one actor to the next in menus: a face and a gap
+pub const ACTOR_STEP: i32 = 58;
 
 /// `DrawActorParameter`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +67,12 @@ impl Window {
         } else {
             contents.blit(at.0, at.1, &faces, &rect, Opacity::OPAQUE);
         }
+    }
+
+    /// `DrawActorFace`
+    pub fn draw_actor_face(&mut self, game: &Game, actor: &Actor, at: (i32, i32)) {
+        let (name, index) = actor.face(&game.env);
+        self.draw_face(game, name, index, at, false);
     }
 
     /// `DrawActorLevel`

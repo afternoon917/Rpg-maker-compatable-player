@@ -9,7 +9,8 @@ EasyRPG Player
   https://github.com/EasyRPG/Player, commit 63a773fa5ac5de9138e4d592c0267e8bc34ac8a4
   Copyright (c) EasyRPG Project contributors, GPL-3.0-or-later
   Used for: android/ (Java code, resources, build files; changed: build files,
-  application id, app name), reference/patches/, and as the source that rust/ is
+  application id, app name, GameScanner.java and SafFile.java; PackedGames.java is
+  new), reference/patches/, and as the source that rust/ is
   ported from (the C++ files in reference/ call it). Some Java files carry their
   own MIT license header, which stays in place.
   rust/src/files/rtp.tsv has the file names of its RTP table, written by
@@ -535,16 +536,17 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 
-Rust crates linked into the programs built from rust/
+Rust crates linked into the programs built from rust/ and android/native/
   Listed by "cargo tree -e normal" for Linux and for aarch64-linux-android
-  (android_system_properties and libc only for Android, core_detect only for x86),
-  versions from rust/Cargo.lock. Where a crate offers a choice of licenses, it is
+  (android_system_properties and libc only for Android, core_detect only for x86;
+  jni, jni-sys, log, simd_cesu8 and thiserror only in android/native/), versions from
+  rust/Cargo.lock and android/native/Cargo.lock. Where a crate offers a choice of licenses, it is
   used here under the MIT license.
   encoding_rs is in addition under the BSD 3-Clause license for its tables, and
   unicode-normalization under the Unicode License V3 above.
   Only used while building (procedural macros and what they use), so not repeated
-  here: bytemuck_derive, multiversion_no_op, proc-macro2, quote, syn,
-  unicode-ident.
+  here: bytemuck_derive, jni-macros, jni-sys-macros, multiversion_no_op, proc-macro2,
+  quote, rustc_version, rustversion, semver, syn, thiserror-impl, unicode-ident.
 
 ------------------------------------------------------------------------------
 MIT license of:
@@ -599,6 +601,13 @@ MIT license of:
   unicode-normalization 0.1.26 ((MIT OR Apache-2.0) AND Unicode-3.0)
     Copyright (c) 2015 The Rust Project Developers
   tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT)
+  jni 0.22.5 (MIT OR Apache-2.0)
+  jni-sys 0.4.1 (MIT OR Apache-2.0)
+    Copyright (c) 2015 The rust-jni-sys Developers
+  log 0.4.35 (MIT OR Apache-2.0)
+    Copyright (c) 2014 The Rust Project Developers
+  simd_cesu8 1.2.1 (Apache-2.0 OR MIT)
+  thiserror 2.0.24 (MIT OR Apache-2.0)
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

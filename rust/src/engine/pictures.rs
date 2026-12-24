@@ -137,15 +137,12 @@ impl Pictures {
             self.growth.push((id, self.updates));
         }
         let frames = self.empty_frames(id);
-        self.used.entry(id).or_insert_with(|| Picture {
-            data: SavePicture {
+        self.used.entry(id).or_insert_with(|| {
+            Picture::from_save(SavePicture {
                 id,
                 frames,
                 ..Default::default()
-            },
-            needs_update: false,
-            origin: 0,
-            image_size: None,
+            })
         })
     }
 
@@ -179,9 +176,31 @@ impl Pictures {
             .collect()
     }
 
-    pub fn set_save_data(&mut self, _save: Vec<SavePicture>) {
-        todo!("M4: game_pictures.cpp SetSaveData")
+    pub fn set_save_data(&mut self, mut save: Vec<SavePicture>) {
+        let frame_counter = save.last().map_or(0, |last| last.frames);
+        // Empty pictures at the end are not made
+        let is_used = |data: &SavePicture| !is_empty(data, frame_counter);
+        save.truncate(save.iter().rposition(is_used).map_or(0, |last| last + 1));
+        *self = Self {
+            growth: vec![(save.len() as i32, 0)],
+            frame_counter,
+            updates: 0,
+            used: (1..)
+                .zip(save)
+                .map(|(id, data)| (id, Picture::from_save(data)))
+                .collect(),
+        };
     }
+}
+
+/// `IsEmpty`
+fn is_empty(data: &SavePicture, frames: i32) -> bool {
+    let empty = SavePicture {
+        id: data.id,
+        frames,
+        ..Default::default()
+    };
+    *data == empty
 }
 
 /// `GetDefaultNumberOfPictures`
@@ -204,6 +223,15 @@ fn default_number_of_pictures(env: &Env) -> i32 {
 }
 
 impl Picture {
+    fn from_save(data: SavePicture) -> Self {
+        Self {
+            needs_update: !is_empty(&data, data.frames),
+            data,
+            origin: 0,
+            image_size: None,
+        }
+    }
+
     pub fn is_on_map(&self) -> bool {
         self.data.map_layer > 0
     }

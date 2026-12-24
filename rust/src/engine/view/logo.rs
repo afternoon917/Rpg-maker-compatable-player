@@ -13,10 +13,18 @@ use crate::gfx::color::Color;
 use crate::gfx::rect::Rect;
 
 /// The version of the original that this engine follows
-const VERSION: &str = "0.8.1";
+pub const VERSION: &str = "0.8.1";
 /// Which build this is, for example its commit; given by the environment when it is compiled.
 const BUILD: Option<&str> = option_env!("EASYRPG_BUILD");
 const WEBSITE: &str = "easyrpg.org";
+
+/// `Version::GetVersionString` with the build
+pub fn version_string() -> String {
+    match BUILD {
+        Some(build) => format!("{VERSION} {build}"),
+        None => VERSION.to_owned(),
+    }
+}
 
 /// `LoadLogo` and `DrawLogo`. The logo of EasyRPG has two pictures, and `is_second` chooses the
 /// rare one; the others belong to the game, `scenes.logo.index` is 1 for the first of them.

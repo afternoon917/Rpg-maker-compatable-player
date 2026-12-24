@@ -32,7 +32,10 @@ fn load_folder(folder: &TestFolder, options: &[&str]) -> Result<GameSetup, Strin
     let options = [&project, options].concat();
     let options: Vec<String> = options.into_iter().map(str::to_owned).collect();
     let command_line = command_line::parse(&options);
-    load(Folders::open(&command_line, None)?, &command_line)
+    load(
+        Folders::open(&command_line, None, &Storages::default())?,
+        &command_line,
+    )
 }
 
 /// `RPG_RT.ini` without an encoding, so that it has to be found
@@ -360,7 +363,7 @@ fn languages_and_saved_games() {
         let game = load_game("languages", &database(2003), files, &[]).unwrap();
         let names = game.env.languages.into_iter();
         let names: Vec<_> = names.map(|language| language.name).collect();
-        (names, game.has_savegame)
+        (names, game.files.save.has_savegame())
     };
     let meta = "Language/default/Meta.ini";
     let (languages, has_savegame) = load(&["Language/de/x.po", meta, "Save16.lsd"]);

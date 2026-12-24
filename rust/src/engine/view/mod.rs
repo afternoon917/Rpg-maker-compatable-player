@@ -31,8 +31,37 @@ pub mod title;
 pub mod window;
 pub mod window_base;
 pub mod window_command;
+pub mod window_command_horizontal;
 pub mod window_gold;
 pub mod window_help;
+pub mod window_menustatus;
+
+pub mod window_about;
+pub mod window_actorinfo;
+pub mod window_actorsp;
+pub mod window_actorstatus;
+pub mod window_actortarget;
+pub mod window_equip;
+pub mod window_equipitem;
+pub mod window_equipstatus;
+pub mod window_face;
+pub mod window_input_settings;
+pub mod window_item;
+pub mod window_keyboard;
+pub mod window_name;
+pub mod window_paramstatus;
+pub mod window_savefile;
+pub mod window_settings;
+pub mod window_shop;
+pub mod window_shopbuy;
+pub mod window_shopnumber;
+pub mod window_shopparty;
+pub mod window_shopsell;
+pub mod window_shopstatus;
+pub mod window_skill;
+pub mod window_skillstatus;
+pub mod window_targetstatus;
+pub mod window_teleport;
 
 use std::collections::BTreeMap;
 
@@ -68,39 +97,28 @@ pub struct View {
     pub pictures: BTreeMap<i32, SpritePicture>,
 
     pub logo: Option<Sprite>,
-    /// The picture of the title, also behind the list of languages
-    pub title: Option<Sprite>,
+    /// Pictures and arrows of the scene that is shown if it has a `SceneState`; those of other
+    /// scenes are in their `SceneEntry`.
+    pub sprites: Vec<SceneSprite>,
 
     pub transition: TransitionImages,
     pub quit_window: Option<WindowHelp>,
     pub overlay: MessageOverlay,
 }
 
-/// Scenes with things in `View` or windows
-const SCENES: [SceneKind; 4] = [
-    SceneKind::Logo,
-    SceneKind::Title,
-    SceneKind::Language,
-    SceneKind::Map,
-];
-
-/// Another scene is shown now than `kind` (`Suspend`).
-fn suspend(game: &mut Game, kind: SceneKind) {
-    if kind == SceneKind::Title {
-        // Loaded again when the scene comes back
-        game.view.title = None;
-    }
+/// A picture of a scene
+pub struct SceneSprite {
+    pub z: Z,
+    pub sprite: Sprite,
 }
+
+/// Scenes with things in `View`
+const SCENES: [SceneKind; 2] = [SceneKind::Logo, SceneKind::Map];
 
 /// The scene has ended and is not shown any more: its destructor.
 fn drop_scene(game: &mut Game, kind: SceneKind) {
     match kind {
         SceneKind::Logo => game.view.logo = None,
-        SceneKind::Title => game.scenes.title.window = None,
-        SceneKind::Language => {
-            game.view.title = None;
-            game.scenes.language.window = None;
-        }
         SceneKind::Map => {
             game.view.map = None;
             game.message.window = None;
@@ -178,7 +196,10 @@ impl View {
             }
 
             Id::Logo => (self.logo.as_ref()).map(|logo| (0, logo.visible))?,
-            Id::Title => (self.title.as_ref()).map(|title| (0, title.visible))?,
+            Id::Sprite(index) => {
+                let SceneSprite { z, sprite } = self.sprites.get(index)?;
+                (*z, sprite.visible)
+            }
 
             Id::Transition => (priority::TRANSITION, game.transition.started),
             Id::MessageOverlay => (priority::OVERLAY, true),
@@ -186,9 +207,7 @@ impl View {
             Id::MessageWindow
             | Id::NumberInputWindow
             | Id::GoldWindow
-            | Id::TitleWindow
-            | Id::LanguageWindow
-            | Id::HelpWindow
+            | Id::Window(_)
             | Id::QuitWindow => {
                 let window = self.window(game, id)?;
                 (window.z, window.visible)
@@ -199,14 +218,11 @@ impl View {
     /// `None` if there is none, or if `id` is something else
     fn window<'a>(&'a self, game: &'a Game, id: Id) -> Option<&'a Window> {
         let message = game.message.window.as_ref();
-        let language = game.scenes.language.window.as_ref();
         Some(match id {
             Id::MessageWindow => &message?.window,
             Id::NumberInputWindow => &message?.number_input.window,
             Id::GoldWindow => &message?.gold.window,
-            Id::TitleWindow => &game.scenes.title.window.as_ref()?.command.window,
-            Id::LanguageWindow => &language?.command.window,
-            Id::HelpWindow => &language?.help.window,
+            Id::Window(index) => game.scenes.window(index)?,
             Id::QuitWindow => &self.quit_window.as_ref()?.window,
             _ => return None,
         })
@@ -246,9 +262,9 @@ impl View {
                     logo.draw(game, dst);
                 }
             }
-            Id::Title => {
-                if let Some(title) = &mut self.title {
-                    title.draw(game, dst);
+            Id::Sprite(index) => {
+                if let Some(picture) = self.sprites.get_mut(index) {
+                    picture.sprite.draw(game, dst);
                 }
             }
             Id::Transition => self.transition.draw(game, dst),
@@ -257,9 +273,7 @@ impl View {
             Id::MessageWindow
             | Id::NumberInputWindow
             | Id::GoldWindow
-            | Id::TitleWindow
-            | Id::LanguageWindow
-            | Id::HelpWindow
+            | Id::Window(_)
             | Id::QuitWindow => {
                 if let Some(window) = self.window(game, id) {
                     window.draw(dst);

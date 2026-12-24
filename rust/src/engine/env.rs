@@ -126,6 +126,8 @@ pub struct Language {
     pub folder: String,
     pub name: String,
     pub description: String,
+    /// The word for "Language" in the title, empty for that one
+    pub term: String,
 }
 
 impl Default for Language {
@@ -134,6 +136,7 @@ impl Default for Language {
             folder: String::new(),
             name: "Default Language".into(),
             description: "Play the game in its original language.".into(),
+            term: String::new(),
         }
     }
 }
@@ -319,6 +322,11 @@ impl Env {
         self.is_rpg2k()
             || (self.runtime_flag(on, off))
                 .unwrap_or(self.db.system.easyrpg_use_rpg2k_battle_system)
+    }
+
+    /// `Feature::HasRow`: actors stand in the front or in the back row.
+    pub fn has_row(&self) -> bool {
+        !self.has_rpg2k_battle_system() && !self.db.battlecommands.easyrpg_disable_row_feature
     }
 
     /// Cannot be changed by an event.

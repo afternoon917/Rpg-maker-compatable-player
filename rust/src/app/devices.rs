@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use super::config::InputConfig;
-use super::keys::{Key, KeySet};
+use crate::engine::keys::{Key, KeySet};
+use crate::engine::player_settings::InputSettings;
 
 /// How far a stick or a trigger must be moved to count, of 1
 const STICK_SENSIBILITY: f32 = 0.6;
@@ -59,10 +59,10 @@ impl Devices {
     }
 
     /// Everything that counts as a key now
-    pub fn pressed(&self, now: Duration, config: &InputConfig) -> KeySet {
+    pub fn pressed(&self, now: Duration, config: &InputSettings) -> KeySet {
         let mut keys = self.keys.clone();
         let (mut left, mut right) = (self.left_stick, self.right_stick);
-        if config.swap_sticks {
+        if config.swap_analog {
             std::mem::swap(&mut left, &mut right);
         }
         if config.swap_dpad_with_buttons {
@@ -140,6 +140,7 @@ fn eighth(stick: Stick) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::player_settings::PlayerSettings;
 
     fn ms(time: u64) -> Duration {
         Duration::from_millis(time)
@@ -170,7 +171,7 @@ mod tests {
 
     #[test]
     fn sticks_and_triggers() {
-        let config = InputConfig::default();
+        let config = PlayerSettings::default().input;
         let mut devices = Devices {
             left_stick: Stick { x: -1.0, y: 0.7 },
             right_stick: Stick { x: -1.0, y: 0.01 },
@@ -193,10 +194,8 @@ mod tests {
 
     #[test]
     fn swapped_buttons() {
-        let config = InputConfig {
-            swap_ab_and_xy: true,
-            ..InputConfig::default()
-        };
+        let mut config = PlayerSettings::default().input;
+        config.swap_ab_and_xy = true;
         let mut devices = Devices::default();
         devices.keys.set(Key::JOY_A, true);
         let keys = devices.pressed(ms(0), &config);

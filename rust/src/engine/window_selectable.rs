@@ -2,21 +2,33 @@
 //! choices in messages use it, and the menus with several columns.
 //!
 //! A list belongs to a [`Window`]: its height says how many rows are visible, and its `oy` is
-//! the row at the top.
+//! the row at the top. A window with a list has both as fields and calls
+//! [`Selectable::update_window`] in each frame.
 
+use super::game::Game;
 use super::input::{Button, Input};
+use super::system::{self, Sfx};
 use super::view::window::{ARROW_FRAMES, Window};
 use crate::gfx::rect::Rect;
 
 /// Frames for scrolling by one row
 const SCROLL_FRAMES: i32 = 4;
 
+/// Where the cursor is (`UpdateCursorRect`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cursor {
+    /// Around an item in its row and column. The rows scroll so that it is visible.
+    Item,
+    /// The place for item 0. The others are `step` pixels below each other, and nothing scrolls.
+    Large { first: Rect, step: i32 },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selectable {
     /// -1 without a cursor; the keys do nothing then.
     pub index: i32,
-    /// The item that the help window is about (`UpdateHelp`). It is late while the list scrolls.
-    pub help_index: i32,
+    /// See [`Selectable::take_help`].
+    help: Option<i32>,
     pub item_max: i32,
     pub column_max: i32,
     /// `menu_item_height`
@@ -25,6 +37,7 @@ pub struct Selectable {
     pub endless_scrolling: bool,
     /// Columns from which on the keys for left and right move the cursor (`wrap_limit`)
     pub min_columns_for_sides: i32,
+    pub cursor: Cursor,
     /// -1 up, 1 down, 0 when it stands still
     scroll_dir: i32,
     scroll_progress: i32,
@@ -36,12 +49,13 @@ impl Selectable {
     pub fn new(item_max: i32) -> Self {
         Self {
             index: -1,
-            help_index: -1,
+            help: None,
             item_max,
             column_max: 1,
             row_height: 16,
             endless_scrolling: true,
             min_columns_for_sides: 2,
+            cursor: Cursor::Item,
             scroll_dir: 0,
             scroll_progress: 0,
             arrow_frame: 0,
@@ -54,6 +68,20 @@ impl Selectable {
         let height = window.height - window.border_y * 2;
         let rows = self.row_max() * self.row_height;
         window.create_contents(width.max(0), height.max(rows).max(0));
+    }
+
+    /// `SetHelpWindow` for a window that is active: the text for the item is wanted.
+    pub fn request_help(&mut self, window: &Window) {
+        if window.active {
+            self.help = Some(self.index);
+        }
+    }
+
+    /// `UpdateHelp`: the item that the help window has to show now, `None` if its text stays.
+    /// To be asked after everything that moves the cursor. While the list scrolls and while
+    /// the window is not active the text is left alone.
+    pub fn take_help(&mut self) -> Option<i32> {
+        self.help.take()
     }
 
     pub fn row_max(&self) -> i32 {
@@ -74,6 +102,11 @@ impl Selectable {
         (window.height - window.border_y * 2) / self.row_height
     }
 
+    /// Items that are visible at once
+    pub fn page_item_max(&self, window: &Window) -> i32 {
+        self.page_row_max(window) * self.column_max
+    }
+
     /// `GetItemRect`: where an item is drawn in the contents
     pub fn item_rect(&self, window: &Window, index: i32) -> Rect {
         let width = window.width / self.column_max - 16;
@@ -88,16 +121,19 @@ impl Selectable {
     /// `SetIndex`
     pub fn set_index(&mut self, window: &mut Window, index: i32) {
         self.index = index.min(self.item_max - 1);
-        if window.active {
-            self.help_index = self.index;
-        }
+        self.request_help(window);
         self.update_cursor(window);
     }
 
-    /// `UpdateCursorRect`: moves the rows so that the cursor is visible.
+    /// `UpdateCursorRect`
     fn update_cursor(&self, window: &mut Window) {
         if self.index < 0 {
             window.cursor_rect = Rect::default();
+            return;
+        }
+        if let Cursor::Large { first, step } = self.cursor {
+            let y = first.y + self.index * step;
+            window.cursor_rect = Rect { y, ..first };
             return;
         }
         let row = self.index / self.column_max;
@@ -129,8 +165,15 @@ impl Selectable {
         window.down_arrow = down && is_visible;
     }
 
-    /// `Update` after that of the window. True if the cursor moved, then the caller plays the
-    /// sound.
+    /// `Window_Selectable::Update`: also updates the window and plays the sound of the cursor.
+    pub fn update_window(&mut self, window: &mut Window, game: &mut Game) {
+        window.update(game);
+        if self.update(window, &game.input) {
+            system::se_play_system(game, Sfx::Cursor);
+        }
+    }
+
+    /// The part of it after the update of the window. True if the cursor moved.
     pub fn update(&mut self, window: &mut Window, input: &Input) -> bool {
         let mut moved = false;
         if window.active && self.item_max > 0 && self.index >= 0 {
@@ -153,9 +196,7 @@ impl Selectable {
                 }
             }
         }
-        if window.active {
-            self.help_index = self.index;
-        }
+        self.request_help(window);
         self.update_cursor(window);
         self.update_arrows(window);
         moved
@@ -173,7 +214,7 @@ impl Selectable {
         }
         self.scroll_dir = 0;
         self.scroll_progress = 0;
-        self.help_index = self.index;
+        self.request_help(window);
         self.update_cursor(window);
         true
     }
@@ -262,15 +303,16 @@ mod tests {
     fn a_long_list_scrolls_for_some_frames() {
         let mut list = list(9, 2);
         assert!(press(&mut list, Button::Down));
+        assert_eq!(list.0.take_help(), Some(1));
         assert!(press(&mut list, Button::Down));
-        assert_eq!((list.0.index, list.0.help_index, list.1.oy), (2, 1, 0));
+        assert_eq!((list.0.index, list.0.take_help(), list.1.oy), (2, None, 0));
         let moves = [(); 4].map(|()| {
             let moved = press(&mut list, Button::Down);
             (moved, list.1.oy)
         });
         let expected = [(false, 4), (false, 8), (false, 12), (true, 16)];
         assert_eq!(moves, expected);
-        assert_eq!((list.0.index, list.0.help_index), (3, 2));
+        assert_eq!((list.0.index, list.0.take_help()), (3, Some(2)));
         assert_eq!(list.1.cursor_rect, Rect::new(-4, 16, 92, 16));
     }
 

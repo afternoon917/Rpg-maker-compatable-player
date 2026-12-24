@@ -1,13 +1,13 @@
 //! Folders on the disk and in archives (`Filesystem` and `FilesystemView`).
 
 use std::cell::RefCell;
-use std::fs::{self, File};
-use std::io::{self, BufReader, Cursor};
-use std::path::Path;
+use std::fs::File;
+use std::io;
 use std::rc::Rc;
 
 use super::lzh::Lzh;
 use super::path;
+use super::storage::{Disk, Storage};
 use super::stream::Stream;
 use super::tar::Tar;
 use super::tree::{Cache, Entry, Listing, MAX_PATH, Source};
@@ -15,13 +15,14 @@ use super::zip::Zip;
 use crate::engine::output;
 use crate::text::Encoding;
 
-/// The disk or an archive.
+/// A storage such as the disk, or an archive.
 #[derive(Debug)]
 struct Filesystem {
     kind: Kind,
-    /// Name of the archive in the folder it was opened from.
+    /// Name of the archive in the folder it was opened from. For a storage what whole paths
+    /// begin with, nothing for the disk.
     name: String,
-    /// The folder the archive was opened from, `None` for the disk.
+    /// The folder the archive was opened from, `None` for a storage.
     parent: Option<View>,
     /// Encoding of names in archives, `None` for UTF-8.
     encoding: Option<Encoding>,
@@ -30,17 +31,17 @@ struct Filesystem {
 
 #[derive(Debug)]
 enum Kind {
-    Disk,
+    Storage(Rc<dyn Storage>),
     Zip(Zip),
     Lzh(Lzh),
     Tar(Tar),
 }
 
-/// A folder on the disk or in an archive. Clones share what was read so far.
+/// A folder of a storage or in an archive. Clones share what was read so far.
 #[derive(Clone, Debug)]
 pub struct View {
     fs: Rc<Filesystem>,
-    /// Path of the folder on the disk or in the archive.
+    /// Path of the folder in the storage or in the archive.
     folder: String,
 }
 
@@ -49,9 +50,14 @@ impl View {
     /// of names in archives that are not marked as UTF-8, `None` to detect it for each
     /// archive. Bytes that are not valid there become U+FFFD, so that names stay different.
     pub fn disk(encoding: Option<Encoding>) -> Self {
+        Self::storage("", Rc::new(Disk), encoding)
+    }
+
+    /// The same for another storage than the disk. Its whole paths begin with `start`.
+    pub fn storage(start: &str, storage: Rc<dyn Storage>, encoding: Option<Encoding>) -> Self {
         let fs = Filesystem {
-            kind: Kind::Disk,
-            name: String::new(),
+            kind: Kind::Storage(storage),
+            name: start.to_owned(),
             parent: None,
             encoding,
             cache: RefCell::default(),
@@ -62,10 +68,10 @@ impl View {
         }
     }
 
-    /// A ZIP archive that was read already, such as the game in an app. For its `name` it is
-    /// not in any folder. `None` if it is no ZIP archive.
-    pub fn zip(name: &str, bytes: Vec<u8>) -> Option<Self> {
-        let zip = Zip::new(Stream::Memory(Cursor::new(bytes)), None)?;
+    /// A ZIP archive that is open already, such as the game in an app. For its `name` it is not
+    /// in any folder. `None` if it is no ZIP archive.
+    pub fn zip(name: &str, file: Stream) -> Option<Self> {
+        let zip = Zip::new(file, None)?;
         Rc::new(Filesystem {
             kind: Kind::Zip(zip),
             name: name.into(),
@@ -147,20 +153,41 @@ impl View {
         }
     }
 
-    /// The path of the archive that this folder is in, the outer one if there are more, and
-    /// the path below it.
-    pub fn archive(&self) -> Option<(String, String)> {
+    /// For a folder in an archive: the folder with the archive, the outer one if there are
+    /// more, the name of the archive and the path below it.
+    pub fn archive(&self) -> Option<(View, String, String)> {
         let parent = self.fs.parent.as_ref()?;
         Some(match parent.archive() {
-            Some((archive, path)) => {
+            Some((folder, archive, path)) => {
                 let path = path::join(&path, &self.fs.name);
-                (archive, path::join(&path, &self.folder))
+                (folder, archive, path::join(&path, &self.folder))
             }
-            None => {
-                let archive = path::join(&parent.full_path(), &self.fs.name);
-                (archive, self.folder.clone())
-            }
+            None => (parent.clone(), self.fs.name.clone(), self.folder.clone()),
         })
+    }
+
+    /// Makes a folder below this one and those on the way to it. In an archive this fails.
+    pub fn make_folder(&self, path: &str) -> io::Result<()> {
+        let path = path::join(&self.folder, path);
+        self.fs.writable()?.make_folder(&path)?;
+        self.fs.cache.borrow_mut().add_folder(&path);
+        Ok(())
+    }
+
+    /// Writes a whole file; see [`Storage::write`]. `path` is exact, so the name of a file that
+    /// is there already comes from `find`. In an archive this fails.
+    pub fn write(&self, path: &str, bytes: &[u8]) -> io::Result<()> {
+        let path = path::join(&self.folder, path);
+        self.fs.writable()?.write(&path, bytes)?;
+        let (folder, _) = path::split(&path);
+        self.fs.cache.borrow_mut().clear(&folder);
+        Ok(())
+    }
+
+    /// Opens a file for the log, by its exact path; see [`Storage::append`].
+    pub fn append(&self, path: &str) -> io::Result<File> {
+        let path = path::join(&self.folder, path);
+        self.fs.writable()?.append(&path)
     }
 
     /// Forgets the entries of this folder, so that new files are found. Folders in
@@ -180,26 +207,32 @@ impl Filesystem {
     }
 
     fn enter(self: &Rc<Self>, path: &str) -> Option<View> {
-        if self.is_folder(path) {
-            return self.view(path.to_owned());
-        }
         if path.len() > MAX_PATH {
             return None;
         }
-        // The archive is what follows the deepest folder that exists.
-        let mut paths = path::prefixes(path);
-        if paths.first().is_none_or(|first| !first.is_empty()) {
-            paths.insert(0, String::new());
-        }
-        let folder = (1..paths.len()).rev().find(|&i| self.is_folder(&paths[i]));
-        let folder = folder.unwrap_or(0);
-        let archive = paths.get(folder + 1)?;
-        let (_, name) = path::split(archive);
-        if !self.is_file(archive) || !is_archive_name(&name) {
-            return None;
-        }
-
-        let parent = self.view(paths[folder].clone())?;
+        let paths = path::prefixes(path);
+        let is_archive = |path: &&String| is_archive_name(path) && self.is_file(path);
+        let archive = if let Kind::Storage(_) = self.kind {
+            // Nothing is below a file. On a phone every question for a folder takes a while
+            { paths.iter() }.find(is_archive)
+        } else if self.is_folder(path) {
+            None
+        } else {
+            // It is what follows the deepest folder that exists.
+            let folder = paths.iter().rposition(|path| self.is_folder(path));
+            let next = paths.get(folder.map_or(0, |folder| folder + 1))?;
+            Some(Some(next).filter(is_archive)?)
+        };
+        let folder = |path: &str| View {
+            fs: self.clone(),
+            folder: path.to_owned(),
+        };
+        let Some(archive) = archive else {
+            self.cache.borrow_mut().exact_folder(&**self, path)?;
+            return Some(folder(path));
+        };
+        let (parent, name) = path::split(archive);
+        let parent = folder(&parent);
         let kind = if let Some(zip) = Zip::open(&parent, &name, self.encoding) {
             Kind::Zip(zip)
         } else if let Some(lzh) = Lzh::open(&parent, &name, self.encoding) {
@@ -240,8 +273,7 @@ impl Filesystem {
 
     fn is_file(&self, path: &str) -> bool {
         match &self.kind {
-            // Unlike folders, files must not be symbolic links here.
-            Kind::Disk => fs::symlink_metadata(on_disk(path)).is_ok_and(|m| m.is_file()),
+            Kind::Storage(storage) => storage.is_file(path),
             Kind::Zip(zip) => zip.is_file(path),
             Kind::Lzh(lzh) => lzh.is_file(path),
             Kind::Tar(tar) => tar.is_file(path),
@@ -250,7 +282,7 @@ impl Filesystem {
 
     fn is_folder(&self, path: &str) -> bool {
         match &self.kind {
-            Kind::Disk => on_disk(path).is_dir(),
+            Kind::Storage(storage) => storage.is_folder(path),
             Kind::Zip(zip) => zip.contents.is_folder(path),
             Kind::Lzh(lzh) => lzh.contents.is_folder(path),
             Kind::Tar(tar) => tar.is_folder(path),
@@ -259,16 +291,24 @@ impl Filesystem {
 
     fn file_size(&self, path: &str) -> Option<u64> {
         match &self.kind {
-            Kind::Disk => Some(fs::metadata(on_disk(path)).ok()?.len()),
+            Kind::Storage(storage) => storage.file_size(path),
             Kind::Zip(zip) => zip.file_size(path),
             Kind::Lzh(lzh) => lzh.file_size(path),
             Kind::Tar(tar) => tar.file_size(path),
         }
     }
 
+    /// Fails for an archive.
+    fn writable(&self) -> io::Result<&dyn Storage> {
+        match &self.kind {
+            Kind::Storage(storage) => Ok(&**storage),
+            _ => Err(io::ErrorKind::ReadOnlyFilesystem.into()),
+        }
+    }
+
     fn open(&self, path: &str) -> io::Result<Stream> {
         let file = match &self.kind {
-            Kind::Disk => return Ok(Stream::File(BufReader::new(File::open(on_disk(path))?))),
+            Kind::Storage(storage) => return storage.open(path),
             Kind::Zip(zip) => zip.read(path),
             Kind::Lzh(lzh) => lzh.read(path),
             Kind::Tar(tar) => tar.read(path),
@@ -284,37 +324,26 @@ impl Filesystem {
 
 impl Source for Filesystem {
     fn exists(&self, path: &str) -> bool {
-        match &self.kind {
-            Kind::Disk => on_disk(path).exists(),
-            _ => self.is_folder(path) || self.is_file(path),
-        }
+        self.is_folder(path) || self.is_file(path)
+    }
+
+    fn is_folder(&self, path: &str) -> bool {
+        self.is_folder(path)
     }
 
     fn read_folder(&self, path: &str) -> Option<Vec<Entry>> {
         match &self.kind {
-            Kind::Disk => {
-                let entries = fs::read_dir(on_disk(path)).ok()?;
-                let entries = entries.map_while(Result::ok).map(|entry| Entry {
-                    // Names that are not UTF-8 can be listed, but not opened.
-                    name: entry.file_name().to_string_lossy().into_owned(),
-                    // A symbolic link to a folder is taken for a file.
-                    is_folder: entry.file_type().is_ok_and(|kind| kind.is_dir()),
-                });
-                Some(entries.collect())
-            }
+            Kind::Storage(storage) => storage.read_folder(path),
             Kind::Zip(zip) => zip.read_folder(path),
             Kind::Lzh(lzh) => lzh.read_folder(path),
             Kind::Tar(tar) => tar.read_folder(path),
         }
     }
-}
 
-/// The path for the system. Like in C the text ends at a zero byte.
-fn on_disk(path: &str) -> &Path {
-    if path.is_empty() {
-        return Path::new(".");
+    /// In archives folders with a dot in front show other entries than their own.
+    fn lists_all(&self) -> bool {
+        matches!(self.kind, Kind::Storage(_))
     }
-    Path::new(path.split('\0').next().unwrap_or_default())
 }
 
 /// Whether the name of a file ends like the one of an archive
@@ -328,8 +357,12 @@ pub fn is_archive_name(name: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::fs;
+    use std::io::Cursor;
     use std::path::PathBuf;
 
+    use super::super::Packed;
+    use super::super::save_folder::SaveFolder;
     use super::*;
 
     /// A folder for one test, removed at the end.
@@ -359,6 +392,12 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    impl Packed for Cursor<Vec<u8>> {}
+
+    fn in_app(bytes: &[u8]) -> Stream {
+        Stream::from_app(Cursor::new(bytes.to_vec()))
     }
 
     /// A ZIP archive with files that are not compressed.
@@ -405,19 +444,66 @@ pub(crate) mod tests {
             assert_eq!(view.file_size("Picture/Title.png"), Some(5));
             assert!(view.full_path().ends_with("one.zip/Game"));
         }
-        let view = View::zip("app://one.zip", game).unwrap();
+        let view = View::zip("app://one.zip", in_app(&game)).unwrap();
         assert_eq!(read(&view, "picture/TITLE.PNG"), b"title");
-        assert_eq!(
-            view.archive(),
-            Some(("app://one.zip".into(), "Game".into()))
-        );
-        assert!(View::zip("app://one.zip", b"no archive".to_vec()).is_none());
+        let (_, archive, path) = view.archive().unwrap();
+        assert_eq!((&archive[..], &path[..]), ("app://one.zip", "Game"));
+        assert!(View::zip("app://one.zip", in_app(b"no archive")).is_none());
         // What is no other archive is an empty TAR archive if it is small enough.
         assert_eq!(folder.enter("text.zip").unwrap().list("").unwrap().len(), 0);
         folder.write("long.zip", &b"no archive".repeat(99));
         assert!(folder.enter("long.zip").is_none());
         assert!(folder.enter("Games/none").is_none());
         assert!(folder.enter("all.zip/sub/one.zip").is_none());
+    }
+
+    /// In an archive a folder shows what is in the one without the dot in front, as in the
+    /// original. What is really in it can be used.
+    #[test]
+    fn folders_with_a_dot_in_front() {
+        let files: [(&str, &[u8]); 2] = [(".data/Picture/a.png", b"a"), ("data/b.txt", b"b")];
+        let view = View::zip("app://dots.zip", in_app(&zip(&files))).unwrap();
+        let list = view.list(".data").unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].0, "b.txt");
+        assert_eq!(view.list(".data/none"), None);
+        assert_eq!(view.list(".data/Picture").unwrap().len(), 0);
+    }
+
+    #[test]
+    fn saved_games_beside_an_archive() {
+        let folder = Folder::new("Save");
+        let game = zip(&[("Game/a.txt", b"a")]);
+        folder.write("one.zip", &zip(&[("Sub/two.zip", &game), ("b", b"")]));
+        let view = folder.enter("one.zip/Sub/two.zip").unwrap();
+        assert!(view.write("a.txt", b"b").is_err());
+
+        let save = SaveFolder::of_game(&view);
+        assert!(!save.has_savegame());
+        save.write("Save02.lsd", b"new").unwrap();
+        assert!(save.has_savegame());
+        let path = folder.0.join("one.zip.save/Sub/two.zip/Game/Save02.lsd");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        // The spelling of the file that is there stays
+        save.write("SAVE02.LSD", b"newer").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"newer");
+        let bytes = save.open("save02.lsd").unwrap().into_bytes().unwrap();
+        assert_eq!(bytes, b"newer");
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_failure_keeps_the_old_file() {
+        let folder = Folder::new("failure");
+        folder.write("Save01.lsd", b"old");
+        // The new content has no place
+        folder.write("Save01.lsd.tmp/x", b"");
+        folder.write("Save02.lsd/x", b"");
+        let save = SaveFolder::new(folder.enter("").unwrap());
+        assert!(save.write("Save01.lsd", b"new").is_err());
+        assert_eq!(fs::read(folder.0.join("Save01.lsd")).unwrap(), b"old");
+        assert!(save.write("Save02.lsd", b"new").is_err());
+        assert!(!folder.0.join("Save02.lsd.tmp").exists());
     }
 
     #[test]

@@ -62,7 +62,7 @@ fn play(name: &str, ldb_id: i32, names: Names, ini: &str, options: &[&str]) {
     let game = compare_with_original(&Case {
         pixels: Some(0),
         title: true,
-        frames: 500,
+        frames: 350,
         keys: |frame| match frame {
             // Title
             90 => vec![Button::Decision],

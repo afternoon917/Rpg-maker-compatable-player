@@ -2,6 +2,7 @@
 
 use super::game::Game;
 use super::input_source::LogSource;
+use super::keys::KeySet;
 
 /// `Input::InputButton`. The names in a replay log are [`Button::NAMES`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +173,9 @@ pub struct Input {
     pub dir8: i32,
     /// The buttons that the player holds down. The app sets them before each frame.
     pub held: Vec<Button>,
+    /// The keys behind them (`GetAllRawPressed`), for the settings that bind keys. A replay
+    /// has none.
+    pub keys: KeySet,
     /// The replay log, in the place of `held`
     pub source: Option<LogSource>,
 }
@@ -184,6 +188,7 @@ impl Default for Input {
             dir4: 0,
             dir8: 0,
             held: Vec::new(),
+            keys: KeySet::default(),
             source: None,
         }
     }

@@ -1,20 +1,20 @@
 //! Commands for other scenes, and the branches after them.
 
+use super::BranchTarget;
 use super::command::Command;
 use super::shared::*;
 use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{Game, InterpreterId};
-use crate::engine::scene::{self, SceneKind, SceneRequest};
+use crate::engine::scene::{self, ActorChoice, SceneRequest};
+use crate::engine::scene_shop::{NO_TRANSACTION, Offer, TRANSACTION};
 use crate::engine::system::{self, Bgm, Sfx};
 use crate::engine::{message, output};
 use crate::lcf::{self, EventCommand};
 
-/// Which branch after a battle or a shop runs
+/// Which branch after a battle runs
 const VICTORY: u8 = 0;
 const ESCAPE: u8 = 1;
 const DEFEAT: u8 = 2;
-const TRANSACTION: u8 = 0;
-const NO_TRANSACTION: u8 = 1;
 
 /// `CommandEnemyEncounter`
 pub fn command_enemy_encounter(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
@@ -91,9 +91,14 @@ pub fn command_open_shop(game: &mut Game, id: InterpreterId, com: &Command) -> b
     if message::is_message_active(game) {
         return false;
     }
-    // M4: what is for sale, and the continuation that chooses the branch
-    request_scene(game, id, SceneKind::Shop);
-    reserve_result(game, id, com.indent, NO_TRANSACTION);
+    let offer = Offer {
+        goods: com.params(4..usize::MAX).to_vec(),
+        shop_type: com.param(1),
+        allow_buy: matches!(com.param(0), 0 | 1),
+        allow_sell: matches!(com.param(0), 0 | 2),
+        result: BranchTarget::reserve(game, id, com.indent),
+    };
+    request_scene(game, id, SceneRequest::Shop(offer));
     false
 }
 
@@ -126,7 +131,12 @@ pub fn command_enter_hero_name(game: &mut Game, id: InterpreterId, com: &Command
         output::warning(format_args!("EnterHeroName: Invalid actor ID {actor_id}"));
         return true;
     }
-    request_scene(game, id, SceneKind::Name);
+    let request = SceneRequest::Name {
+        actor_id,
+        charset: com.param(1),
+        use_default_name: com.param(2) != 0,
+    };
+    request_scene(game, id, request);
     false
 }
 
@@ -148,7 +158,7 @@ pub fn command_open_save_menu(game: &mut Game, id: InterpreterId, com: &Command)
     if message::is_message_active(game) {
         return false;
     }
-    scene::set_requested_scene(game, SceneRequest::new(SceneKind::Save));
+    scene::set_requested_scene(game, SceneRequest::Save);
 
     // The command "Call system functions" of the Maniac patch
     let function = com.param(0);
@@ -162,7 +172,7 @@ pub fn command_open_save_menu(game: &mut Game, id: InterpreterId, com: &Command)
         3 => command_toggle_fullscreen(game, id, com),
         4 => command_open_video_options(game, id, com),
         5 => {
-            request_scene(game, id, SceneKind::Debug);
+            request_scene(game, id, SceneRequest::Debug);
             false
         }
         6 => true,
@@ -205,7 +215,7 @@ pub fn command_open_load_menu(game: &mut Game, id: InterpreterId, _com: &Command
     if message::is_message_active(game) {
         return false;
     }
-    request_scene(game, id, SceneKind::Load);
+    request_scene(game, id, SceneRequest::Load);
     false
 }
 
@@ -223,7 +233,7 @@ pub fn command_game_over(game: &mut Game, id: InterpreterId, _com: &Command) -> 
     if message::is_message_active(game) {
         return false;
     }
-    request_scene(game, id, SceneKind::Gameover);
+    request_scene(game, id, SceneRequest::Gameover);
     false
 }
 
@@ -249,8 +259,8 @@ pub fn command_exit_game(game: &mut Game, id: InterpreterId, _com: &Command) -> 
 }
 
 /// `CommandToggleFullscreen`
-pub fn command_toggle_fullscreen(_game: &mut Game, _id: InterpreterId, _com: &Command) -> bool {
-    // There is no window to change here
+pub fn command_toggle_fullscreen(game: &mut Game, _id: InterpreterId, _com: &Command) -> bool {
+    game.player_settings.toggle_fullscreen();
     true
 }
 
@@ -266,7 +276,7 @@ pub fn command_open_video_options(game: &mut Game, id: InterpreterId, _com: &Com
     if game.scenes.has_requested_scene() {
         return false;
     }
-    request_scene(game, id, SceneKind::Settings);
+    request_scene(game, id, SceneRequest::Settings);
     false
 }
 
@@ -279,7 +289,7 @@ pub fn request_battle(game: &mut Game) {
     system::se_play_system(game, Sfx::BeginBattle);
     let music = game.system.system_bgm(&game.env, Bgm::Battle).clone();
     system::bgm_play(game, &music);
-    scene::set_requested_scene(game, SceneRequest::new(SceneKind::Battle));
+    scene::set_requested_scene(game, SceneRequest::Battle);
 }
 
 /// `RequestMainMenuScene` without a subscreen, also for the menu key of the player. False if
@@ -304,16 +314,19 @@ fn request_menu_scene(
         actor_index = actor_index.wrapping_abs();
     }
 
-    // M4: which actor the scene is about
-    let kind = match subscreen_id {
-        1 => SceneKind::Item,
+    let request = match subscreen_id {
+        1 => SceneRequest::Item,
         2..=4 => {
-            if is_db_actor {
+            let choice = if is_db_actor {
                 if lcf::element(&game.env.db.actors, actor_index).is_none() {
                     output::warning(format_args!(
                         "RequestMainMenu: Invalid actor ID {actor_index}"
                     ));
                     return false;
+                }
+                ActorChoice {
+                    actor_ids: vec![actor_index],
+                    index: 0,
                 }
             } else {
                 // 0, 1 and 5 or more are the first actor
@@ -322,52 +335,49 @@ fn request_menu_scene(
                 }
                 let index = actor_index.wrapping_sub(1);
                 let size = game.party.actor_ids().count();
-                if usize::try_from(index).map_or(true, |index| index >= size) {
+                let place = usize::try_from(index).ok().filter(|place| *place < size);
+                let Some(place) = place else {
                     output::warning(format_args!(
                         "RequestMainMenu: Invalid actor party member {index}"
                     ));
                     return false;
-                }
-            }
+                };
+                ActorChoice::of_party(game, place)
+            };
             match subscreen_id {
-                2 => SceneKind::Skill,
-                3 => SceneKind::Equip,
-                _ => SceneKind::Status,
+                2 => SceneRequest::Skill(choice),
+                3 => SceneRequest::Equip {
+                    choice,
+                    equip_index: 0,
+                },
+                _ => SceneRequest::Status(choice),
             }
         }
-        5 if has_row(game) => {
+        5 if game.env.has_row() => {
             if game.party.actor_ids().count() <= 1 {
                 output::warning(format_args!(
                     "Party size must exceed '1' for 'Order' subscreen to be opened"
                 ));
                 return false;
             }
-            SceneKind::Order
+            SceneRequest::Order
         }
-        6 => SceneKind::Settings,
+        6 => SceneRequest::Settings,
         7 => {
             if game.env.languages.is_empty() {
                 return true;
             }
-            SceneKind::Language
+            SceneRequest::Language
         }
-        _ => SceneKind::Menu,
+        _ => SceneRequest::Menu,
     };
-    scene::set_requested_scene(game, SceneRequest::new(kind));
+    scene::set_requested_scene(game, request);
     true
-}
-
-/// `Feature::HasRow`
-fn has_row(game: &Game) -> bool {
-    let db = &game.env.db;
-    game.env.is_rpg2k3()
-        && !db.system.easyrpg_use_rpg2k_battle_system
-        && !db.battlecommands.easyrpg_disable_row_feature
 }
 
 /// What most commands for a scene do: ask for it and go on behind the command when the
 /// scene is over.
-fn request_scene(game: &mut Game, id: InterpreterId, kind: SceneKind) {
-    scene::set_requested_scene(game, SceneRequest::new(kind));
+fn request_scene(game: &mut Game, id: InterpreterId, request: SceneRequest) {
+    scene::set_requested_scene(game, request);
     game.interpreter_mut(id).go_behind_command();
 }

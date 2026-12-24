@@ -1,6 +1,7 @@
 //! `headless play`: runs a game without a screen and writes what every frame left behind.
 //! The same options and output as `reference/host/play.cpp`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -9,16 +10,24 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::{Failure, Outcome};
+use crate::app::fps_overlay::FpsOverlay;
+use crate::engine::config_file;
+use crate::engine::env::FPS;
+use crate::engine::font::Font;
 use crate::engine::game::Game;
 use crate::engine::input_source::LogSource;
 use crate::engine::output::{self, Level};
+use crate::engine::player_settings::{ShowFps, Ui};
 use crate::engine::program::{self, Frame};
 use crate::engine::save;
+use crate::engine::scene::SceneKind;
+use crate::files::Storages;
 use crate::gfx::bitmap::Bitmap;
 use crate::setup::{self, Folders, GameSetup, command_line};
 
-/// What the original has when no seed is given: `time()` is always 2020-01-01 in its driver.
-const DEFAULT_SEED: i32 = 1_577_836_800;
+/// `time()` is always 2020-01-01 in the driver of the original. It is also the seed if none is
+/// given.
+const FIXED_TIME: i32 = 1_577_836_800;
 
 /// Options of the driver itself. All others belong to the player.
 #[derive(Debug, PartialEq)]
@@ -29,6 +38,8 @@ pub struct Options {
     /// Frames whose state is written as `<trace>.<frame>.xml` and whose picture as
     /// `<trace>.<frame>.ppm`
     pub dump_frames: BTreeSet<i32>,
+    /// Frames after which the saved game 1 is written as `<trace>.<frame>.lsd`
+    pub save_frames: BTreeSet<i32>,
     pub coverage: Option<PathBuf>,
     /// The time of every frame in microseconds. The original's driver writes the time of the
     /// processor instead, and there it includes the drawing.
@@ -80,7 +91,7 @@ pub fn play(
     game: &mut Game,
     max_frames: i32,
     layers: Layers,
-    mut write: impl FnMut(&Game, i32, &str, Duration),
+    mut write: impl FnMut(&mut Game, i32, &str, Duration),
 ) -> End {
     let mut frame = 0;
     let mut used = Duration::ZERO;
@@ -106,7 +117,8 @@ pub fn play(
             Frame::Done | Frame::MissingScene => {}
         }
         frame += 1;
-        write(game, frame, &line(game, frame, layers), used);
+        let line = line(game, frame, layers);
+        write(game, frame, &line, used);
         if kind == Frame::MissingScene {
             return End::MissingScene(game.report.missing_scene.unwrap_or_default());
         }
@@ -120,13 +132,26 @@ fn line(game: &Game, frame: i32, layers: Layers) -> String {
         line += &save::trace_state(game, frame % layers.state_every == 0);
     }
     if layers.pixels
-        && let Some(screen) = game.view.screen()
+        && let Some(screen) = picture(game)
     {
         let (width, height) = (screen.width(), screen.height());
-        let hash = hash_of_pixels(screen);
+        let hash = hash_of_pixels(&screen);
         line += &format!(" px={width}x{height}:{hash:x}");
     }
     line
+}
+
+/// The picture that the headless original shows: with the counter of pictures if the settings
+/// have it on, because its window is always the whole screen.
+pub fn picture(game: &Game) -> Option<Cow<'_, Bitmap>> {
+    let screen = game.view.screen()?;
+    if game.player_settings.video.fps == ShowFps::Off {
+        return Some(Cow::Borrowed(screen));
+    }
+    let mut screen = screen.clone();
+    let font = Font::new(game.env.encoding, false);
+    FpsOverlay::fixed(FPS).draw(&mut screen, &font, true, 1);
+    Some(Cow::Owned(screen))
 }
 
 /// FNV-1a over whole pixels without their alpha
@@ -210,16 +235,22 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
                     let used = used.as_secs_f64() * 1e6;
                     writeln!(timing, "{frame} {} {used:.2}", game.scenes.current().name())?;
                 }
+                let path = |extension: &str| {
+                    let mut path = options.trace.clone().into_os_string();
+                    path.push(format!(".{frame}.{extension}"));
+                    path
+                };
+                if options.save_frames.contains(&frame)
+                    && game.scenes.contains(SceneKind::Map)
+                    && let Ok(bytes) = save::make_file(game, 1)
+                {
+                    std::fs::write(path("lsd"), bytes)?;
+                }
                 if options.dump_frames.contains(&frame) {
-                    let path = |extension: &str| {
-                        let mut path = options.trace.clone().into_os_string();
-                        path.push(format!(".{frame}.{extension}"));
-                        path
-                    };
                     let xml = save::fill_save(game).to_xml(game.env.lcf_engine());
                     std::fs::write(path("xml"), xml)?;
-                    if let Some(screen) = game.view.screen() {
-                        std::fs::write(path("ppm"), ppm(screen))?;
+                    if let Some(screen) = picture(game) {
+                        std::fs::write(path("ppm"), ppm(&screen))?;
                     }
                 }
                 Ok(())
@@ -249,12 +280,14 @@ pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
     let mut command_line = command_line::parse(args);
     // The front end of the original driver switches it off
     command_line.test_play = false;
+    command_line.start.fixed_time = Some(FIXED_TIME.into());
     let without_frame = |error| (None, error);
-    let folders = Folders::open(&command_line, None).map_err(without_frame)?;
+    let folders =
+        Folders::open(&command_line, None, &Storages::default()).map_err(without_frame)?;
     let replay = command_line.replay_input.as_deref();
     let source = replay.map(LogSource::open).transpose();
     let source = source.map_err(without_frame)?;
-    let seed = command_line.seed.unwrap_or(DEFAULT_SEED);
+    let seed = command_line.seed.unwrap_or(FIXED_TIME);
     let setup = setup::load(folders, &command_line).map_err(|error| {
         let mut game = program::start(GameSetup::empty(), command_line.start.clone(), seed);
         program::main_loop(&mut game);
@@ -262,6 +295,9 @@ pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
     })?;
     let mut game = program::start(setup, command_line.start, seed);
     game.input.source = source;
+    game.player_settings = config_file::load(Ui::Libretro, args, &Storages::default()).settings;
+    // The driver of the original adds `--no-audio` without this
+    game.player_settings.has_audio = args.iter().any(|arg| arg == "--audio");
     Ok(game)
 }
 
@@ -272,6 +308,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
         layers: Layers::default(),
         max_frames: 20000,
         dump_frames: BTreeSet::new(),
+        save_frames: BTreeSet::new(),
         coverage: None,
         timing: None,
         log: None,
@@ -285,6 +322,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             "--state-every",
             "--max-frames",
             "--dump-frame",
+            "--save-frame",
             "--coverage",
             "--timing",
             "--log",
@@ -310,6 +348,9 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             "--max-frames" => options.max_frames = number()?,
             "--dump-frame" => {
                 options.dump_frames.insert(number()?);
+            }
+            "--save-frame" => {
+                options.save_frames.insert(number()?);
             }
             _ => {
                 options.layers.state = value.contains("state");

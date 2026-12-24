@@ -127,9 +127,35 @@ pub fn create(game: &mut Game, map_id: i32, data: Rc<EventData>) -> Event {
     event
 }
 
-/// `SetSaveData`
-pub fn set_save_data(_game: &mut Game, _index: usize, _save: SaveMapEvent) {
-    todo!("M4: game_event.cpp SetSaveData")
+impl Event {
+    /// `SetSaveData`. The page is the one that fits the switches and variables, which are
+    /// loaded before.
+    pub fn set_save_data(&mut self, env: &Env, mut save: SaveMapEvent) {
+        let state = std::mem::take(&mut save.parallel_event_execstate);
+        // Saved games of RPG Maker 2000 do not name the map
+        save.base.map_id = self.data.base.map_id;
+        save.id = self.event.id;
+        self.data = save;
+
+        let name = format!("Event {}", self.event.name);
+        self.data.base.sanitize(&name);
+        let Some(page) = self.page.map(|index| &self.event.pages[index]) else {
+            return;
+        };
+        character::sanitize_move_route(
+            &name,
+            &page.data.move_route,
+            &mut self.data.original_move_route_index,
+            "original_move_route_index",
+        );
+        // An event that has just been made has an interpreter if its page has commands, but the
+        // commands that were running can be others
+        let is_parallel = page.data.trigger == EventPage::TRIGGER_PARALLEL;
+        if self.data.base.active && is_parallel && interpreter::has_commands(&state) {
+            let interpreter = self.interpreter.get_or_insert_default();
+            interpreter.set_state(env, state);
+        }
+    }
 }
 
 /// Looks for the page whose conditions are met. A new page changes the graphic and the

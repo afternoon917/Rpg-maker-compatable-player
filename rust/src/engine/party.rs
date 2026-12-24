@@ -1,10 +1,11 @@
 //! The party with its items, gold and timers: `src/game_party.cpp`.
 
-use super::actors::Actor;
+use super::actors::{self, Actor};
+use super::algo;
 use super::env::{Env, FPS};
 use super::game::Game;
 use super::{output, player};
-use crate::lcf::{self, SaveInventory, State};
+use crate::lcf::{self, Item, SaveInventory, Skill, State};
 
 #[derive(Default)]
 pub struct Party {
@@ -79,6 +80,43 @@ impl Party {
 
     pub fn remove_item(&mut self, env: &Env, item_id: i32, amount: i32) {
         self.add_item(env, item_id, amount.wrapping_neg());
+    }
+
+    /// `ConsumeItemUse`: one use of an item that can be used up.
+    pub fn consume_item_use(&mut self, env: &Env, item_id: i32) {
+        let Some(item) = lcf::element(&env.db.items, item_id) else {
+            output::warning(format_args!("ConsumeItemUse: Invalid item ID {item_id}."));
+            return;
+        };
+        let is_kept = (Item::TYPE_NORMAL..=Item::TYPE_ACCESSORY).contains(&item.r#type);
+        // No uses means no end of them
+        if is_kept || item.uses == 0 {
+            return;
+        }
+        let data = &mut self.data;
+        let ids = &data.item_ids;
+        let index = ids.partition_point(|id| i32::from(*id) < item_id);
+        if ids.get(index).is_none_or(|id| i32::from(*id) != item_id) {
+            return;
+        }
+        let (Some(used), Some(count)) = (
+            data.item_usage.get_mut(index),
+            data.item_counts.get_mut(index),
+        ) else {
+            return;
+        };
+        *used = used.wrapping_add(1);
+        if i32::from(*used) < item.uses {
+            return;
+        }
+        if *count == 1 {
+            data.item_ids.remove(index);
+            data.item_counts.remove(index);
+            data.item_usage.remove(index);
+        } else {
+            *count = count.wrapping_sub(1);
+            *used = 0;
+        }
     }
 
     pub fn gain_gold(&mut self, env: &Env, value: i32) {
@@ -186,6 +224,128 @@ pub fn set_timer(game: &mut Game, which: usize, seconds: i32) {
     if game.party.set_timer_frames(which, seconds) {
         game.map.set_need_refresh(true);
     }
+}
+
+/// `GetHighestLeveledActorWhoCanUse`
+fn highest_leveled_actor_who_can_use(game: &Game, item_id: i32) -> Option<i32> {
+    let mut best: Option<&Actor> = None;
+    for actor in game.party.actor_ids().filter_map(|id| game.actors.get(id)) {
+        if actor.can_act(&game.env)
+            && actor.is_item_usable(&game.env, item_id)
+            && best.is_none_or(|best| best.level() < actor.level())
+        {
+            best = Some(actor);
+        }
+    }
+    best.map(|actor| actor.data.id)
+}
+
+/// `IsItemUsable`: whether the item can be used in the menu, if `target` is given by this actor.
+pub fn is_item_usable(game: &Game, item_id: i32, target: Option<i32>) -> bool {
+    let env = &game.env;
+    if let Some(actor) = target.and_then(|id| game.actors.get(id))
+        && !actor.is_item_usable(env, item_id)
+    {
+        return false;
+    }
+    let Some(item) = lcf::element(&env.db.items, item_id) else {
+        output::warning(format_args!("IsItemUsable: Invalid item ID {item_id}"));
+        return false;
+    };
+    let skill = lcf::element(&env.db.skills, item.skill_id);
+    let in_battle = game.is_battle_running();
+    if item.use_skill {
+        // RPG_RT does not ask whether the skill is usable
+        let for_party = [Skill::SCOPE_SELF, Skill::SCOPE_ALLY, Skill::SCOPE_PARTY];
+        return skill.is_some_and(|skill| in_battle || for_party.contains(&skill.scope));
+    }
+    match item.r#type {
+        Item::TYPE_MEDICINE => !in_battle || !item.occasion_field1,
+        Item::TYPE_MATERIAL | Item::TYPE_BOOK => !in_battle,
+        Item::TYPE_SWITCH if in_battle => item.occasion_battle,
+        Item::TYPE_SWITCH => item.occasion_field2,
+        Item::TYPE_SPECIAL => skill.is_some_and(|skill| {
+            // Somebody has to be able to use a normal skill, but not the other kinds
+            algo::is_skill_usable(game, skill, false)
+                && (!algo::is_normal_or_subskill(skill)
+                    || game
+                        .party
+                        .actor_ids()
+                        .filter_map(|id| game.actors.get(id))
+                        .any(|actor| actor.can_act(env) && actor.is_item_usable(env, item_id)))
+        }),
+        _ => false,
+    }
+}
+
+/// `UseItem`: on one actor, or on all of the party without a `target`. Takes one use if the
+/// item did something.
+pub fn use_item(game: &mut Game, item_id: i32, target: Option<i32>) -> bool {
+    let db = game.env.db.clone();
+    let Some(item) = lcf::element(&db.items, item_id) else {
+        output::warning(format_args!(
+            "UseItem: Can't use item with invalid ID {item_id}"
+        ));
+        return false;
+    };
+    let is_equipment = (Item::TYPE_WEAPON..=Item::TYPE_ACCESSORY).contains(&item.r#type);
+    let mut skill = None;
+    if item.r#type == Item::TYPE_SPECIAL || (item.use_skill && is_equipment) {
+        skill = lcf::element(&db.skills, item.skill_id);
+        if skill.is_none() {
+            output::warning(format_args!(
+                "UseItem: Can't use item {} skill with invalid ID {}",
+                item.id, item.skill_id
+            ));
+            return false;
+        }
+    }
+    let mut fixed_source = None;
+    if skill.is_some_and(|skill| skill.scope != Skill::SCOPE_SELF) {
+        fixed_source = highest_leveled_actor_who_can_use(game, item_id);
+        if fixed_source.is_none() {
+            return false;
+        }
+    }
+
+    let targets: Vec<i32> = match target {
+        Some(actor_id) => vec![actor_id],
+        None => game.party.actor_ids().collect(),
+    };
+    let mut was_used = false;
+    for actor_id in targets {
+        let source_id = fixed_source.unwrap_or(actor_id);
+        if is_item_usable(game, item_id, Some(source_id)) {
+            was_used |= actors::use_item(game, actor_id, item_id, source_id);
+        }
+    }
+    if was_used {
+        game.party.consume_item_use(&game.env, item_id);
+    }
+    was_used
+}
+
+/// `UseSkill`: on one actor, or on all of the party without a `target`. The source pays if it
+/// did something.
+pub fn use_skill(game: &mut Game, skill_id: i32, source_id: i32, target: Option<i32>) -> bool {
+    let targets: Vec<i32> = match target {
+        Some(actor_id) => vec![actor_id],
+        None => game.party.actor_ids().collect(),
+    };
+    let mut was_used = false;
+    for actor_id in targets {
+        was_used |= actors::use_skill(game, actor_id, skill_id, source_id);
+    }
+    if was_used {
+        let env = &game.env;
+        if let Some(source) = game.actors.get_mut(source_id) {
+            let sp = source.calculate_skill_cost(env, skill_id);
+            source.set_sp(env, source.sp().wrapping_sub(sp));
+            let hp = source.calculate_skill_hp_cost(env, skill_id);
+            source.set_hp(env, source.hp().wrapping_sub(hp));
+        }
+    }
+    was_used
 }
 
 /// `AddActor`: also changes the graphic of the player.
@@ -319,6 +479,53 @@ pub fn update_timers(game: &mut Game) {
     }
 }
 
-pub fn setup_from_save(_game: &mut Game, _save: SaveInventory) {
-    todo!("M4: game_party.cpp SetupFromSave")
+/// `SetupFromSave`. The actors are there already. The three lists of the items have the same
+/// length afterwards and are sorted.
+pub fn setup_from_save(game: &mut Game, save: SaveInventory) {
+    let Game {
+        party, actors, env, ..
+    } = game;
+    party.data = save;
+    let data = &mut party.data;
+    let (ids, counts) = (&mut data.item_ids, &mut data.item_counts);
+    let usage = &mut data.item_usage;
+    if counts.len() != ids.len() || usage.len() != ids.len() {
+        output::debug(format_args!(
+            "Save has inconsistent inventory! (ids={} counts={} usage={})",
+            ids.len(),
+            counts.len(),
+            usage.len()
+        ));
+        // Items without a count are left out below
+        usage.resize(ids.len(), 0);
+    }
+
+    data.party.retain(|id| {
+        let exists = actors.get(i32::from(*id)).is_some();
+        if !exists {
+            output::debug(format_args!("Removing invalid party member {id}"));
+        }
+        exists
+    });
+
+    let mut items: Vec<_> = (ids.iter().zip(&*counts).zip(&*usage))
+        .map(|((id, count), usage)| (*id, *count, *usage))
+        .collect();
+    items.retain(|(id, ..)| {
+        let exists = lcf::element(&env.db.items, i32::from(*id)).is_some();
+        if !exists {
+            output::debug(format_args!("Removing invalid item {id} from party"));
+        }
+        exists
+    });
+    // Old versions of EasyRPG did not sort them
+    if !items.is_sorted_by_key(|(id, ..)| *id) {
+        output::debug(format_args!(
+            "Loaded Save Game with unsorted inventory! Sorting ..."
+        ));
+        items.sort_by_key(|(id, ..)| *id);
+    }
+    *ids = items.iter().map(|item| item.0).collect();
+    *counts = items.iter().map(|item| item.1).collect();
+    *usage = items.iter().map(|item| item.2).collect();
 }

@@ -12,7 +12,9 @@ name = "easyrpg_android"
 crate-type = ["cdylib"]
 
 [dependencies]
-easyrpg = { path = "../../../rust" }
+bridge.workspace = true
+easyrpg.workspace = true
+jni.workspace = true
 # Must match sdlVersion in android/gradle.properties: the library is the one from
 # the SDL3 Android package, only the declarations come from here.
 sdl3-sys = { version = "=0.7.4", default-features = false }

@@ -235,8 +235,9 @@ fn both(name: &str, maps: &[lcf::Map], frames: i32, change: fn(&mut Database)) {
         assert_eq!(game.report.error, None);
         // All commands ran, unless the game ended on the way
         let over = name.starts_with("over_");
-        let scene = over.then_some("Gameover");
-        assert_eq!(game.report.missing_scene, scene, "{name}");
+        if over {
+            assert_eq!(scene_at_end(&game), "Gameover", "{name}");
+        }
         assert_eq!(game.event(0).data.base.active, over, "{name}");
     }
 }

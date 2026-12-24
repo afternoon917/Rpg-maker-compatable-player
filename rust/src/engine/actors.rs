@@ -3,13 +3,15 @@
 //! `Game_Battler` is not a type here. What an actor needs of it on the map is a method of
 //! `Actor`; M5 moves what enemies share to a common place and adds the state of a battle.
 
+use super::algo;
 use super::env::Env;
 use super::game::Game;
 use super::output;
 use super::pending_message::PendingMessage;
 use super::state::{self, PermanentStates};
+use super::system;
 use super::terms;
-use crate::lcf::{self, Item, SaveActor, State};
+use crate::lcf::{self, Item, SaveActor, Skill, State};
 
 /// All actors, made at the start of a game. The index is the ID minus 1.
 #[derive(Default)]
@@ -59,8 +61,18 @@ impl Actors {
         self.list.iter().map(save).collect()
     }
 
-    pub fn set_save_data(&mut self, _env: &Env, _save: Vec<SaveActor>) {
-        todo!("M4: game_actors.cpp SetSaveData")
+    /// `SetSaveData`. Actors that are not in the saved game stay as they are.
+    pub fn set_save_data(&mut self, env: &Env, save: Vec<SaveActor>) {
+        let (saved, count) = (save.len(), self.list.len());
+        if saved > count {
+            output::warning(format_args!(
+                "Game_Actors: Save game array size {saved} is larger than number of LDB actors \
+                {count} : Dropping extras ..."
+            ));
+        }
+        for (actor, save) in self.list.iter_mut().zip(save) {
+            actor.set_save_data(env, save);
+        }
     }
 }
 
@@ -255,6 +267,15 @@ impl Actor {
         }
     }
 
+    /// `GetFaceName` and `GetFaceIndex`
+    pub fn face<'a>(&'a self, env: &'a Env) -> (&'a str, i32) {
+        if !self.data.face_name.is_empty() {
+            return (&self.data.face_name, self.data.face_id);
+        }
+        self.db_actor(env)
+            .map_or(("", 0), |actor| (&actor.face_name, actor.face_index))
+    }
+
     pub fn name<'a>(&'a self, env: &'a Env) -> &'a str {
         if self.data.name != SaveActor::EMPTY_NAME {
             return &self.data.name;
@@ -327,9 +348,8 @@ impl Actor {
             .filter(|item| item.r#type == Item::TYPE_WEAPON || is_armor(item))
     }
 
-    /// `GetBaseMaxHp`, `GetBaseAtk` and so on: with the changes of events and, for the four
-    /// battle values, the equipment.
-    pub fn base(&self, env: &Env, parameter: Parameter) -> i32 {
+    /// The value of the level with the changes of events, not yet limited.
+    fn natural(&self, env: &Env, parameter: Parameter) -> i32 {
         use Parameter as P;
         let mut value = 0;
         let level = self.level();
@@ -351,14 +371,26 @@ impl Actor {
             value = at_level.map_or(0, |value| i32::from(*value));
         }
         let data = &self.data;
-        value = value.wrapping_add(match parameter {
+        value.wrapping_add(match parameter {
             P::MaxHp => data.hp_mod,
             P::MaxSp => data.sp_mod,
             P::Attack => data.attack_mod,
             P::Defense => data.defense_mod,
             P::Spirit => data.spirit_mod,
             P::Agility => data.agility_mod,
-        });
+        })
+    }
+
+    fn limited(env: &Env, parameter: Parameter, value: i32) -> i32 {
+        let least = i32::from(parameter != Parameter::MaxSp);
+        clamp(value, least, base_limit(env, parameter))
+    }
+
+    /// `GetBaseMaxHp`, `GetBaseAtk` and so on: with the changes of events and, for the four
+    /// battle values, the equipment.
+    pub fn base(&self, env: &Env, parameter: Parameter) -> i32 {
+        use Parameter as P;
+        let mut value = self.natural(env, parameter);
         if !matches!(parameter, P::MaxHp | P::MaxSp) {
             for item in self.equipped_items(env) {
                 value = value.wrapping_add(match parameter {
@@ -369,8 +401,12 @@ impl Actor {
                 });
             }
         }
-        let least = i32::from(parameter != P::MaxSp);
-        clamp(value, least, base_limit(env, parameter))
+        Self::limited(env, parameter, value)
+    }
+
+    /// `GetBaseAtk` and so on without the equipment
+    pub fn base_without_equipment(&self, env: &Env, parameter: Parameter) -> i32 {
+        Self::limited(env, parameter, self.natural(env, parameter))
     }
 
     /// `SetBaseMaxHp`, `SetBaseAtk` and so on: changes the difference to the database.
@@ -404,10 +440,17 @@ impl Actor {
         self.base(env, Parameter::MaxSp)
     }
 
-    /// A battle value as the states change it (`AdjustParam`).
-    fn adjusted(&self, env: &Env, parameter: Parameter, affects: fn(&State) -> bool) -> i32 {
-        let max = env.max_stat_battle_value();
-        let value = clamp(self.base(env, parameter), 1, max);
+    /// A battle value as the states change it (`AdjustParam`), also one that the actor does not
+    /// have (`CalcValueAfterAtkStates` and so on).
+    pub fn after_states(&self, env: &Env, parameter: Parameter, value: i32) -> i32 {
+        let affects: fn(&State) -> bool = match parameter {
+            Parameter::Attack => |state| state.affect_attack,
+            Parameter::Defense => |state| state.affect_defense,
+            Parameter::Spirit => |state| state.affect_spirit,
+            Parameter::Agility => |state| state.affect_agility,
+            Parameter::MaxHp | Parameter::MaxSp => |_| false,
+        };
+        let value = clamp(value, 1, env.max_stat_battle_value());
         let mut half = false;
         let mut double = false;
         for (state, turns) in env.db.states.iter().zip(&self.data.status) {
@@ -424,20 +467,24 @@ impl Actor {
         }
     }
 
+    fn adjusted(&self, env: &Env, parameter: Parameter) -> i32 {
+        self.after_states(env, parameter, self.base(env, parameter))
+    }
+
     pub fn atk(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Attack, |state| state.affect_attack)
+        self.adjusted(env, Parameter::Attack)
     }
 
     pub fn def(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Defense, |state| state.affect_defense)
+        self.adjusted(env, Parameter::Defense)
     }
 
     pub fn spi(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Spirit, |state| state.affect_spirit)
+        self.adjusted(env, Parameter::Spirit)
     }
 
     pub fn agi(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Agility, |state| state.affect_agility)
+        self.adjusted(env, Parameter::Agility)
     }
 
     pub fn set_hp(&mut self, env: &Env, hp: i32) {
@@ -451,6 +498,18 @@ impl Actor {
     /// Without HP, which is what RPG_RT asks instead of the state.
     pub fn is_dead(&self) -> bool {
         self.hp() == 0
+    }
+
+    /// `GetBattleRow`, only in games with [`Env::has_row`]
+    pub fn is_in_back_row(&self) -> bool {
+        self.data.row == SaveActor::ROW_TYPE_BACK
+    }
+
+    /// `CanAct`: no state keeps the actor from doing anything.
+    pub fn can_act(&self, env: &Env) -> bool {
+        let states = self.data.status.iter().zip(&env.db.states);
+        !{ states }
+            .any(|(turns, state)| *turns > 0 && state.restriction == State::RESTRICTION_DO_NOTHING)
     }
 
     pub fn has_state(&self, state_id: i32) -> bool {
@@ -630,6 +689,26 @@ impl Actor {
         self.data.two_weapon
     }
 
+    /// `IsEquippable`: usable, and no shield for two weapons.
+    pub fn is_equippable(&self, env: &Env, item_id: i32) -> bool {
+        let Some(item) = lcf::element(&env.db.items, item_id) else {
+            output::warning(format_args!("IsEquippable: Invalid item ID {item_id}"));
+            return false;
+        };
+        if self.has_two_weapons() && item.r#type == Item::TYPE_SHIELD {
+            return false;
+        }
+        self.is_item_usable(env, item_id)
+    }
+
+    /// `IsEquipmentFixed`: nothing can be changed, with `check_states` also because of a
+    /// cursing state.
+    pub fn is_equipment_fixed(&self, env: &Env, check_states: bool) -> bool {
+        let states = self.data.status.iter().zip(&env.db.states);
+        self.data.lock_equipment
+            || (check_states && { states }.any(|(turns, state)| *turns > 0 && state.cursed))
+    }
+
     /// `GetItemCount`: how often the item is equipped.
     pub fn equipped_item_count(&self, item_id: i32) -> i32 {
         let equipped = self.data.equipped.iter();
@@ -694,6 +773,65 @@ impl Actor {
         let skills = &mut self.data.skills;
         let found = skills.iter().position(|id| i32::from(*id) == skill_id);
         found.map(|index| skills.remove(index)).is_some()
+    }
+
+    /// `HasHalfSpCost`: by armor.
+    pub fn has_half_sp_cost(&self, env: &Env) -> bool {
+        self.equipped_items(env)
+            .any(|item| is_armor(item) && item.half_sp_cost)
+    }
+
+    /// `CalculateSkillCost`: 0 for a skill that does not exist.
+    pub fn calculate_skill_cost(&self, env: &Env, skill_id: i32) -> i32 {
+        let Some(skill) = lcf::element(&env.db.skills, skill_id) else {
+            output::warning(format_args!(
+                "CalculateSkillCost: Invalid skill ID {skill_id}"
+            ));
+            return 0;
+        };
+        algo::calc_skill_cost(env, skill, self.max_sp(env), self.has_half_sp_cost(env))
+    }
+
+    /// `CalculateSkillHpCost`
+    pub fn calculate_skill_hp_cost(&self, env: &Env, skill_id: i32) -> i32 {
+        let Some(skill) = lcf::element(&env.db.skills, skill_id) else {
+            output::warning(format_args!(
+                "CalculateSkillHpCost: Invalid skill ID {skill_id}"
+            ));
+            return 0;
+        };
+        algo::calc_skill_hp_cost(env, skill, self.max_hp(env))
+    }
+
+    /// `GetAttributeRate` outside of a battle: the rank from 0 (A) to 4 (E), one worse or
+    /// better with armor that has the attribute.
+    pub fn attribute_rate(&self, env: &Env, attribute_id: i32) -> i32 {
+        let ranks = self.db_actor(env).map(|actor| &actor.attribute_ranks);
+        let rank = ranks.and_then(|ranks| lcf::element(ranks, attribute_id));
+        let index = usize::try_from(attribute_id - 1).unwrap_or(usize::MAX);
+        let boost = self
+            .equipped_items(env)
+            .any(|item| is_armor(item) && item.attribute_set.get(index) == Some(&true));
+        clamp(
+            rank.map_or(2, |rank| i32::from(*rank)) + i32::from(boost),
+            0,
+            4,
+        )
+    }
+
+    /// The weapons have all physical attributes that the skill has, or it needs none.
+    fn has_weapons_for(&self, env: &Env, skill: &Skill) -> bool {
+        if skill.affect_attr_defence {
+            return true;
+        }
+        let weapons = [Item::TYPE_WEAPON, Item::TYPE_WEAPON + 1]
+            .map(|slot| self.equipment_of_type(env, slot, Item::TYPE_WEAPON));
+        let attributes = skill.attribute_effects.iter().zip(&env.db.attributes);
+        (0..).zip(attributes).all(|(index, (set, attribute))| {
+            let is_needed = *set && attribute.r#type == lcf::Attribute::TYPE_PHYSICAL;
+            let has_it = |weapon: &Item| weapon.attribute_set.get(index) == Some(&true);
+            !is_needed || weapons.iter().flatten().any(|weapon| has_it(weapon))
+        })
     }
 
     /// `PreventsTerrainDamage`: by armor.
@@ -862,6 +1000,26 @@ impl Actor {
         commands.resize(7, -1);
     }
 
+    fn set_save_data(&mut self, env: &Env, save: SaveActor) {
+        let id = self.data.id;
+        if save.id != id {
+            output::debug(format_args!(
+                "Game_Actor: Fixing actor ID mismatch {} != {id}",
+                save.id
+            ));
+        }
+        self.data = SaveActor { id, ..save };
+        // Saved games of RPG Maker 2000 do not have these settings
+        if let Some(actor) = self.db_actor(env).filter(|_| env.is_rpg2k()) {
+            self.data.two_weapon = actor.two_weapon;
+            self.data.lock_equipment = actor.lock_equipment;
+            self.data.auto_battle = actor.auto_battle;
+            self.data.super_guard = actor.super_guard;
+        }
+        self.make_exp_list(env);
+        self.fixup(env);
+    }
+
     /// `Fixup`: `RemoveInvalidData` and the states of the equipment.
     fn fixup(&mut self, env: &Env) {
         let types = [
@@ -875,14 +1033,14 @@ impl Actor {
             Item::TYPE_HELMET,
             Item::TYPE_ACCESSORY,
         ];
-        for (slot, item_type) in (1..).zip(types) {
-            let Some(id) = self.data.equipped.get(slot as usize - 1) else {
-                break;
-            };
-            let id = i32::from(*id);
+        for (slot, index) in (1..).zip(0..self.data.equipped.len()) {
+            let id = i32::from(self.data.equipped[index]);
             let valid = match lcf::element(&env.db.items, id) {
-                // The original asks for the number of the item, not for its place
-                Some(item) => item.r#type == item_type && self.is_item_usable(env, item.id),
+                // The original asks for the number of the item, not for its place. There are
+                // more slots only in a damaged file, and nothing fits into them
+                Some(item) => {
+                    types.get(index) == Some(&item.r#type) && self.is_item_usable(env, item.id)
+                }
                 None => id == 0,
             };
             if !valid {
@@ -893,20 +1051,35 @@ impl Actor {
                 self.set_equipment(env, slot, 0);
             }
         }
-        // A class that does not exist can only come from a saved game (M4)
+        // Only a saved game can have a class that does not exist
+        let class_id = self.data.class_id;
+        if class_id > 0 && lcf::element(&env.db.classes, class_id).is_none() {
+            output::warning(format_args!(
+                "Actor {}: Removing invalid class {class_id}",
+                self.data.id
+            ));
+            // The original puts the equipment into the inventory, which is then loaded too
+            for slot in 1..=5 {
+                self.set_equipment(env, slot, 0);
+            }
+            let (skills, params) = (SkillMode::NoChange, ParamMode::NoChange);
+            self.set_class(env, 0, self.level(), skills, params, None);
+        }
 
-        // Like the original, one of two invalid skills in a row stays
-        let mut index = 0;
-        while index < self.data.skills.len() {
-            let id = i32::from(self.data.skills[index]);
+        // The original walks through the skills while they move to the front, and over what they
+        // leave behind the new end. So one of two invalid ones in a row can stay
+        let mut skills = self.data.skills.clone();
+        for index in 0..skills.len() {
+            let id = i32::from(skills[index]);
             if lcf::element(&env.db.skills, id).is_none() {
                 output::warning(format_args!(
                     "Actor {}: Removing invalid skill {id}",
                     self.data.id
                 ));
-                self.data.skills.remove(index);
+                self.unlearn_skill(id);
+                let rest = &self.data.skills;
+                skills[..rest.len()].copy_from_slice(rest);
             }
-            index += 1;
         }
         let (count, limit) = (self.data.status.len(), env.db.states.len());
         if count > limit {
@@ -927,6 +1100,221 @@ impl Actor {
             self.set_level(env, valid);
         }
         self.reset_equipment_states(env, false);
+    }
+}
+
+/// `Game_Actor::IsSkillUsable`: whether the actor can use it now. Also with what it costs.
+pub fn is_skill_usable(game: &Game, actor_id: i32, skill_id: i32) -> bool {
+    let env = &game.env;
+    let Some(actor) = game.actors.get(actor_id) else {
+        return false;
+    };
+    let Some(skill) = lcf::element(&env.db.skills, skill_id) else {
+        output::warning(format_args!("IsSkillUsable: Invalid skill ID {skill_id}"));
+        return false;
+    };
+    if !actor.has_weapons_for(env, skill)
+        || actor.calculate_skill_cost(env, skill_id) > actor.sp()
+        || actor.calculate_skill_hp_cost(env, skill_id) >= actor.hp()
+    {
+        return false;
+    }
+    let is_forbidden = { actor.data.status.iter().zip(&env.db.states) }.any(|(turns, state)| {
+        let restricts_skill = state.restrict_skill
+            && skill.physical_rate >= state.restrict_skill_level
+            && !skill.easyrpg_ignore_restrict_skill;
+        let restricts_magic = state.restrict_magic
+            && skill.magical_rate >= state.restrict_magic_level
+            && !skill.easyrpg_ignore_restrict_magic;
+        *turns > 0 && (restricts_skill || restricts_magic)
+    });
+    !is_forbidden && algo::is_skill_usable(game, skill, true)
+}
+
+/// `Game_Actor::UseItem`: what the item does to one actor. `source_id` is who invokes the
+/// skill of the item. False if it did nothing.
+pub fn use_item(game: &mut Game, actor_id: i32, item_id: i32, source_id: i32) -> bool {
+    let db = game.env.db.clone();
+    let Some(item) = lcf::element(&db.items, item_id) else {
+        output::warning(format_args!("UseItem: Can't use invalid item {item_id}"));
+        return false;
+    };
+    let env = &game.env;
+    let Some(actor) = game.actors.get_mut(actor_id) else {
+        return false;
+    };
+    if !actor.is_dead() {
+        if item.r#type == Item::TYPE_BOOK {
+            return learn_skill(game, actor_id, item.skill_id, None);
+        }
+        if item.r#type == Item::TYPE_MATERIAL {
+            use Parameter as P;
+            let points = [
+                (P::MaxHp, item.max_hp_points),
+                (P::MaxSp, item.max_sp_points),
+                (P::Attack, item.atk_points2),
+                (P::Defense, item.def_points2),
+                (P::Agility, item.agi_points2),
+                (P::Spirit, item.spi_points2),
+            ];
+            for (parameter, points) in points {
+                let value = actor.base(env, parameter).wrapping_add(points);
+                actor.set_base(env, parameter, value);
+            }
+            return true;
+        }
+    }
+    if item.r#type == Item::TYPE_MEDICINE {
+        return actor.use_medicine(env, item);
+    }
+    if item.r#type == Item::TYPE_SWITCH {
+        return true;
+    }
+    let is_equipment = item.r#type == Item::TYPE_WEAPON || is_armor(item);
+    if item.r#type != Item::TYPE_SPECIAL && !(item.use_skill && is_equipment) {
+        return false;
+    }
+    if lcf::element(&db.skills, item.skill_id).is_none() {
+        output::warning(format_args!(
+            "UseItem: Can't use item {} skill with invalid ID {}",
+            item.id, item.skill_id
+        ));
+        return false;
+    }
+    use_skill(game, actor_id, item.skill_id, source_id)
+}
+
+/// `Game_Battler::UseSkill` outside of a battle, on one actor. It pays nothing, see
+/// [`party::use_skill`](super::party::use_skill). False if it did nothing.
+pub fn use_skill(game: &mut Game, actor_id: i32, skill_id: i32, source_id: i32) -> bool {
+    let db = game.env.db.clone();
+    let Some(skill) = lcf::element(&db.skills, skill_id) else {
+        output::warning(format_args!(
+            "UseSkill: Can't use skill with invalid ID {skill_id}"
+        ));
+        return false;
+    };
+    if algo::is_normal_or_subskill(skill) {
+        return heal_with_skill(game, actor_id, skill, source_id);
+    }
+    match skill.r#type {
+        Skill::TYPE_TELEPORT | Skill::TYPE_ESCAPE => {
+            system::se_play(game, &skill.sound_effect, false);
+            true
+        }
+        Skill::TYPE_SWITCH => {
+            system::se_play(game, &skill.sound_effect, false);
+            game.switches.set(skill.switch_id, true);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The part of `UseSkill` for normal skills: they only heal outside of battles.
+fn heal_with_skill(game: &mut Game, actor_id: i32, skill: &Skill, source_id: i32) -> bool {
+    let for_party = [Skill::SCOPE_ALLY, Skill::SCOPE_PARTY, Skill::SCOPE_SELF];
+    if !for_party.contains(&skill.scope) {
+        return false;
+    }
+    let Game {
+        actors, env, rand, ..
+    } = game;
+    let (Some(source), Some(target)) = (actors.get(source_id), actors.get(actor_id)) else {
+        return false;
+    };
+    let effect = algo::calc_skill_effect(env, rand, source, target, skill);
+    let Some(actor) = actors.get_mut(actor_id) else {
+        return false;
+    };
+    // Negative attributes do damage, which cannot kill
+    let is_damage = effect < 0;
+    let effect = effect.saturating_abs();
+
+    let mut was_used = false;
+    let mut revived = 0;
+    let mut cures_hp_percentage = false;
+    let state_ids = (1..=env.db.states.len() as i32).zip(&skill.state_effects);
+    for (state_id, _) in state_ids.filter(|(_, set)| **set) {
+        if skill.reverse_state_effect {
+            was_used |= !actor.has_state(state_id);
+            actor.add_state(env, state_id, true);
+            continue;
+        }
+        if state_id == State::DEATH_ID && actor.is_dead() {
+            revived = 1;
+        }
+        was_used |= actor.has_state(state_id);
+        actor.remove_state(env, state_id, false);
+        // Who is revived by a skill without HP gets a share of them
+        if state_id == State::DEATH_ID && !skill.affect_hp && revived > 0 {
+            cures_hp_percentage = true;
+        }
+    }
+    if effect <= 0 {
+        return was_used;
+    }
+    if !is_damage {
+        if skill.affect_hp && actor.hp() != actor.max_hp(env) && !actor.is_dead() {
+            was_used = true;
+            actor.change_hp(env, effect - revived, false);
+        } else if cures_hp_percentage {
+            was_used = true;
+            let points = actor.max_hp(env).wrapping_mul(effect) / 100;
+            actor.change_hp(env, points - revived, false);
+        }
+        if skill.affect_sp && actor.sp() != actor.max_sp(env) && !actor.is_dead() {
+            was_used = true;
+            actor.change_sp(env, effect);
+        }
+    } else {
+        if skill.affect_hp && !actor.is_dead() {
+            was_used = true;
+            actor.change_hp(env, -effect, false);
+        }
+        if skill.affect_sp && !actor.is_dead() {
+            was_used = true;
+            actor.change_sp(env, -effect);
+        }
+    }
+    was_used
+}
+
+impl Actor {
+    /// The part of `UseItem` for medicine.
+    fn use_medicine(&mut self, env: &Env, item: &Item) -> bool {
+        let of_max =
+            |rate: i32, max: i32, points: i32| (rate.wrapping_mul(max) / 100).wrapping_add(points);
+        let hp = of_max(item.recover_hp_rate, self.max_hp(env), item.recover_hp);
+        let sp = of_max(item.recover_sp_rate, self.max_sp(env), item.recover_sp);
+        let revives = item.state_set.first() == Some(&true);
+        if self.is_dead() {
+            if !revives {
+                return false;
+            }
+        } else if item.ko_only {
+            return false;
+        }
+
+        let mut was_used = false;
+        let mut revived = 0;
+        let state_ids = (1..=env.db.states.len() as i32).zip(&item.state_set);
+        for (state_id, _) in state_ids.filter(|(_, set)| **set) {
+            was_used |= self.has_state(state_id);
+            if state_id == State::DEATH_ID && self.has_state(state_id) {
+                revived = 1;
+            }
+            self.remove_state(env, state_id, false);
+        }
+        if hp > 0 && self.hp() != self.max_hp(env) {
+            self.change_hp(env, hp - revived, false);
+            was_used = true;
+        }
+        if sp > 0 && self.sp() != self.max_sp(env) {
+            self.change_sp(env, sp);
+            was_used = true;
+        }
+        was_used
     }
 }
 

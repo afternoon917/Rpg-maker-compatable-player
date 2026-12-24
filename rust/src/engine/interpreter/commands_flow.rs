@@ -9,7 +9,8 @@ use super::{
 use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{CharId, Game, InterpreterId};
 use crate::engine::party::equipped_item_count;
-use crate::engine::scene::{SceneKind, SceneRequest};
+use crate::engine::scene::SceneRequest;
+use crate::engine::system;
 use crate::engine::vehicle::VehicleType;
 use crate::engine::{message, output, scene};
 use crate::lcf::{EventCommand, SaveSystem};
@@ -55,7 +56,7 @@ pub fn command_end_event_processing(game: &mut Game, id: InterpreterId, _com: &C
     if variable != 0 {
         match game.variables.get(variable) {
             1 => {
-                scene::set_requested_scene(game, SceneRequest::new(SceneKind::Load));
+                scene::set_requested_scene(game, SceneRequest::Load);
                 return true;
             }
             2 => {
@@ -166,12 +167,9 @@ fn is_condition_met(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
         10 => env.is_rpg2k3_commands() && timer(1),
         // Since RPG Maker 2003 1.11
         11 if env.is_rpg2k3e_commands() => match com.param(1) {
-            0 => game.has_savegame,
+            0 => game.files.save.has_savegame(),
             1 => env.debug_flag,
-            2 => match game.system.data.atb_mode {
-                SaveSystem::ATB_MODE_ATB_UNSPECIFIED => env.is_english(),
-                mode => mode == SaveSystem::ATB_MODE_ATB_WAIT,
-            },
+            2 => system::atb_mode(game) == SaveSystem::ATB_MODE_ATB_WAIT,
             // Fullscreen is the default of the original. M4: the option of the player
             3 => true,
             _ => false,

@@ -2,14 +2,17 @@
 //!
 //! `View` is a folder, on the disk or inside an archive; `GameFiles` holds the
 //! rules by which a game's pictures, sounds and texts are searched in it.
+//! `Storage` is the disk or another place of the system, where files can also be written.
 //!
-//! Not ported yet: writing, the folders of translations.
+//! Not ported yet: the folders of translations.
 
 mod archive;
 mod game;
 mod lzh;
 pub mod path;
 mod rtp;
+mod save_folder;
+mod storage;
 mod stream;
 mod tar;
 mod tree;
@@ -21,8 +24,10 @@ pub use game::{
     is_easyrpg_project, is_major_updated, is_rpg2k_project, is_valid_project, open_easyrpg_archive,
     project_type,
 };
-pub use rtp::Rtp;
-pub use stream::Stream;
+pub use rtp::{FoundRtp, Rtp};
+pub use save_folder::{SaveFolder, savegame_name};
+pub use storage::{Storage, Storages};
+pub use stream::{Packed, Stream};
 pub use tree::{Entry, Listing};
 pub use view::View;
 #[cfg(test)]

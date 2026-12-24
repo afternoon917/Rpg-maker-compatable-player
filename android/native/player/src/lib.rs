@@ -10,12 +10,16 @@ mod keys;
 mod sdl;
 
 use std::ffi::{CStr, c_char, c_int, c_void};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bridge::SafStorage;
 use easyrpg::app::{App, Request, log, panic};
 use easyrpg::engine::output::{self, Level};
+use easyrpg::files::Storages;
+use jni::{JavaVM, jni_sig, jni_str};
 use sdl::{Event, Screen};
 
 /// What was chosen in the drawer menu since the last picture. Android keeps the process and
@@ -41,11 +45,16 @@ fn choose(request: Request) {
 
 /// Plays a game until its end. `args` are those that the Java side has made.
 fn run(args: Vec<String>) -> Result<(), String> {
-    let mut app = App::new(args, sdl::read_file);
-    if let Err(error) = log::open(app.config.log_file.as_deref()) {
+    let mut app = App::new(args, sdl::open_file);
+    match SafStorage::new() {
+        Ok(storage) => app.storages.add(SafStorage::START, Rc::new(storage)),
+        Err(error) => output::warning(format_args!("No folders of Android: {error}")),
+    }
+    app.rtp_folder = rtp_folder();
+    if let Err(error) = log::open(&app.storages, app.log_file.as_deref()) {
         output::warning(format_args!("The log file cannot be written: {error}"));
     }
-    let mut screen = Screen::new("EasyRPG Player", &app.config.video)?;
+    let mut screen = Screen::new("EasyRPG Player", &app.settings().video)?;
     let start = Instant::now();
     loop {
         let now = start.elapsed();
@@ -56,8 +65,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if !app.next_picture(start.elapsed()) {
             return Ok(());
         }
-        screen.show(app.picture(), &app.config.video)?;
-        let limit = app.config.video.fps_limit;
+        screen.show(app.picture(), &app.settings().video)?;
+        let limit = app.settings().video.fps_limit.unsigned_abs();
         if !screen.is_synchronized && limit > 0 {
             let next = now + Duration::from_secs(1) / limit;
             thread::sleep(next.saturating_sub(start.elapsed()));
@@ -65,14 +74,30 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
 }
 
+/// The folder with the RTP that is chosen in the settings
+fn rtp_folder() -> Option<String> {
+    let folder = bridge::with_java(|env| {
+        let class = jni_str!("org/libsdl/app/SDL");
+        let sig = jni_sig!("()Landroid/app/Activity;");
+        let activity = env.call_static_method(class, jni_str!("getContext"), sig, &[])?;
+        let sig = jni_sig!("()Ljava/lang/String;");
+        let folder = env.call_method(activity.l()?, jni_str!("getRtpPath"), sig, &[])?;
+        bridge::text(env, folder.l()?)
+    });
+    let folder = folder.inspect_err(|error| {
+        output::warning(format_args!("The folder of the RTP is not known: {error}"));
+    });
+    folder.ok().filter(|folder| !folder.is_empty())
+}
+
 /// False if the program has to end.
 fn handle_events(app: &mut App, screen: &mut Screen, now: Duration) -> bool {
     while let Some(event) = screen.poll(&mut app.devices, now) {
         match event {
             Event::Quit => return false,
-            Event::ToggleFullscreen => app.config.video.fullscreen ^= true,
+            Event::ToggleFullscreen => app.settings_mut().toggle_fullscreen(),
             Event::EnterForeground => app.resume(),
-            Event::FocusLost if app.config.video.pause_when_focus_lost => {
+            Event::FocusLost if app.settings().video.pause_when_focus_lost => {
                 loop {
                     match screen.wait() {
                         Event::Quit => return false,
@@ -114,8 +139,20 @@ pub unsafe extern "C" fn SDL_main(argc: c_int, argv: *mut *mut c_char) -> c_int 
 
     // `catch` writes a panic to the log itself
     let result = panic::catch(|| run(args).inspect_err(|error| on_message(Level::Error, error)));
-    let _ = log::open(None);
+    let _ = log::open(&Storages::default(), None);
     c_int::from(result.is_err())
+}
+
+/// Java calls this when it loads the library. [`bridge`] needs the virtual machine, because
+/// [`SDL_main`] does not get it.
+///
+/// # Safety
+/// `vm` must be the virtual machine.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> c_int {
+    // SAFETY: the pointer is right and stays so, because there is only this one until the end.
+    unsafe { JavaVM::from_raw(vm) };
+    jni::sys::JNI_VERSION_1_6
 }
 
 type JniEnv = *mut c_void;

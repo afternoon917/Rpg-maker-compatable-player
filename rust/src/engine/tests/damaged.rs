@@ -419,3 +419,16 @@ fn touched_event_with_a_trigger_beyond_the_known_ones() {
     let game = compare_with_original(&case);
     assert_eq!(game.variables.get(1), 0);
 }
+
+/// A saved game in which an actor has a class that is not in the database any more
+#[test]
+fn saved_actor_with_a_missing_class() {
+    let game = game_with(party_database(2003), map_with(Vec::new()));
+    let mut actors = Actors::new(&game.env);
+    let mut data = actors.save_data();
+    data[0].class_id = 60;
+    data[0].equipped = vec![1, 0, 0, 0, 0];
+    actors.set_save_data(&game.env, data);
+    let actor = &actors.get(1).unwrap().data;
+    assert_eq!((actor.class_id, actor.equipped[0]), (0, 0));
+}

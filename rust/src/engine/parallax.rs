@@ -248,6 +248,17 @@ pub fn change_bg(game: &mut Game, params: &Params) {
     parallax_updated(game);
 }
 
+/// For a loaded game: the picture that was shown. The panorama has its place already.
+pub fn change_bg_to_current(game: &mut Game) {
+    let params = params(game);
+    let name = params.name.to_owned();
+    let params = Params {
+        name: &name,
+        ..params
+    };
+    change_bg(game, &params);
+}
+
 /// Back to the picture of the map.
 pub fn clear_changed_bg(game: &mut Game) {
     change_bg(game, &Params::default());

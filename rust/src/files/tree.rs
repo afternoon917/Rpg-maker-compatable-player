@@ -28,8 +28,12 @@ pub type Listing = Vec<(String, Entry)>;
 /// Where the cache gets the folders from.
 pub trait Source {
     fn exists(&self, path: &str) -> bool;
+    fn is_folder(&self, path: &str) -> bool;
     /// The entries of a folder in any order, `None` if it cannot be read.
     fn read_folder(&self, path: &str) -> Option<Vec<Entry>>;
+    /// Whether nothing is missing in the entries, so that they answer `exists`, too. On a phone
+    /// it takes much longer to ask.
+    fn lists_all(&self) -> bool;
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +51,18 @@ pub struct Cache {
 }
 
 impl Cache {
+    /// Like `folder` for a path that must be spelled right. Nothing else is asked for a new one.
+    pub fn exact_folder(&mut self, source: &impl Source, path: &str) -> Option<Folder> {
+        let key = normalize(path);
+        match self.folders.get(&key) {
+            Some(folder) => {
+                (*folder.path == *path || source.is_folder(path)).then(|| folder.clone())
+            }
+            None if self.missing.contains(&key) => None,
+            None => self.add(source, key, path),
+        }
+    }
+
     /// Reads a folder or takes it from the cache, `None` if there is no such folder.
     pub fn folder(&mut self, source: &impl Source, path: &str) -> Option<Folder> {
         let key = normalize(path);
@@ -61,9 +77,10 @@ impl Cache {
         }
 
         let mut path = path.to_owned();
-        if !source.exists(&path) {
+        let (parent, name) = path::split(&path);
+        let is_known = source.lists_all().then(|| self.is_known(&parent, &name));
+        if !is_known.flatten().unwrap_or_else(|| source.exists(&path)) {
             // Look into the folder above for the right spelling.
-            let (parent, name) = path::split(&path);
             let parent_key = normalize(&parent);
             if parent == path {
                 self.missing.insert(parent_key);
@@ -81,10 +98,27 @@ impl Cache {
             path = path::join(&parent.path, &entry.name);
         }
 
-        let Some(entries) = source.read_folder(&path) else {
+        let folder = self.add(source, key, &path);
+        if folder.is_none() {
             self.missing.insert(normalize(&path));
+        }
+        folder
+    }
+
+    /// Whether something is in a folder, if this was read before.
+    fn is_known(&self, folder: &str, name: &str) -> Option<bool> {
+        let above = self.folders.get(&normalize(folder))?;
+        if *above.path != *folder || matches!(name, "" | "." | "..") {
             return None;
-        };
+        }
+        let key = normalize(name);
+        let same = above.entries[start_of(&above.entries, &key)..].iter();
+        let mut same = same.take_while(|(other, _)| *other == key);
+        Some(same.any(|(_, entry)| entry.name == name))
+    }
+
+    fn add(&mut self, source: &impl Source, key: String, path: &str) -> Option<Folder> {
+        let entries = source.read_folder(path)?;
         let mut entries: Listing = entries
             .into_iter()
             .map(|entry| (normalize(&entry.name), entry))
@@ -167,11 +201,25 @@ impl Cache {
         // The original compares with the path itself, not with the normalised one.
         self.missing.retain(|key| !key.starts_with(path));
     }
+
+    /// A folder was made, and those on the way to it.
+    pub fn add_folder(&mut self, path: &str) {
+        let made = path::prefixes(path);
+        for path in made.iter().map(String::as_str).chain([""]) {
+            let key = normalize(path);
+            self.folders.remove(&key);
+            self.missing.remove(&key);
+        }
+    }
+}
+
+/// Where the first entry with this name is, or would be
+fn start_of(entries: &Listing, key: &str) -> usize {
+    entries.partition_point(|(name, _)| name.as_str() < key)
 }
 
 fn find<'a>(entries: &'a Listing, key: &str) -> Option<&'a Entry> {
-    let at = entries.partition_point(|(name, _)| name.as_str() < key);
-    let (name, entry) = entries.get(at)?;
+    let (name, entry) = entries.get(start_of(entries, key))?;
     (name == key).then_some(entry)
 }
 
@@ -213,6 +261,10 @@ mod tests {
                     .any(|&p| p == path || p.starts_with(&folder))
         }
 
+        fn is_folder(&self, path: &str) -> bool {
+            self.exists(path) && !self.paths.contains(&path)
+        }
+
         fn read_folder(&self, path: &str) -> Option<Vec<Entry>> {
             self.reads.set(self.reads.get() + 1);
             let prefix = if path.is_empty() {
@@ -231,6 +283,10 @@ mod tests {
                 }
             }
             (!entries.is_empty()).then_some(entries)
+        }
+
+        fn lists_all(&self) -> bool {
+            true
         }
     }
 
@@ -251,6 +307,16 @@ mod tests {
         }
         assert_eq!(source.reads.get(), 3);
         assert_eq!(cache.find_file(&source, "game/a", &[".png"]), None);
+    }
+
+    #[test]
+    fn exact_folders() {
+        let (source, mut cache) = (game(), Cache::default());
+        assert!(cache.exact_folder(&source, "game").is_none());
+        assert!(cache.exact_folder(&source, "Game").is_some());
+        assert!(cache.exact_folder(&source, "game").is_none());
+        assert_eq!(source.reads.get(), 2);
+        assert!(cache.folder(&source, "game").is_some());
     }
 
     #[test]

@@ -80,6 +80,8 @@ public class GameScanner {
             return;
         }
 
+        PackedGames.copyTo(context, gamesFolder);
+
         // Scan the first level of the games folder and compute a hash from it
         int hash = scanFolderHash(context, gamesFolder.getUri());
         int cacheHash = SettingsManager.getGamesCacheHash();

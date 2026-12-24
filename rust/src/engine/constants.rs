@@ -125,6 +125,11 @@ impl Env {
         self.constants.max_gold_value.unwrap_or(999_999)
     }
 
+    pub fn max_save_files(&self) -> i32 {
+        let value = self.db.system.easyrpg_max_savefiles.clamp(3, 99);
+        self.constants.max_save_files.unwrap_or(value)
+    }
+
     pub fn max_item_count(&self) -> i32 {
         let value = self.db.system.easyrpg_max_item_count;
         limit(self.constants.max_item_count, value, -1, 99)

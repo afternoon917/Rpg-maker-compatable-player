@@ -39,10 +39,10 @@ fn two_scenes_in_a_frame() {
     let game_over = command(EventCommand::GAME_OVER, &[]);
     let title = command(EventCommand::RETURNTO_TITLE_SCREEN, &[]);
     let pairs = [
-        ([&battle, &teleport], Some("Battle")),
-        ([&teleport, &battle], Some("Battle")),
-        ([&teleport, &title], None),
-        ([&game_over, &shop], Some("Gameover")),
+        ([&battle, &teleport], "Battle"),
+        ([&teleport, &battle], "Battle"),
+        ([&teleport, &title], "Map"),
+        ([&game_over, &shop], "Gameover"),
     ];
     let mut database = database();
     database.troops = vec![Default::default()];
@@ -67,7 +67,7 @@ fn two_scenes_in_a_frame() {
             frames: 60,
             ..Case::new(&format!("two-scenes-{number}"), &database, maps)
         });
-        assert_eq!(game.report.missing_scene, scene, "{number}");
+        assert_eq!(scene_at_end(&game), scene, "{number}");
     }
 }
 

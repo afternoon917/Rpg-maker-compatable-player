@@ -42,6 +42,15 @@ impl CommonEvent {
     }
 }
 
+impl CommonEvent {
+    pub fn set_save_data(&mut self, env: &Env, save: SaveEventExecState) {
+        if interpreter::has_commands(&save) {
+            let interpreter = self.interpreter.get_or_insert_default();
+            interpreter.set_state(env, save);
+        }
+    }
+}
+
 fn is_switch_on(game: &Game, event: &lcf::CommonEvent) -> bool {
     !event.switch_flag || game.switches.get(event.switch_id)
 }

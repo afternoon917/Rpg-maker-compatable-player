@@ -12,6 +12,11 @@ impl Strings {
         self.values.get(&id).map_or("", String::as_str)
     }
 
+    /// `SetData`
+    pub fn set_save_data(&mut self, save: Vec<String>) {
+        self.values = (1..).zip(save).collect();
+    }
+
     /// `GetLcfData`
     pub fn save_data(&self) -> Vec<String> {
         let mut data = Vec::new();

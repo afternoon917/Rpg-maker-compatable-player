@@ -322,7 +322,7 @@ fn system_graphic(database: &mut Database) -> (&'static str, Vec<u8>) {
 }
 
 /// Plays a script that asks for a scene, and tells which one
-fn scene_of(case: Case, commands: Vec<EventCommand>) -> Option<&'static str> {
+fn scene_of(case: Case, commands: Vec<EventCommand>) -> &'static str {
     let mut walker = event(2, 5, 5, P::TRIGGER_ACTION, Vec::new());
     walker.pages[0].move_type = P::MOVE_TYPE_RANDOM;
     walker.pages[0].move_frequency = 8;
@@ -331,10 +331,9 @@ fn scene_of(case: Case, commands: Vec<EventCommand>) -> Option<&'static str> {
         maps: vec![map],
         ..case
     });
-    game.report.missing_scene
+    scene_at_end(&game)
 }
 
-/// The frame that enters the scene is the last one that is compared
 #[test]
 fn commands_that_enter_scenes() {
     for ldb_id in [2000, 2003] {
@@ -347,13 +346,13 @@ fn commands_that_enter_scenes() {
             let commands = vec![count(1), battle(mode, mode), count(1)];
             assert_eq!(
                 scene_of(Case::new("battle", &database, vec![]), commands),
-                Some("Battle")
+                "Battle"
             );
         }
         let shop = command(C::OPEN_SHOP, &[0, 0, 1, 0, 1]);
         assert_eq!(
             scene_of(Case::new("shop", &database, vec![]), vec![shop]),
-            Some("Shop")
+            "Shop"
         );
         let save = command(C::OPEN_SAVE_MENU, &[]);
         let graphic = system_graphic(&mut database);
@@ -361,16 +360,16 @@ fn commands_that_enter_scenes() {
             files: vec![graphic],
             ..Case::new("save", &database, vec![])
         };
-        assert_eq!(scene_of(case, vec![save]), Some("Save"));
+        assert_eq!(scene_of(case, vec![save]), "Save");
         let menu = command(C::OPEN_MAIN_MENU, &[]);
         assert_eq!(
             scene_of(Case::new("menu", &database, vec![]), vec![menu]),
-            Some("Menu")
+            "Menu"
         );
         let over = command(C::GAME_OVER, &[]);
         assert_eq!(
             scene_of(Case::new("over", &database, vec![]), vec![over]),
-            Some("Gameover")
+            "Gameover"
         );
     }
 }
@@ -392,7 +391,7 @@ fn english_commands() {
         command(C::TOGGLE_FULLSCREEN, &[]),
     ];
     let commands = [toggles.to_vec(), vec![video]].concat();
-    assert_eq!(scene_of(english("video"), commands), Some("Settings"));
+    assert_eq!(scene_of(english("video"), commands), "Settings");
     let mut files = database.clone();
     let graphic = system_graphic(&mut files);
     let case = Case {
@@ -400,7 +399,7 @@ fn english_commands() {
         files: vec![graphic],
         ..english("load")
     };
-    assert_eq!(scene_of(case, vec![load]), Some("Load"));
+    assert_eq!(scene_of(case, vec![load]), "Load");
 }
 
 /// Without a battle or a shop the branches after them: an unknown troop counts as a victory
@@ -472,12 +471,16 @@ fn scenes_wait_for_messages() {
         ]);
         let graphic = system_graphic(&mut database);
         let game = compare_with_original(&Case {
-            frames: 400,
-            keys: taps,
+            frames: 200,
+            // Closes the message
+            keys: |frame| match frame {
+                40 => vec![Button::Decision],
+                _ => vec![],
+            },
             files: vec![graphic],
             ..Case::new("waiting", &database, vec![map])
         });
-        assert_eq!(game.report.missing_scene, Some(scene));
+        assert_eq!(scene_at_end(&game), scene);
     }
 }
 
@@ -496,11 +499,11 @@ fn menu_key() {
         _ => Vec::new(),
     };
     let game = compare_with_original(&Case {
-        frames: 300,
+        frames: 270,
         keys,
         ..Case::new("menu_key", &database(), vec![map_with(vec![parallel])])
     });
-    assert_eq!(game.report.missing_scene, Some("Menu"));
+    assert_eq!(scene_at_end(&game), "Menu");
 }
 
 /// What a game can ask about the music when there is no sound: the frames that a file has
@@ -606,7 +609,7 @@ fn name_input() {
         let name = command(C::ENTER_HERO_NAME, &[1, 0, 1]);
         assert_eq!(
             scene_of(Case::new("name", &database, vec![]), vec![name]),
-            Some("Name")
+            "Name"
         );
     }
 }

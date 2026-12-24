@@ -331,17 +331,24 @@ pub fn play_memorized_bgm(game: &mut Game) {
     bgm_play(game, &music);
 }
 
+/// `GetAtbMode`: `SaveSystem::ATB_MODE_ATB_ACTIVE` or `_WAIT`
+pub fn atb_mode(game: &Game) -> i32 {
+    match game.system.data.atb_mode {
+        // Unspecified: the English engine waits
+        SaveSystem::ATB_MODE_ATB_UNSPECIFIED if game.env.is_english() => {
+            SaveSystem::ATB_MODE_ATB_WAIT
+        }
+        SaveSystem::ATB_MODE_ATB_UNSPECIFIED => SaveSystem::ATB_MODE_ATB_ACTIVE,
+        mode => mode,
+    }
+}
+
 /// `ToggleAtbMode`
 pub fn toggle_atb_mode(game: &mut Game) {
-    const ACTIVE: i32 = 0;
-    const WAIT: i32 = 1;
-    let mode = match game.system.data.atb_mode {
-        // Unspecified: the English engine waits
-        -1 if game.env.is_english() => WAIT,
-        -1 => ACTIVE,
-        mode => mode,
+    game.system.data.atb_mode = match atb_mode(game) {
+        SaveSystem::ATB_MODE_ATB_ACTIVE => SaveSystem::ATB_MODE_ATB_WAIT,
+        _ => SaveSystem::ATB_MODE_ATB_ACTIVE,
     };
-    game.system.data.atb_mode = if mode == ACTIVE { WAIT } else { ACTIVE };
 }
 
 /// `SePlay` and `OnSeReady`. The sound itself comes with M4; the messages are here already.
@@ -416,8 +423,4 @@ pub fn clear_message_face(game: &mut Game) {
     let data = &mut game.system.data;
     data.face_name.clear();
     data.face_id = 0;
-}
-
-pub fn setup_from_save(_game: &mut Game, _save: SaveSystem) {
-    todo!("M4: game_system.cpp SetupFromSave")
 }

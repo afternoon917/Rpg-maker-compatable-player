@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::path;
 use super::rtp::Rtp;
+use super::save_folder::SaveFolder;
 use super::stream::Stream;
 use super::view::{View, is_archive_name};
 
@@ -34,11 +35,17 @@ const TEXT: &[&str] = &[".txt", ".csv", ""];
 pub struct GameFiles {
     game: View,
     rtp: Option<Rc<Rtp>>,
+    /// The saved games
+    pub save: SaveFolder,
 }
 
 impl GameFiles {
     pub fn new(game: View) -> Self {
-        Self { game, rtp: None }
+        Self {
+            save: SaveFolder::of_game(&game),
+            game,
+            rtp: None,
+        }
     }
 
     /// Without it, files of the RTP are missing if the game does not have them.

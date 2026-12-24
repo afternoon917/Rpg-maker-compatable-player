@@ -66,7 +66,14 @@ impl Targets {
         save
     }
 
-    pub fn set_save_data(&mut self, _save: Vec<SaveTarget>) {
-        todo!("M4: game_targets.cpp SetSaveData")
+    /// Like in the original the old targets stay when a map loads a saved game.
+    pub fn set_save_data(&mut self, save: Vec<SaveTarget>) {
+        for target in save {
+            match target.id {
+                0 => self.escape = target,
+                _ => self.teleports.push(target),
+            }
+        }
+        self.teleports.sort_by_key(|target| target.map_id);
     }
 }

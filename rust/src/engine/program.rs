@@ -1,11 +1,12 @@
 //! From the start of the program to the end of a frame: `src/player.cpp`.
 
 use super::actors::Actors;
+use super::config_file;
 use super::env::{FPS, SCREEN_SIZE};
 use super::game::Game;
 use super::input::{self, Button};
 use super::map::Map;
-use super::scene::{self, SceneEntry, SceneKind};
+use super::scene::{self, SceneEntry, SceneKind, SceneRequest};
 use super::variables::Op;
 use super::view::list;
 use super::view::{self, message_overlay, quit_window};
@@ -18,7 +19,7 @@ use crate::setup::GameSetup;
 #[derive(Clone, Debug, Default)]
 pub struct StartOptions {
     pub hide_title: bool,
-    /// 0 without. M4
+    /// Goes on with this saved game, 0 without
     pub load_game_id: i32,
     pub start_map_id: Option<i32>,
     pub start_x: Option<i32>,
@@ -27,6 +28,8 @@ pub struct StartOptions {
     pub start_party: Vec<i32>,
     /// `--language`; empty for the language of the game itself
     pub language: Option<String>,
+    /// The time in saved games in seconds since 1970, `None` for that of the clock
+    pub fixed_time: Option<i64>,
     /// `--battle-test`: a battle in place of the title
     pub battle_test: Option<BattleTest>,
     /// Scenes that are not ported yet are left at once, see `missing_scene`. Without this the
@@ -49,12 +52,11 @@ pub struct BattleTest {
 pub fn start(setup: GameSetup, options: StartOptions, seed: i32) -> Game {
     let mut game = Game::new(setup.env, setup.files);
     game.start = options;
-    game.has_savegame = setup.has_savegame;
     game.scenes.extra_logos = setup.extra_logos;
     game.rand.seed(seed);
     // The one at the bottom does nothing. Coming to it ends the program
     game.scenes.stack.push(SceneEntry::default());
-    scene::push(&mut game, SceneKind::Logo);
+    scene::push(&mut game, SceneRequest::Logo);
     // The original learns the size of the game when it reads it, after the first frame
     let env = &mut game.env;
     game.scenes.logo.game_size = Some((env.screen_width, env.screen_height));
@@ -99,6 +101,12 @@ pub fn next_frame(game: &mut Game) -> Frame {
     if game.input.is_triggered(Button::ShowLog) {
         message_overlay::toggle_all(game);
     }
+    if game.input.is_triggered(Button::ToggleFps) {
+        game.player_settings.video.toggle_fps();
+    }
+    if game.input.is_triggered(Button::ToggleFullscreen) {
+        game.player_settings.toggle_fullscreen();
+    }
     scene::main_function(game);
     if game.report.error.is_some() {
         return Frame::Error;
@@ -108,6 +116,10 @@ pub fn next_frame(game: &mut Game) -> Frame {
         return Frame::MissingScene;
     }
     if !game.transition.is_active() && game.scenes.current() == SceneKind::Null {
+        // `Player::Exit`
+        if game.player_settings.settings_autosave {
+            config_file::save(game, true);
+        }
         return Frame::Over;
     }
     Frame::Done
@@ -172,8 +184,15 @@ pub fn reset_game_objects(game: &mut Game) {
     // `RuntimePatches::OnResetGameObjects`. The rest of this patch comes in M6
     if game.env.config.patch_powermode != 0 {
         game.env.config.new_game = true;
-        const HAS_SAVEGAME: i32 = 1;
-        let has_savegame = i32::from(game.has_savegame);
+        set_has_savegame(game);
+    }
+}
+
+/// A variable of the patch PowerMode2003 tells whether there is a saved game.
+pub fn set_has_savegame(game: &mut Game) {
+    const HAS_SAVEGAME: i32 = 1;
+    if game.env.config.patch_powermode != 0 {
+        let has_savegame = i32::from(game.files.save.has_savegame());
         game.variables.op(HAS_SAVEGAME, Op::Set, has_savegame);
     }
 }
@@ -224,7 +243,7 @@ pub fn create_game_objects(game: &mut Game) {
 pub fn setup_new_game(game: &mut Game) {
     system::bgm_fade(game, 800, true);
     game.system.data.frame_count = 0;
-    game.scenes.title.game_was_started = true;
+    game.scenes.restart_title = true;
     game.system.data.atb_mode = game.env.db.battlecommands.easyrpg_default_atb_mode;
     party::setup_new_game(game);
 
@@ -240,7 +259,7 @@ pub fn setup_new_game(game: &mut Game) {
     }
     output::debug(format_args!("Starting on map {map_id} at ({x}, {y})"));
     player::move_to(game, map_id, x, y);
-    scene::push(game, SceneKind::Map);
+    scene::push(game, SceneRequest::Map { from_save_id: 0 });
 }
 
 /// `Player::SetupBattleTest`: a battle with the party of the database for it. What the scene
@@ -271,7 +290,7 @@ pub fn setup_battle_test(game: &mut Game, test: &BattleTest) {
     }
     setup_test_party(game);
     game.env.debug_flag = true;
-    scene::push(game, SceneKind::Battle);
+    scene::push(game, SceneRequest::Battle);
 }
 
 /// `Game_Party::SetupBattleTest`

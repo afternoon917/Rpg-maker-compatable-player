@@ -1,5 +1,6 @@
 //! Files opened for reading.
 
+use std::fmt::Debug;
 use std::fs::File;
 use std::io::{self, BufReader, Cursor, Read, Seek, SeekFrom};
 
@@ -7,14 +8,22 @@ use std::io::{self, BufReader, Cursor, Read, Seek, SeekFrom};
 /// reserves what a damaged archive claims, up to 4 GB.
 const MAX_UNPACKED: u64 = 512 << 20;
 
-/// An open file: on the disk, or unpacked from an archive into memory.
+/// An open file: on the disk, unpacked from an archive into memory, or in the app.
 #[derive(Debug)]
 pub enum Stream {
     File(BufReader<File>),
     Memory(Cursor<Vec<u8>>),
+    Packed(BufReader<Box<dyn Packed>>),
 }
 
+/// A file in the app
+pub trait Packed: Read + Seek + Debug {}
+
 impl Stream {
+    pub fn from_app(file: impl Packed + 'static) -> Self {
+        Self::Packed(BufReader::new(Box::new(file)))
+    }
+
     /// The whole content.
     pub fn into_bytes(self) -> io::Result<Vec<u8>> {
         match self {
@@ -26,6 +35,12 @@ impl Stream {
                 Ok(bytes)
             }
             Stream::Memory(bytes) => Ok(bytes.into_inner()),
+            Stream::Packed(mut file) => {
+                let mut bytes = Vec::new();
+                file.rewind()?;
+                file.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            }
         }
     }
 
@@ -35,6 +50,7 @@ impl Stream {
         match self {
             Stream::File(file) => file.seek_relative(count),
             Stream::Memory(bytes) => bytes.seek_relative(count),
+            Stream::Packed(file) => file.seek_relative(count),
         }
     }
 
@@ -64,6 +80,7 @@ impl Read for Stream {
         match self {
             Stream::File(file) => file.read(buffer),
             Stream::Memory(bytes) => bytes.read(buffer),
+            Stream::Packed(file) => file.read(buffer),
         }
     }
 }
@@ -73,6 +90,7 @@ impl Seek for Stream {
         match self {
             Stream::File(file) => file.seek(position),
             Stream::Memory(bytes) => bytes.seek(position),
+            Stream::Packed(file) => file.seek(position),
         }
     }
 }

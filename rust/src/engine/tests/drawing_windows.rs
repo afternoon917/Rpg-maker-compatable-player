@@ -306,6 +306,7 @@ fn timers() {
     for system_name in ["system", ""] {
         database.system.system_name = system_name.into();
         play(&Case {
+            frames: 400,
             files: vec![system_image(), behind()],
             ..case("timers", &database, list.clone())
         });
@@ -388,10 +389,12 @@ fn list_of_languages() {
     compare_with_original(&Case {
         pixels: Some(0),
         title: true,
-        frames: 400,
+        // The title at the end calls it "Language"
+        frames: 440,
         keys: |frame| match frame {
             100..200 | 300..320 => vec![Button::Down],
             220 | 260..300 => vec![Button::Up],
+            430 => vec![Button::Down],
             340 => vec![Button::Cancel],
             _ => vec![],
         },
@@ -522,6 +525,6 @@ fn restart() {
             ],
             ..case("restart", &database, list)
         });
-        assert!(!game.scenes.title.game_was_started, "it is not the title");
+        assert!(!game.scenes.restart_title, "it is not the title");
     }
 }

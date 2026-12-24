@@ -1,6 +1,6 @@
 //! Where the picture is in the window: `UpdateDisplay` of `src/platform/sdl/sdl3_ui.cpp`.
 
-use super::config::{Scaling, VideoConfig};
+use crate::engine::player_settings::{Scaling, VideoSettings};
 use crate::gfx::rect::Rect;
 
 /// The part of the window that shows the picture, both with their width and height in pixels.
@@ -10,7 +10,7 @@ use crate::gfx::rect::Rect;
 pub fn place_picture(
     window: (i32, i32),
     picture: (i32, i32),
-    config: &VideoConfig,
+    config: &VideoSettings,
     at_top: bool,
 ) -> Rect {
     let part = |size: i32| (f64::from(size) * f64::from(config.screen_scale) / 100.0) as i32;
@@ -56,9 +56,10 @@ pub fn place_picture(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::player_settings::PlayerSettings;
 
-    fn place(window: (i32, i32), change: impl Fn(&mut VideoConfig)) -> [i32; 4] {
-        let mut config = VideoConfig::default();
+    fn place(window: (i32, i32), change: impl Fn(&mut VideoSettings)) -> [i32; 4] {
+        let mut config = PlayerSettings::default().video;
         change(&mut config);
         let rect = place_picture(window, (320, 240), &config, true);
         [rect.x, rect.y, rect.width, rect.height]
@@ -69,13 +70,18 @@ mod tests {
         assert_eq!(place((1080, 2400), |_| {}), [0, 0, 1080, 810]);
         assert_eq!(place((2400, 1080), |_| {}), [480, 0, 1440, 1080]);
         assert_eq!(place((640, 480), |_| {}), [0, 0, 640, 480]);
-        let rect = place_picture((1080, 2400), (320, 240), &VideoConfig::default(), false);
+        let rect = place_picture(
+            (1080, 2400),
+            (320, 240),
+            &PlayerSettings::default().video,
+            false,
+        );
         assert_eq!(rect.y, 795);
     }
 
     #[test]
     fn whole_multiples() {
-        let integer = |config: &mut VideoConfig| config.scaling = Scaling::Integer;
+        let integer = |config: &mut VideoSettings| config.scaling = Scaling::Integer;
         assert_eq!(place((1080, 2400), integer), [60, 840, 960, 720]);
         assert_eq!(place((2400, 1080), integer), [560, 60, 1280, 960]);
         assert_eq!(place((300, 200), integer), [-10, -20, 320, 240]);
@@ -87,9 +93,9 @@ mod tests {
             place((2400, 1080), |config| config.stretch = true),
             [0, 0, 2400, 1080]
         );
-        let half = |config: &mut VideoConfig| config.screen_scale = 50;
+        let half = |config: &mut VideoSettings| config.screen_scale = 50;
         assert_eq!(place((2400, 1080), half), [840, 270, 720, 540]);
-        let larger = |config: &mut VideoConfig| config.screen_scale = 150;
+        let larger = |config: &mut VideoSettings| config.screen_scale = 150;
         assert_eq!(place((640, 480), larger), [-160, -120, 960, 720]);
     }
 }

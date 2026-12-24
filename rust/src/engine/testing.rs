@@ -14,6 +14,7 @@ use crate::lcf::{
 };
 use crate::probe::play::{self, Layers};
 use crate::text::Encoding;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -221,6 +222,7 @@ pub fn update_map_with(game: &mut Game, buttons: &[Button]) {
 /// of it runs: scenes, teleports, messages, the end of the program.
 ///
 /// `Case { frames: 300, ..Case::new("name", &database, maps) }`
+#[derive(Clone)]
 pub struct Case<'a> {
     /// For the temporary folder
     pub name: &'a str,
@@ -250,6 +252,11 @@ pub struct Case<'a> {
     /// Options of the command line, for another engine or a patch:
     /// `&["--engine", "rpg2k3e"]`
     pub options: &'a [&'a str],
+    /// It goes on with this file, which was saved as number 1.
+    pub load: Option<Vec<u8>>,
+    /// The settings of the player: `config.ini` in the folder `config`. What the program
+    /// writes into it is compared with what the original writes.
+    pub config: Option<&'a str>,
 }
 
 /// Every chunk of the state
@@ -272,8 +279,45 @@ impl<'a> Case<'a> {
             pixels: None,
             files: Vec::new(),
             options: &[],
+            load: None,
+            config: None,
         }
     }
+
+    /// The frame counter when the map appears
+    fn first_frame(&self) -> i32 {
+        let save = self.load.as_deref().map(|file| {
+            let save = lcf::Save::read(file, Encoding::for_name(self.encoding).unwrap());
+            save.unwrap().system.frame_count
+        });
+        // A smaller one would come in the logo too, see `replay_log`.
+        assert!(save.is_none_or(|counter| counter >= 60), "saved too early");
+        save.unwrap_or(0)
+    }
+
+    fn arguments(&self, folder: &Path) -> Vec<String> {
+        let mut arguments: Vec<String> = self.options.iter().map(|&option| option.into()).collect();
+        if self.load.is_some() {
+            arguments.extend(["--load-game-id".into(), "1".into()]);
+        } else if !self.title {
+            arguments.push("--new-game".into());
+        }
+        let keys = folder.join("keys");
+        for (option, path) in [("--project-path", folder), ("--replay-input", &keys)] {
+            arguments.extend([option.into(), path.to_str().unwrap().into()]);
+        }
+        arguments.extend(["--seed".into(), "1".into()]);
+        if self.config.is_some() {
+            let folder = folder.join("config");
+            arguments.extend(["--config-path".into(), folder.display().to_string()]);
+        }
+        arguments
+    }
+}
+
+/// `$EASYRPG_REFERENCE`
+fn original_program() -> Option<PathBuf> {
+    std::env::var_os("EASYRPG_REFERENCE").map(PathBuf::from)
 }
 
 pub fn no_keys(_frame: i32) -> Vec<Button> {
@@ -291,7 +335,14 @@ pub fn taps(frame: i32) -> Vec<Button> {
     }
 }
 
+/// The name of the last scene. The end of the keys has left all of them.
+pub fn scene_at_end(game: &Game) -> &'static str {
+    let missing = game.report.missing_scene;
+    missing.unwrap_or(game.scenes.shown.name())
+}
+
 /// A folder that is deleted at the end of a test, also after a panic
+#[derive(Debug)]
 pub struct TestFolder(pub PathBuf);
 
 impl TestFolder {
@@ -317,25 +368,17 @@ impl Drop for TestFolder {
 ///
 /// A scene that is not ported ends the comparison, `game.report.missing_scene` tells which.
 ///
-/// With `EASYRPG_KEEP_PICTURES=folder` the pictures of a frame that differs are kept there.
+/// With `EASYRPG_KEEP_PICTURES=folder` the pictures of a frame that differs are kept there, and
+/// with `EASYRPG_KEEP_EVERY=n` also each n-th picture of this side, to see what a case plays.
 pub fn compare_with_original(case: &Case) -> Game {
     let folder = TestFolder::new(case.name);
     write_game(&folder.0, case);
     std::fs::write(folder.0.join("keys"), replay_log(case)).unwrap();
     // Enough for every wait on the way. A game that never comes to its last key ends there
     let max_frames = case.frames + 1500;
-    let mut arguments: Vec<String> = case.options.iter().map(|&option| option.into()).collect();
-    if !case.title {
-        arguments.push("--new-game".into());
-    }
-    let keys = folder.0.join("keys");
-    let replay = ("--replay-input", keys.as_path());
-    for (option, path) in [("--project-path", folder.0.as_path()), replay] {
-        arguments.extend([option.into(), path.to_str().unwrap().into()]);
-    }
-    arguments.extend(["--seed".into(), "1".into()]);
-    let original = std::env::var_os("EASYRPG_REFERENCE").map(|program| Original {
-        program: program.into(),
+    let arguments = case.arguments(&folder.0);
+    let original = original_program().map(|program| Original {
+        program,
         folder: &folder.0,
         arguments: &arguments,
         layers: match case.pixels {
@@ -349,14 +392,26 @@ pub fn compare_with_original(case: &Case) -> Game {
     };
     let trace = original
         .as_ref()
-        .map(|original| original.play(max_frames, None));
+        .map(|original| original.play(max_frames, &[]));
+    // What the original has saved must not be there when the game begins here
+    let theirs = take_saved_games(&folder.0);
+    let config = folder.0.join("config/config.ini");
+    let their_config = std::fs::read_to_string(&config).ok();
+    write_files(&folder.0, case);
     // The text of an error can have more than one line
     let mut lines = trace
         .as_deref()
         .map(|trace| trace.split_inclusive('\n').peekable());
 
     let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
+    let every = std::env::var("EASYRPG_KEEP_EVERY").ok();
+    let every = every.and_then(|number| number.parse::<i32>().ok());
     let end = play::play(&mut game, max_frames, layers, |game, frame, line, _| {
+        if let (Some(true), Some(screen)) =
+            (every.map(|every| frame % every == 0), play::picture(game))
+        {
+            keep_picture(&format!("{}.{frame:05}", case.name), &play::ppm(&screen));
+        }
         let (Some(original), Some(lines)) = (&original, &mut lines) else {
             return;
         };
@@ -366,7 +421,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         }
         let counter = game.system.data.frame_count;
         // Without a title the logo comes first, where the counter runs too
-        let has_begun = case.title || game.scenes.contains(SceneKind::Map);
+        let has_begun = case.title && case.load.is_none() || game.scenes.contains(SceneKind::Map);
         let with_pixels = has_begun && case.pixels.is_some_and(|from| counter >= from);
         let is_wanted = |word: &&str| {
             if word.starts_with("px=") {
@@ -408,14 +463,17 @@ pub fn compare_with_original(case: &Case) -> Game {
         );
         println!("{:?}", game.transition);
         // Again, for the values
-        original.play(frame, Some(frame));
+        take_saved_games(&folder.0);
+        write_files(&folder.0, case);
+        original.play(frame, &[("--dump-frame", frame)]);
         let dump = |extension| folder.0.join(format!("trace.{frame}.{extension}"));
         if let (true, Ok(theirs), Some(ours)) =
-            (with_pixels, std::fs::read(dump("ppm")), game.view.screen())
+            (with_pixels, std::fs::read(dump("ppm")), play::picture(game))
         {
-            let ours = play::ppm(ours);
+            let ours = play::ppm(&ours);
             print_pixel_differences(&theirs, &ours);
-            keep_pictures(&format!("{}.{frame}", case.name), &theirs, &ours);
+            keep_picture(&format!("{}.{frame}.original", case.name), &theirs);
+            keep_picture(&format!("{}.{frame}.here", case.name), &ours);
         }
         if let Ok(theirs) = std::fs::read_to_string(dump("xml")) {
             let ours = save::fill_save(game).to_xml(game.env.lcf_engine());
@@ -425,18 +483,112 @@ pub fn compare_with_original(case: &Case) -> Game {
     });
     if let (Some(mut lines), false) = (lines, matches!(end, play::End::MissingScene(_))) {
         assert_eq!(lines.next(), None, "the original goes on");
+        let ours = take_saved_games(&folder.0);
+        assert!(ours == theirs, "{}: saved games differ", case.name);
+        if case.config.is_some() {
+            let ours = std::fs::read_to_string(&config).ok();
+            assert_eq!(ours, their_config, "{}: config.ini differs", case.name);
+        }
     }
     game
 }
 
-/// The original ends when the log does. The frames of the logo count too, from 1; frame 0 is
-/// only there while the map fades in, so it lets the rest of the log wait for the map.
+/// Removes the saved games from the folder: names and contents.
+fn take_saved_games(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+    let files = std::fs::read_dir(folder).unwrap().map(|file| file.unwrap());
+    files
+        .map(|file| (file.file_name().into_string().unwrap(), file.path()))
+        .filter(|(name, path)| name.to_lowercase().ends_with(".lsd") && path.is_file())
+        .map(|(name, path)| {
+            let content = std::fs::read(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            (name, content)
+        })
+        .collect()
+}
+
+/// Plays the case, saves the game each time when its frame counter comes to one of `moments`,
+/// loads it in both programs and compares the next 120 frames with [`compare_with_original`].
+/// Returns the loaded games after their last frames.
+pub fn save_and_go_on(case: &Case, moments: &[i32]) -> Vec<Game> {
+    let go_on = |(moment, file): (&i32, Vec<u8>)| {
+        compare_with_original(&Case {
+            name: &format!("{}-{moment}", case.name),
+            load: Some(file),
+            frames: case.frames.min(moment + 120),
+            // Before that the map fades in, with the counter where it was
+            pixels: case.pixels.map(|from| from.max(moment + 1)),
+            ..case.clone()
+        })
+    };
+    let files = save_at(case, moments);
+    moments.iter().zip(files).map(go_on).collect()
+}
+
+/// The files with the game saved as number 1 at these frame counters. Both programs must write
+/// the same.
+pub fn save_at(case: &Case, moments: &[i32]) -> Vec<Vec<u8>> {
+    let folder = TestFolder::new(&format!("{}-saves", case.name));
+    write_game(&folder.0, case);
+    std::fs::write(folder.0.join("keys"), replay_log(case)).unwrap();
+    let arguments = case.arguments(&folder.0);
+
+    let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
+    let mut files: Vec<(i32, i32, Vec<u8>)> = Vec::new();
+    let no_layers = Layers {
+        state: false,
+        ..Default::default()
+    };
+    play::play(
+        &mut game,
+        case.frames + 1500,
+        no_layers,
+        |game, frame, _, _| {
+            let counter = game.system.data.frame_count;
+            let is_new = files.iter().all(|(_, other, _)| *other != counter);
+            if moments.contains(&counter) && is_new && game.scenes.contains(SceneKind::Map) {
+                let file = save::make_file(game, 1).unwrap();
+                files.push((frame, counter, file));
+            }
+        },
+    );
+    assert_eq!(files.len(), moments.len(), "the game was over too early");
+    if let Some(program) = original_program() {
+        let original = Original {
+            program,
+            folder: &folder.0,
+            arguments: &arguments,
+            layers: "",
+        };
+        let options: Vec<_> = (files.iter())
+            .map(|(frame, ..)| ("--save-frame", *frame))
+            .collect();
+        original.play(files.last().unwrap().0 + 1, &options);
+        for (frame, counter, ours) in &files {
+            let theirs = std::fs::read(folder.0.join(format!("trace.{frame}.lsd"))).unwrap();
+            if *ours != theirs {
+                let xml = |file: &[u8]| {
+                    let encoding = Encoding::for_name(case.encoding).unwrap();
+                    let save = lcf::Save::read(file, encoding).unwrap();
+                    save.to_xml(lcf::Engine::Rm2k3)
+                };
+                print_differences(&xml(&theirs), &xml(ours));
+                panic!("{}: another file at {counter}", case.name);
+            }
+        }
+    }
+    files.into_iter().map(|(.., file)| file).collect()
+}
+
+/// The original ends when the log does. The frames of the logo count too, from 1; the frame at
+/// the start is only there while the map fades in, so it lets the rest of the log wait for the
+/// map.
 fn replay_log(case: &Case) -> String {
     let mut log = String::from("H EasyRPG Player Recording\nV 2 test\n");
     if !case.title {
-        log += "F 0\n";
+        log += &format!("F {}\n", case.first_frame());
     }
-    for frame in 1..case.frames {
+    for frame in case.first_frame() + 1..case.frames {
         let buttons = (case.keys)(frame);
         if !buttons.is_empty() {
             log += &format!("F {frame}");
@@ -516,14 +668,13 @@ fn print_pixel_differences(original: &[u8], here: &[u8]) {
     );
 }
 
-fn keep_pictures(name: &str, original: &[u8], here: &[u8]) {
+fn keep_picture(name: &str, ppm: &[u8]) {
     let Some(folder) = std::env::var_os("EASYRPG_KEEP_PICTURES").map(PathBuf::from) else {
-        println!("EASYRPG_KEEP_PICTURES=folder keeps both pictures");
+        println!("EASYRPG_KEEP_PICTURES=folder keeps the picture");
         return;
     };
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(format!("{name}.original.ppm")), original).unwrap();
-    std::fs::write(folder.join(format!("{name}.here.ppm")), here).unwrap();
+    std::fs::write(folder.join(format!("{name}.ppm")), ppm).unwrap();
 }
 
 /// An image with a palette, for the files of a [`Case`]
@@ -598,16 +749,20 @@ struct Original<'a> {
 }
 
 impl Original<'_> {
-    /// The trace. The state after the frame `dump` goes to `trace.<frame>.xml`, its picture to
-    /// `trace.<frame>.ppm`.
-    fn play(&self, max_frames: i32, dump: Option<i32>) -> String {
+    /// The trace. With `("--dump-frame", number)` the state after this frame goes to
+    /// `trace.<frame>.xml` and its picture to `trace.<frame>.ppm`.
+    fn play(&self, max_frames: i32, options: &[(&str, i32)]) -> String {
         let trace = self.folder.join("trace");
         let mut command = Command::new(&self.program);
+        // glibc then fills new memory with 0. The original does not initialize how a flash
+        // that repeats goes on in a loaded game.
+        const ZERO: &str = "glibc.malloc.tcache_count=0:glibc.malloc.perturb=255";
+        command.env("GLIBC_TUNABLES", ZERO);
         command.args(["play", "--layers", self.layers, "--trace"]);
         command.arg(&trace).args(self.arguments);
         command.args(["--max-frames", &max_frames.to_string()]);
-        if let Some(frame) = dump {
-            command.args(["--dump-frame", &frame.to_string()]);
+        for (option, frame) in options {
+            command.args([option, frame.to_string().as_str()]);
         }
         let output = command.output().unwrap();
         std::fs::read_to_string(&trace).unwrap_or_else(|error| panic!("{error}: {output:?}"))
@@ -633,8 +788,20 @@ pub fn write_game(folder: &Path, case: &Case) {
         let bytes = map.write(engine, encoding);
         write(&format!("Map{number:04}.lmu"), &bytes);
     }
-    for (path, bytes) in &case.files {
-        std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
-        write(path, bytes);
+    write_files(folder, case);
+}
+
+/// `files` and `load`
+fn write_files(folder: &Path, case: &Case) {
+    let files = case
+        .files
+        .iter()
+        .map(|(path, file)| (*path, file.as_slice()));
+    let load = (case.load.iter()).map(|file| ("Save01.lsd", file.as_slice()));
+    let config = (case.config).map(|file| ("config/config.ini", file.as_bytes()));
+    for (path, file) in files.chain(load).chain(config) {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, file).unwrap();
     }
 }

@@ -1,7 +1,7 @@
 //! The order in which things are drawn: `src/drawable.h`, `drawable_list.cpp`.
 
 use crate::engine::game::Game;
-use crate::engine::scene::SceneKind;
+use crate::engine::scene::{self, SceneKind};
 
 /// `Drawable::Z_t`: the smallest is drawn first. The priority is in the highest byte.
 pub type Z = u64;
@@ -67,7 +67,7 @@ pub mod priority {
 }
 
 /// Everything that can be on a list. What it is made of is in [`View`](super::View), for
-/// windows in their scene.
+/// windows in the state of their scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
     // Scene_Map, `view.map`
@@ -98,12 +98,13 @@ pub enum Id {
     NumberInputWindow,
     GoldWindow,
 
-    // Other scenes. The title and the list of languages have the same picture
     Logo,
-    Title,
-    TitleWindow,
-    LanguageWindow,
-    HelpWindow,
+
+    // All scenes with a `SceneState`
+    /// Index in `view.sprites`
+    Sprite(usize),
+    /// `Scene::window(index)` of the scene that is shown
+    Window(usize),
 
     Transition,
     QuitWindow,
@@ -189,16 +190,23 @@ impl List {
 /// what goes on from the scene before. What belongs to scenes that have ended is gone. Returns
 /// the scene that was shown before.
 pub fn change_scene(game: &mut Game) -> SceneKind {
-    let Game { scenes, view, .. } = game;
-    let (old, old_number) = (scenes.shown, scenes.shown_number);
-    let Some((top, below)) = scenes.stack.split_last_mut() else {
+    let (old, old_number) = (game.scenes.shown, game.scenes.shown_number);
+    let Some(top) = game.scenes.stack.last() else {
         return old;
     };
-    if (top.kind, top.number) == (old, old_number) {
+    if top.number == old_number {
+        game.scenes.ended.clear();
         return old;
     }
     let new = top.kind;
+    scene::suspend(game, new);
+
+    let Game { scenes, view, .. } = game;
+    let Some((top, below)) = scenes.stack.split_last_mut() else {
+        return old;
+    };
     let mut old_list = std::mem::replace(&mut view.list, std::mem::take(&mut top.list));
+    let old_sprites = std::mem::replace(&mut view.sprites, std::mem::take(&mut top.sprites));
     let takes_shared = uses_shared(new);
     view.list.take_from(&mut old_list, |id| {
         id.is_global() || (takes_shared && id.is_shared())
@@ -212,14 +220,15 @@ pub fn change_scene(game: &mut Game) -> SceneKind {
     (scenes.shown, scenes.shown_number) = (new, top.number);
 
     let mut entries = scenes.stack.iter_mut();
-    let has_ended = match entries.find(|entry| (entry.kind, entry.number) == (old, old_number)) {
+    let has_ended = match entries.find(|entry| entry.number == old_number) {
         Some(entry) => {
-            entry.list = old_list;
+            (entry.list, entry.sprites) = (old_list, old_sprites);
             false
         }
         None => true,
     };
-    super::suspend(game, old);
+    // Their destructors
+    scenes.ended.clear();
     for kind in super::SCENES {
         if !game.scenes.contains(kind) || (has_ended && kind == old) {
             super::drop_scene(game, kind);

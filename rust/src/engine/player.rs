@@ -8,7 +8,7 @@ use super::input::Button;
 use super::interpreter::commands_scene;
 use super::map::{self, SCREEN_TILE_SIZE, TILE_SIZE};
 use super::passability;
-use super::scene::{SceneKind, SceneRequest};
+use super::scene::SceneRequest;
 use super::system::{self, Sfx};
 use super::vehicle::{self, VehicleType};
 use super::{message, output, party, pictures, scene, screen};
@@ -770,7 +770,7 @@ pub fn move_(game: &mut Game, direction: i32) -> bool {
             && !party::is_any_active(game)
             && !game.party.data.party.is_empty()
         {
-            scene::set_requested_scene(game, SceneRequest::new(SceneKind::Gameover));
+            scene::set_requested_scene(game, SceneRequest::Gameover);
             return true;
         }
     }
@@ -833,6 +833,9 @@ fn update_encounter_steps(game: &mut Game) {
 }
 
 /// `SetSaveData`
-pub fn set_save_data(_game: &mut Game, _save: SavePartyLocation) {
-    todo!("M4: game_player.cpp SetSaveData")
+pub fn set_save_data(game: &mut Game, save: SavePartyLocation) {
+    game.player.data = save;
+    game.player.data.base.sanitize("Player Party");
+    // A graphic that a move route has set is lost, as in RPG_RT
+    reset_graphic(game);
 }

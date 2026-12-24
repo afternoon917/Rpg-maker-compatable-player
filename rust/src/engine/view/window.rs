@@ -54,6 +54,9 @@ pub struct Window {
     pub contents: Option<Bitmap>,
     /// Taken again in each update
     pub windowskin: Rc<Bitmap>,
+    /// `SetClipRect` while it is drawn: rows at the top and at the bottom of the screen that
+    /// the window leaves alone.
+    pub margins: Option<(i32, i32)>,
 
     closing: bool,
     /// Frames until the window is open or closed
@@ -61,9 +64,18 @@ pub struct Window {
     /// Half of the height that is visible while it opens or closes
     animation_count: f64,
     animation_increment: f64,
+    movement: Option<Movement>,
     cursor_frame: i32,
     arrow_frame: i32,
     parts: RefCell<Parts>,
+}
+
+/// `InitMovement`
+struct Movement {
+    from: (i32, i32),
+    to: (i32, i32),
+    frame: i32,
+    frames: i32,
 }
 
 /// `arrow_animation_frames`
@@ -152,10 +164,12 @@ impl Window {
             stretch: is_stretched(game),
             contents: None,
             windowskin: cache::system_or_black(game, false),
+            margins: None,
             closing: false,
             animation_frames: 0,
             animation_count: 0.0,
             animation_increment: 0.0,
+            movement: None,
             cursor_frame: 0,
             arrow_frame: 0,
             parts: RefCell::default(),
@@ -204,6 +218,25 @@ impl Window {
         text_draw::draw(contents, at, &font, (&system, color), text, align).0
     }
 
+    /// `contents->TextDraw` with a rectangle, in which the text is aligned. Returns its width.
+    pub fn draw_text_in(
+        &mut self,
+        game: &Game,
+        rect: Rect,
+        color: i32,
+        text: &str,
+        align: Align,
+    ) -> i32 {
+        let font = Font::current(&game.env, &game.system.data);
+        let free = rect.width - text_draw::size(&font, text).width;
+        let x = match align {
+            Align::Left => rect.x,
+            Align::Center => rect.x + free / 2,
+            Align::Right => rect.x + free,
+        };
+        self.draw_text(game, (x, rect.y), color, text, Align::Left)
+    }
+
     /// `IsOpeningOrClosing`
     pub fn is_animated(&self) -> bool {
         self.animation_frames > 0
@@ -236,6 +269,43 @@ impl Window {
         }
     }
 
+    /// `InitMovement`: moves in so many frames. False if it is there already.
+    pub fn start_movement(&mut self, from: (i32, i32), to: (i32, i32), frames: i32) -> bool {
+        (self.x, self.y) = from;
+        self.movement = (from != to && frames > 0).then_some(Movement {
+            from,
+            to,
+            frame: 0,
+            frames,
+        });
+        from != to
+    }
+
+    /// `IsMovementActive`: still for one frame after the window has come to its place
+    pub fn is_moving(&self) -> bool {
+        self.movement.is_some()
+    }
+
+    fn update_movement(&mut self) {
+        let Some(movement) = &mut self.movement else {
+            return;
+        };
+        movement.frame += 1;
+        let Movement {
+            from,
+            to,
+            frame,
+            frames,
+        } = *movement;
+        if frame > frames {
+            (self.x, self.y) = to;
+            self.movement = None;
+        } else {
+            self.x = from.0 + (to.0 - from.0) * frame / frames;
+            self.y = from.1 + (to.1 - from.1) * frame / frames;
+        }
+    }
+
     pub fn set_pause(&mut self, pause: bool) {
         self.pause = pause;
         self.arrow_frame = 0;
@@ -248,6 +318,7 @@ impl Window {
             self.windowskin = cache::system_or_black(game, self.keep_background);
             self.stretch = is_stretched(game);
         }
+        self.update_movement();
     }
 
     /// `Window::Update`
@@ -270,6 +341,22 @@ impl Window {
 
     /// It has no access to the game: `update` has taken over all it needs.
     pub fn draw(&self, dst: &mut Bitmap) {
+        let Some((top, bottom)) = self.margins else {
+            return self.draw_all(dst);
+        };
+        let (width, height) = (dst.width(), dst.height());
+        let rows = [(0, top), (height - bottom, bottom)];
+        let kept = rows.map(|(y, rows)| {
+            let rows = Rect::new(0, y, width, rows);
+            Bitmap::from_part(dst, &rows, dst.is_transparent()).map(|part| (y, part))
+        });
+        self.draw_all(dst);
+        for (y, part) in kept.into_iter().flatten() {
+            dst.blit_fast(0, y, &part, &part.rect(), Opacity::OPAQUE);
+        }
+    }
+
+    fn draw_all(&self, dst: &mut Bitmap) {
         let (x, y, width, height) = (self.x, self.y, self.width, self.height);
         if width <= 0 || height <= 0 {
             return;
@@ -514,4 +601,40 @@ fn cursor_image(skin: &Bitmap, column: i32, width: i32, height: i32) -> Option<B
 
 fn is_stretched(game: &Game) -> bool {
     game.system.message_stretch(&game.env) == lcf::System::STRETCH_STRETCH
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::testing::game;
+    use crate::gfx::color::Color;
+
+    #[test]
+    fn a_window_moves_and_is_still_for_a_frame() {
+        let game = game(vec![]);
+        let mut window = Window::new(&game, 0, 0, 64, 64);
+        assert!(!window.start_movement((8, 40), (8, 40), 7));
+        assert!(!window.is_moving());
+        assert!(window.start_movement((0, 40), (0, -24), 7));
+        let mut places = Vec::new();
+        while window.is_moving() {
+            window.update(&game);
+            places.push(window.y);
+        }
+        assert_eq!(places, [31, 22, 13, 4, -5, -14, -24, -24]);
+    }
+
+    #[test]
+    fn margins_stay_as_they_were() {
+        let game = game(vec![]);
+        let mut window = Window::new(&game, 0, 0, 16, 32);
+        window.margins = Some((10, 4));
+        let mut screen = Bitmap::new(16, 32, false).unwrap();
+        screen.fill(Color::new(9, 9, 9, 255));
+        let before = screen.pixels().to_vec();
+        window.draw(&mut screen);
+        let is_kept = |y: usize| screen.pixels()[y * 16..][..16] == before[y * 16..][..16];
+        assert!((0..10).chain(28..32).all(is_kept));
+        assert!(!(10..28).any(is_kept));
+    }
 }

@@ -37,8 +37,6 @@ impl WindowCommand {
             enabled: Vec::new(),
         };
         command.set_commands(game, commands);
-        // `SetHelpWindow`: a window with a help text shows it from the start
-        command.list.help_index = 0;
         command
     }
 
@@ -69,21 +67,28 @@ impl WindowCommand {
         self.window.draw_text(game, at, color, text, Align::Left);
     }
 
-    /// `SetItemEnabled`
+    /// `SetItemEnabled`. A number without a command does nothing, also in the other functions.
     pub fn set_enabled(&mut self, game: &Game, index: usize, enabled: bool) {
-        self.enabled[index] = enabled;
-        self.draw_item(game, index);
+        if let Some(old) = self.enabled.get_mut(index) {
+            *old = enabled;
+            self.draw_item(game, index);
+        }
+    }
+
+    /// `IsItemEnabled`
+    pub fn is_enabled(&self, index: usize) -> bool {
+        self.enabled.get(index).copied().unwrap_or(false)
     }
 
     /// `SetItemText`
     pub fn set_text(&mut self, game: &Game, index: usize, text: String) {
-        self.commands[index] = text;
-        self.draw_item(game, index);
+        if let Some(old) = self.commands.get_mut(index) {
+            *old = text;
+            self.draw_item(game, index);
+        }
     }
 
-    /// True if the cursor has moved, then the caller plays the sound.
-    pub fn update(&mut self, game: &Game) -> bool {
-        self.window.update(game);
-        self.list.update(&mut self.window, &game.input)
+    pub fn update(&mut self, game: &mut Game) {
+        self.list.update_window(&mut self.window, game);
     }
 }

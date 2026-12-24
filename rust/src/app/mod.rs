@@ -6,33 +6,36 @@
 //! pressed.
 
 pub mod clock;
-pub mod config;
 pub mod devices;
-mod fps_overlay;
-pub mod keys;
+pub(crate) mod fps_overlay;
 pub mod layout;
 pub mod log;
 pub mod panic;
 #[cfg(test)]
 mod tests;
 
+/// The keys that [`Devices`] has
+pub use crate::engine::keys;
+
 use std::time::{Duration, SystemTime};
 
+use crate::engine::config_file;
 use crate::engine::font::Font;
 use crate::engine::game::Game;
 use crate::engine::input::Button;
 use crate::engine::input_source::LogSource;
+use crate::engine::keys::KeySet;
 use crate::engine::output::{self, Level};
+use crate::engine::player_settings::{PlayerSettings, ShowFps, Ui};
 use crate::engine::program::{self, Frame, StartOptions};
 use crate::engine::{text_draw, view};
-use crate::files::View;
+use crate::files::{Storages, Stream, View};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
 use crate::setup::{self, Folders, command_line};
 use crate::text::Encoding;
 
 use clock::Clock;
-use config::{Config, Resolution};
 use devices::Devices;
 use fps_overlay::FpsOverlay;
 
@@ -43,8 +46,8 @@ const ASSET: &str = "apk://";
 const WIDTH: i32 = 320;
 const HEIGHT: i32 = 240;
 
-/// Reads a file that is packed into the app, by its path there.
-pub type ReadAsset = fn(&str) -> Option<Vec<u8>>;
+/// Opens a file that is packed into the app, by its path there.
+pub type OpenAsset = fn(&str) -> Option<Stream>;
 
 /// What the player wants from the platform and not from a key
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,11 +61,17 @@ pub enum Request {
 }
 
 pub struct App {
-    /// The platform reads the settings of the picture here; they can change.
-    pub config: Config,
+    /// Until there is a game, which has them then; see [`App::settings`]
+    settings: PlayerSettings,
+    /// The file for the messages of the engine
+    pub log_file: Option<String>,
     pub devices: Devices,
+    /// Where the platform has files. It can add places to the disk.
+    pub storages: Storages,
+    /// For [`Folders::rtp`]
+    pub rtp_folder: Option<String>,
     args: Vec<String>,
-    read_asset: ReadAsset,
+    open_asset: OpenAsset,
     stage: Stage,
     clock: Clock,
     /// The next picture does not make up for the time before it.
@@ -83,18 +92,39 @@ enum Stage {
 
 impl App {
     /// `args` are those of the program without its own name.
-    pub fn new(args: Vec<String>, read_asset: ReadAsset) -> Self {
+    pub fn new(args: Vec<String>, open_asset: OpenAsset) -> Self {
+        let loaded = config_file::load(Ui::Android, &args, &Storages::default());
+        let log_enabled = loaded.settings.log_enabled;
         Self {
-            config: Config::load(&args),
+            settings: loaded.settings,
+            log_file: loaded.log_file.filter(|_| log_enabled),
             devices: Devices::default(),
+            storages: Storages::default(),
+            rtp_folder: None,
             args,
-            read_asset,
+            open_asset,
             stage: Stage::New,
             clock: Clock::new(Duration::ZERO),
             resets_clock: true,
             opens_settings: false,
             fps_overlay: FpsOverlay::default(),
             picture: new_picture(WIDTH, HEIGHT).expect("it is small"),
+        }
+    }
+
+    /// The settings of the player as they are now. The platform reads how to show the
+    /// picture here.
+    pub fn settings(&self) -> &PlayerSettings {
+        match &self.stage {
+            Stage::Playing(game) => &game.player_settings,
+            _ => &self.settings,
+        }
+    }
+
+    pub fn settings_mut(&mut self) -> &mut PlayerSettings {
+        match &mut self.stage {
+            Stage::Playing(game) => &mut game.player_settings,
+            _ => &mut self.settings,
         }
     }
 
@@ -126,7 +156,7 @@ impl App {
             (Request::End, _) => self.stage = Stage::Ended,
             (Request::Reset, Stage::Playing(game)) => game.reset_flag = true,
             (Request::Reset, _) => {}
-            (Request::ToggleFps, _) => self.toggle_fps(),
+            (Request::ToggleFps, _) => self.settings_mut().video.toggle_fps(),
             (Request::OpenSettings, _) => self.opens_settings = true,
         }
     }
@@ -143,17 +173,13 @@ impl App {
     }
 
     fn buttons(&self, now: Duration) -> Vec<Button> {
-        let config = &self.config.input;
-        config.mapping.buttons(&self.devices.pressed(now, config))
-    }
-
-    fn toggle_fps(&mut self) {
-        self.config.video.show_fps ^= true;
+        let input = &self.settings().input;
+        input.mapping.buttons(&self.devices.pressed(now, input))
     }
 
     fn play(&mut self, now: Duration) -> Result<bool, String> {
         if let Stage::New = self.stage {
-            let game = load(&self.args, &self.config, self.read_asset);
+            let game = self.load();
             let game = game.inspect_err(|error| {
                 output::log(Level::Error, format_args!("{error}"));
             })?;
@@ -165,22 +191,25 @@ impl App {
         self.clock.next_picture(now);
         self.fps_overlay.update(&self.clock);
 
-        let held = self.buttons(now);
-        self.update_input();
+        let pressed = self.devices.pressed(now, &self.settings().input);
+        self.update_speed();
         let mut frames = 0;
         while !self.resets_clock && self.clock.next_step() {
             if frames > 0 {
-                self.update_input();
+                self.update_speed();
             }
             frames += 1;
-            let mut held = held.clone();
+            // A setting that binds keys sees a new mapping at once
+            let mut held = self.settings().input.mapping.buttons(&pressed);
             if std::mem::take(&mut self.opens_settings) {
                 held.push(Button::SettingsMenu);
             }
-            if !self.play_frame(held)? {
+            if !self.play_frame(held, &pressed)? {
                 return Ok(false);
             }
         }
+        let held = self.settings().input.mapping.buttons(&pressed);
+        let shows_fps = self.settings().video.fps != ShowFps::Off;
         let Stage::Playing(game) = &mut self.stage else {
             return Ok(false);
         };
@@ -196,45 +225,66 @@ impl App {
             self.picture = screen.clone();
         }
         let font = Font::new(game.env.encoding, false);
-        let (shows_fps, speed) = (self.config.video.show_fps, self.clock.speed());
+        let speed = self.clock.speed();
         self.fps_overlay
             .draw(&mut self.picture, &font, shows_fps, speed);
         Ok(true)
     }
 
-    /// `UpdateInput`: the buttons that are for the program and not for the game
-    fn update_input(&mut self) {
+    /// `Player::Init` and the first update of the logo in the original: from the command line
+    /// to a game that is ready to play.
+    fn load(&self) -> Result<Game, String> {
+        let command_line = command_line::parse(&self.args);
+        let mut game = None;
+        if let Some(path) = &command_line.project_path
+            && let Some(name) = path.strip_prefix(ASSET)
+        {
+            let file = (self.open_asset)(name).ok_or(format!("{path} was not found."))?;
+            let zip = View::zip(path, file);
+            game = Some(zip.ok_or(format!("{path} is no ZIP archive."))?);
+        }
+        let mut folders = Folders::open(&command_line, game, &self.storages)?;
+        let rtp_folder = self.rtp_folder.as_ref();
+        folders.rtp = rtp_folder.and_then(|folder| self.storages.enter(folder));
+        let replay = command_line.replay_input.as_deref();
+        let replay = replay.map(LogSource::open).transpose()?;
+
+        let setup = setup::load(folders, &command_line)?;
+        let seed = command_line.seed.unwrap_or_else(|| {
+            let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+            time.map_or(1, |time| time.as_secs() as i32)
+        });
+        let options = StartOptions {
+            skip_missing_scenes: true,
+            ..command_line.start
+        };
+        let mut game = program::start(setup, options, seed);
+        game.input.source = replay;
+        game.player_settings = self.settings.clone();
+        Ok(game)
+    }
+
+    /// The fast forward keys of `UpdateInput`
+    fn update_speed(&mut self) {
         let Stage::Playing(game) = &self.stage else {
             return;
         };
-        let input = &game.input;
-        let speed = if input.is_pressed(Button::FastForwardB) {
-            self.config.input.speed_b
-        } else if input.is_pressed(Button::FastForwardA) {
-            self.config.input.speed_a
-        } else {
-            1
-        };
-        self.clock.set_speed(speed);
-        if input.is_triggered(Button::ToggleFps) {
-            self.toggle_fps();
-        }
+        let speed = game.player_settings.input.speed(&game.input);
+        self.clock.set_speed(speed as u32);
     }
 
     /// One frame of the game, without drawing it. False if it was the last one.
-    fn play_frame(&mut self, held: Vec<Button>) -> Result<bool, String> {
+    fn play_frame(&mut self, held: Vec<Button>, keys: &KeySet) -> Result<bool, String> {
         let Stage::Playing(game) = &mut self.stage else {
             return Ok(false);
         };
         game.input.held = held;
+        game.input.keys.clone_from(keys);
         let scene = game.scenes.shown;
         match program::next_frame(game) {
             Frame::Error => return Err(game.report.error.take().unwrap_or_default()),
             Frame::Over => return Ok(false),
             Frame::Done | Frame::MissingScene => {}
-        }
-        if game.input.is_triggered(Button::ToggleFullscreen) {
-            self.config.video.fullscreen ^= true;
         }
         // It has loaded its images. The original only does this for a new map scene
         self.resets_clock |= game.scenes.shown != scene;
@@ -247,6 +297,7 @@ impl App {
             Stage::Playing(game) => game.env.encoding,
             _ => Encoding::BYTES,
         };
+        self.settings = self.settings().clone();
         self.stage = Stage::Failed;
         // Only what is pressed from now on counts
         self.devices = Devices::default();
@@ -299,40 +350,4 @@ fn too_long(font: &Font, line: &str, limit: i32) -> Option<usize> {
     });
     // At least one character, so that it goes on
     end.map(|(index, character)| index.max(character.len_utf8()))
-}
-
-/// `Player::Init` and the first update of the logo in the original: from the command line to
-/// a game that is ready to play.
-fn load(args: &[String], config: &Config, read_asset: ReadAsset) -> Result<Game, String> {
-    let command_line = command_line::parse(args);
-    let game = match &command_line.project_path {
-        Some(path) if path.starts_with(ASSET) => {
-            let bytes = read_asset(&path[ASSET.len()..]).ok_or(format!("{path} was not found."))?;
-            let game = View::zip(path, bytes);
-            Some(game.ok_or(format!("{path} is no ZIP archive."))?)
-        }
-        _ => None,
-    };
-    let folders = Folders::open(&command_line, game)?;
-    let replay = command_line.replay_input.as_deref();
-    let replay = replay.map(LogSource::open).transpose()?;
-
-    let mut setup = setup::load(folders, &command_line)?;
-    let env = &mut setup.env;
-    let resolution = config.video.resolution;
-    if resolution != Resolution::Original && !env.has_custom_resolution {
-        env.screen_width = resolution.width();
-        env.config.fake_resolution = true;
-    }
-    let seed = command_line.seed.unwrap_or_else(|| {
-        let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        time.map_or(1, |time| time.as_secs() as i32)
-    });
-    let options = StartOptions {
-        skip_missing_scenes: true,
-        ..command_line.start
-    };
-    let mut game = program::start(setup, options, seed);
-    game.input.source = replay;
-    Ok(game)
 }
