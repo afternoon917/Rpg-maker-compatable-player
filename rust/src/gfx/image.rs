@@ -4,9 +4,6 @@ use flate2::{Decompress, FlushDecompress, Status};
 
 use super::png;
 
-/// The limit for the memory of one image, see [`Bitmap`](super::bitmap::Bitmap).
-pub const MAX_PIXELS: u64 = 1 << 26;
-
 /// A decoded image file.
 pub struct Image {
     pub width: i32,
@@ -38,7 +35,11 @@ impl Image {
     }
 }
 
-fn pixel_count(width: i32, height: i32) -> Option<usize> {
+/// The limit for the memory of one image, 256 MiB. The original has none.
+pub const MAX_PIXELS: u64 = 1 << 26;
+
+/// `None` if a size is negative or there are too many pixels.
+pub fn pixel_count(width: i32, height: i32) -> Option<usize> {
     let count = u64::try_from(width).ok()? * u64::try_from(height).ok()?;
     (count <= MAX_PIXELS).then_some(count as usize)
 }
@@ -282,5 +283,22 @@ mod tests {
         assert_eq!(read(&colors), info(3, 3, 24));
         assert_eq!(read(&colors[..colors.len() - 1]), None);
         assert_eq!(read(b""), None);
+    }
+
+    /// The data of a tiny image that would go on for hours: a chunk that says it has 2 GB, and
+    /// the end of the file is read again and again.
+    #[test]
+    fn endless_data() {
+        // The codes for zeros, then two bits for each 258 of them
+        let codes = b"\x78\xDA\xEC\xC1\x01\x01\0\0\0\x80\x90\xFE\xAF\xEE\x08\x0A";
+        let mut file = files::png_of(&[
+            (b"IHDR", &files::png_header(16, 16, 8, 3)),
+            (b"PLTE", &[0; 12]),
+        ]);
+        file.extend(0x7FFF_FFF0u32.to_be_bytes());
+        file.extend(b"IDAT");
+        file.extend(codes);
+        file.resize(file.len() + 20_000, 0);
+        assert!(Image::read(&file, "", true).is_err());
     }
 }

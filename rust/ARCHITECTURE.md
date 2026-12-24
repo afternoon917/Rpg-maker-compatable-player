@@ -209,8 +209,8 @@ code:
 
 | stage | functions |
 |---|---|
-| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle`, most of `view/window_base.rs` (faces, levels, HP, numbers, equipment) |
-| M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting`, `cache::backdrop`, `battle_charset`, `battle_weapon`, `monster`, `system2`, `priority::for_battle_layer`; in `view/battle_animation.rs` `invert` and `target_offset` for other heights |
+| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle`, `cache::game_over`, most of `view/window_base.rs` (faces, levels, HP, numbers, equipment) |
+| M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting`, `cache::backdrop`, `battle_charset`, `battle_weapon`, `monster`, `system2` with `set_system2_name`, `priority::for_battle_layer`; in `view/battle_animation.rs` `invert` and `target_offset` for other heights |
 | M6 | `map_data::index_to_chip_id`, `passability::check_way` |
 
 ## 9. Comparing with the original
@@ -245,6 +245,7 @@ Three ways, from small to large:
    | 71, 72 | foreground interpreter, common events |
 
    Events that wait, choose or call show themselves in 6f, 71 and 72, not in 65.
+
    With `Case::pixels: Some(n)` it also compares the picture of every frame, from the frame
    counter `n` on. The first frame that differs is printed with the rectangle and the number of
    pixels; `EASYRPG_KEEP_PICTURES=<folder>` keeps both pictures there. `testing::Image` makes

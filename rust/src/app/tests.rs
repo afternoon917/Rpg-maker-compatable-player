@@ -1,10 +1,13 @@
 //! The program from its arguments to its end, with small games. The time is made up.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use super::keys::Key;
 use super::{App, Request, Stage};
 use crate::engine::game::Game;
+use crate::engine::input::Button;
+use crate::engine::output::{self, Level};
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
 use crate::engine::testing::{self, Case, TestFolder, command, count_in, event, map_with};
@@ -178,6 +181,63 @@ fn frames_of_the_game_do_not_depend_on_the_display() {
 }
 
 #[test]
+fn a_game_with_its_own_screen_size_keeps_it() {
+    let database = testing::database();
+    let mut case = Case::new("app-own-size", &database, vec![map_with(vec![])]);
+    // The size that games have without these lines
+    let ini = b"[RPG_RT]\nGameTitle=test\nFullPackageFlag=1\nWinW=320\nWinH=240\n";
+    case.files = vec![("RPG_RT.ini", ini.to_vec())];
+    let mut session = Session::new(&case, &["--new-game", "--game-resolution", "widescreen"]);
+    session.until(SceneKind::Map);
+    assert_eq!(session.app.picture().width(), 320);
+}
+
+#[test]
+fn everything_is_up_after_a_break() {
+    let database = testing::database();
+    let case = Case::new("app-break", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &["--new-game"]);
+    session.until(SceneKind::Map);
+    session.app.devices.left_stick.x = 1.0;
+    session.app.devices.finger_down(1, session.now);
+    session.pictures(3);
+    assert_eq!(session.game().input.dir4, 6);
+    // Nobody tells what happens to them meanwhile
+    session.now += Duration::from_secs(60);
+    session.app.resume();
+    session.pictures(3);
+    assert_eq!(session.game().input.dir4, 0);
+    session.app.devices.finger_down(1, session.now);
+    session.pictures(3);
+    session.app.devices.finger_up(1, session.now);
+    session.pictures(2);
+    assert!(session.game().input.is_pressed(Button::MouseLeft));
+}
+
+#[test]
+fn a_mistake_of_the_engine_is_in_the_log() {
+    thread_local! {
+        static ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    output::set_callback(|level, message| match level {
+        Level::Error => ERRORS.with_borrow_mut(|errors| errors.push(message.to_owned())),
+        _ => eprintln!("{}: {message}", level.name()),
+    });
+    let errors_with = |read_asset| {
+        let args = vec!["--project-path".into(), "apk://a".into()];
+        let mut app = App::new(args, read_asset);
+        assert!(app.next_picture(Duration::ZERO) && matches!(app.stage, Stage::Failed));
+        ERRORS.take()
+    };
+    let errors = errors_with(|_| panic!("a mistake"));
+    assert!(
+        errors.len() == 1 && errors[0].contains("a mistake"),
+        "{errors:?}"
+    );
+    assert_eq!(errors_with(|_| None), ["apk://a was not found."]);
+}
+
+#[test]
 fn an_error_is_shown_until_a_key_is_pressed() {
     let database = testing::database();
     // Map 9 has no file
@@ -295,6 +355,48 @@ fn scenes_that_are_missing_are_left_at_once() {
 }
 
 #[test]
+fn a_battle_ends_pictures() {
+    let mut database = database_with_troop();
+    database.system.ldb_id = 2003;
+    for (flags, stays) in [(1, true), (2, false)] {
+        let mut picture = [0; 30];
+        picture[..7].copy_from_slice(&[1, 0, 160, 120, 0, 100, 0]);
+        picture[8..12].fill(100);
+        // Above all of the map
+        (picture[27], picture[29]) = (7, flags);
+        // The file is missing, so it is a chessboard
+        let show = testing::text_command(EventCommand::SHOW_PICTURE, 0, "no", &picture);
+        let battle = command(
+            EventCommand::ENEMY_ENCOUNTER,
+            &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+        );
+        let wait = testing::wait(5);
+        let commands = vec![wait.clone(), show, wait, battle, erase_event()];
+        let trigger = EventPage::TRIGGER_AUTO_START;
+        let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+        let case = Case::new("app-battle-picture", &database, vec![map]);
+        let mut session = Session::new(&case, &["--new-game", "--engine", "rpg2k3e"]);
+        session.until(SceneKind::Map);
+        // A row in the middle, warnings cover others
+        let row = |session: &Session| {
+            let screen = session.game().view.screen().unwrap();
+            screen.pixels()[100 * 320..101 * 320].to_vec()
+        };
+        let empty = row(&session);
+        session.pictures(50);
+        let shown = row(&session);
+        assert!(shown != empty);
+        while session.game().party.data.battles == 0 {
+            session.pictures(1);
+        }
+        session.until(SceneKind::Map);
+        let last = row(&session);
+        let expected = if stays { shown } else { empty };
+        assert!(last == expected, "flags {flags}");
+    }
+}
+
+#[test]
 fn encounters_on_the_way_are_won() {
     let database = database_with_troop();
     let mut case = Case::new("app-encounter", &database, vec![map_with(vec![])]);
@@ -328,6 +430,24 @@ fn keys_for_scenes_that_are_missing() {
     session.app.request(Request::OpenSettings);
     session.until(SceneKind::Settings);
     session.until(SceneKind::Map);
+}
+
+#[test]
+fn settings_and_a_new_game_at_the_same_time() {
+    let database = testing::database();
+    let case = Case::new("app-settings", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &[]);
+    session.until(SceneKind::Title);
+    session.app.devices.keys.set(Key::F1, true);
+    session.hold(Key::RETURN, 2);
+    session.app.devices.keys.set(Key::F1, false);
+    session.until(SceneKind::Map);
+    // The settings are still below the map
+    session.hold(Key::F1, 2);
+    session.until(SceneKind::Settings);
+    session.until(SceneKind::Map);
+    session.app.request(Request::Reset);
+    session.until(SceneKind::Title);
 }
 
 #[test]

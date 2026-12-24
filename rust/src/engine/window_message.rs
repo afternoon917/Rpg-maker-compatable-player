@@ -5,7 +5,7 @@
 
 use super::async_op::AsyncOp;
 use super::character::screen_y;
-use super::font::{self, system_color};
+use super::font::{self, Ink, Unit, system_color};
 use super::game::{CharId, Game};
 use super::input::Button;
 use super::interpreter::{self, commands_message};
@@ -82,7 +82,7 @@ pub struct WindowMessage {
 impl WindowMessage {
     fn new(game: &Game) -> Self {
         let (screen_width, screen_height) = (game.env.screen_width, game.env.screen_height);
-        let (menu_x, menu_y) = game.env.menu_offset();
+        let (menu_x, menu_y) = game.env.menu_offset;
         let mut window = Window::new(game, menu_x, screen_height - HEIGHT, 320, HEIGHT);
         let mut number_input = WindowNumberInput::new(game);
         number_input.window.visible = false;
@@ -194,7 +194,10 @@ impl WindowMessage {
         for line in &self.pending_message.texts {
             let without_end = line.strip_suffix('\x0C');
             self.text.extend(without_end.unwrap_or(line).chars());
-            self.text.push('\n');
+            // The end of a page alone is no line of its own, but counts as one.
+            if line.is_empty() || self.text.last() != Some(&'\n') {
+                self.text.push('\n');
+            }
             lines += 1;
             if lines == LINES_PER_PAGE || without_end.is_some() {
                 self.text.push('\x0C');
@@ -261,7 +264,7 @@ impl WindowMessage {
         self.prev_char_waited = true;
         self.page_font = font::Font::current(&game.env, &game.system.data);
 
-        let (_, menu_y) = game.env.menu_offset();
+        let (_, menu_y) = game.env.menu_offset;
         let space = game.env.screen_height - HEIGHT;
         match real_position(game) {
             0 => self.window.y = menu_y,
@@ -324,7 +327,7 @@ impl WindowMessage {
         }
         let window = &mut self.gold.window;
         if !window.visible {
-            let (_, menu_y) = game.env.menu_offset();
+            let (_, menu_y) = game.env.menu_offset;
             window.y = match self.window.y {
                 0 => game.env.screen_height - menu_y - GOLD_HEIGHT,
                 _ => menu_y,
@@ -360,7 +363,7 @@ impl WindowMessage {
             let value = game.variables.get(self.pending_message.num_input_variable);
             input.set_number(game, value.max(0));
         }
-        let (menu_x, _) = game.env.menu_offset();
+        let (menu_x, _) = game.env.menu_offset;
         input.window.x = match left {
             0 => self.window.x,
             left => menu_x + left,
@@ -568,7 +571,8 @@ impl WindowMessage {
 
     /// `DrawGlyph`. False if the character has to wait for a frame first.
     fn draw_glyph(&mut self, system: &Bitmap, glyph: u32, is_exfont: bool) -> bool {
-        let pixels = text_draw::glyph_size(&self.page_font, glyph, is_exfont).width;
+        let unit = Unit { glyph, is_exfont };
+        let pixels = self.page_font.size(unit).width;
         let width = (pixels + 5) / 6;
         if width >= 2 && self.prev_char_printable && !self.prev_char_waited {
             self.prev_char_waited = true;
@@ -577,9 +581,9 @@ impl WindowMessage {
             return false;
         }
         if let Some(contents) = &mut self.window.contents {
-            let (x, y) = (self.contents_x, self.contents_y);
-            let (font, color) = (&self.page_font, self.text_color);
-            text_draw::draw_glyph(contents, x, y, font, system, color, glyph, is_exfont);
+            let at = (self.contents_x, self.contents_y);
+            let ink = Ink::System(system, self.text_color);
+            self.page_font.render(contents, at, unit, ink);
         }
         self.contents_x += pixels;
         self.wait_for_character(width);

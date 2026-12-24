@@ -112,10 +112,8 @@ pub unsafe extern "C" fn SDL_main(argc: c_int, argv: *mut *mut c_char) -> c_int 
     output::set_callback(on_message);
     take_requests().for_each(drop);
 
-    let result = panic::catch(|| run(args));
-    if let Err(error) = &result {
-        on_message(Level::Error, error);
-    }
+    // `catch` writes a panic to the log itself
+    let result = panic::catch(|| run(args).inspect_err(|error| on_message(Level::Error, error)));
     let _ = log::open(None);
     c_int::from(result.is_err())
 }

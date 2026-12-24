@@ -2,10 +2,10 @@
 //! breaking of long lines (`Game_Message::WordWrap`).
 //!
 //! `Bitmap::TextDraw` of the original takes `Font::current` and the system graphic, or the
-//! black one (`Cache::SystemOrBlack`), and calls [`draw`], [`draw_color`] or, for a
-//! rectangle, [`draw_in`] and [`draw_color_in`].
+//! black one (`Cache::SystemOrBlack`), and calls [`draw`], [`draw_color`] or
+//! [`draw_color_in`].
 
-use super::font::Font;
+use super::font::{Font, HEIGHT, Ink, Unit};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
 use crate::gfx::rect::Rect;
@@ -19,14 +19,6 @@ pub enum Align {
     Right,
 }
 
-/// One unit of a text: a character, or a symbol of the extra font.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unit {
-    /// The code point, or for the extra font what [`exfont_glyph`] returns
-    pub glyph: u32,
-    pub is_exfont: bool,
-}
-
 /// The glyph of `$` and `letter`, `None` if that is no symbol of the extra font. It is
 /// not a code point: the column is in the low byte and the row above it.
 pub fn exfont_glyph(letter: char) -> Option<u32> {
@@ -37,6 +29,13 @@ pub fn exfont_glyph(letter: char) -> Option<u32> {
     };
     // Above all code points, so that it is no control character
     Some((0xff << 16) | ((symbol / 13) << 8) | (symbol % 13))
+}
+
+fn plain(character: char) -> Unit {
+    Unit {
+        glyph: character.into(),
+        is_exfont: false,
+    }
 }
 
 /// `Utils::TextNext` without an escape character: all units of `text`. NUL is left out.
@@ -57,62 +56,19 @@ pub fn units(text: &str) -> impl Iterator<Item = Unit> + '_ {
                 }
             }
             if character != '\0' {
-                return Some(Unit {
-                    glyph: character.into(),
-                    is_exfont: false,
-                });
+                return Some(plain(character));
             }
         }
     })
 }
 
-/// `Text::Draw` of one glyph with a system graphic. Returns how far the next one is to
-/// the right.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_glyph(
-    dest: &mut Bitmap,
-    x: i32,
-    y: i32,
-    font: &Font,
-    system: &Bitmap,
-    color: i32,
-    glyph: u32,
-    is_exfont: bool,
-) -> i32 {
-    if is_exfont {
-        font.render_exfont(dest, x, y, system, color, glyph)
-    } else {
-        font.render(dest, x, y, system, color, glyph)
-    }
-}
-
-/// `Text::Draw` of one glyph with a color, without shadow.
-pub fn draw_glyph_color(
-    dest: &mut Bitmap,
-    x: i32,
-    y: i32,
-    font: &Font,
-    color: Color,
-    glyph: u32,
-    is_exfont: bool,
-) -> i32 {
-    if is_exfont {
-        font.render_exfont_color(dest, x, y, color, glyph)
-    } else {
-        font.render_color(dest, x, y, color, glyph)
-    }
-}
-
-/// `Text::Draw` of a string with a system graphic. Returns the width of what was drawn
-/// and the height of the text.
-#[allow(clippy::too_many_arguments)]
+/// `Text::Draw` of a string with a color of the system graphic. For [`Align::Right`] the text
+/// ends at `x`. Returns the width of what was drawn and the height of the text.
 pub fn draw(
     dest: &mut Bitmap,
-    x: i32,
-    y: i32,
+    (x, y): (i32, i32),
     font: &Font,
-    system: &Bitmap,
-    color: i32,
+    (system, color): (&Bitmap, i32),
     text: &str,
     align: Align,
 ) -> (i32, i32) {
@@ -127,8 +83,8 @@ pub fn draw(
     };
     let mut width = 0;
     for unit in units(text) {
-        let at = x.wrapping_add(width);
-        width += draw_glyph(dest, at, y, font, system, color, unit.glyph, unit.is_exfont);
+        let at = (x.wrapping_add(width), y);
+        width += font.render(dest, at, unit, Ink::System(system, color));
     }
     (width, size.height)
 }
@@ -149,38 +105,13 @@ pub fn draw_color(
         if character == '\n' {
             longest = longest.max(line);
             line = 0;
-            height += font.size(character.into()).height;
+            height += HEIGHT;
         } else {
             let at = (x.wrapping_add(line), y.wrapping_add(height));
-            line += font.render_color(dest, at.0, at.1, color, character.into());
+            line += font.render(dest, at, plain(character), Ink::Color(color));
         }
     }
     (longest.max(line), height)
-}
-
-/// The place in `rect` where `Bitmap::TextDraw` begins a text.
-fn start_in(rect: &Rect, font: &Font, text: &str, align: Align) -> i32 {
-    let free = || rect.width.wrapping_sub(size(font, text).width);
-    match align {
-        Align::Left => rect.x,
-        Align::Center => rect.x.wrapping_add(free() / 2),
-        Align::Right => rect.x.wrapping_add(free()),
-    }
-}
-
-/// `Bitmap::TextDraw` with a rectangle and a color of the system graphic
-#[allow(clippy::too_many_arguments)]
-pub fn draw_in(
-    dest: &mut Bitmap,
-    rect: &Rect,
-    font: &Font,
-    system: &Bitmap,
-    color: i32,
-    text: &str,
-    align: Align,
-) -> (i32, i32) {
-    let x = start_in(rect, font, text, align);
-    draw(dest, x, rect.y, font, system, color, text, Align::Left)
 }
 
 /// `Bitmap::TextDraw` with a rectangle and a color
@@ -192,32 +123,28 @@ pub fn draw_color_in(
     text: &str,
     align: Align,
 ) -> (i32, i32) {
-    let x = start_in(rect, font, text, align);
+    let free = || rect.width.wrapping_sub(size(font, text).width);
+    let x = match align {
+        Align::Left => rect.x,
+        Align::Center => rect.x.wrapping_add(free() / 2),
+        Align::Right => rect.x.wrapping_add(free()),
+    };
     draw_color(dest, x, rect.y, font, color, text)
-}
-
-/// `Text::GetSize` of one glyph
-pub fn glyph_size(font: &Font, glyph: u32, is_exfont: bool) -> Rect {
-    if is_exfont {
-        Rect::new(0, 0, super::font::EXFONT_WIDTH, super::font::HEIGHT)
-    } else {
-        font.size(glyph)
-    }
 }
 
 /// `Text::GetSize` of a string: the widths added up, so line breaks do not count.
 pub fn size(font: &Font, text: &str) -> Rect {
     units(text).fold(Rect::default(), |sum, unit| {
-        let size = glyph_size(font, unit.glyph, unit.is_exfont);
+        let size = font.size(unit);
         Rect::new(0, 0, sum.width + size.width, sum.height.max(size.height))
     })
 }
 
 /// `Game_Message::WordWrap`: cuts `line` at spaces into parts of at most `limit` pixels
-/// and hands each to `part`. A longer word stays whole. Returns the number of parts.
-pub fn word_wrap(font: &Font, line: &str, limit: i32, mut part: impl FnMut(&str)) -> i32 {
+/// and hands each to `part`. A longer word stays whole.
+pub fn word_wrap(font: &Font, line: &str, limit: i32, mut part: impl FnMut(&str)) {
     let bytes = line.as_bytes();
-    let (mut start, mut count) = (0, 0);
+    let mut start = 0;
     loop {
         let mut next = start;
         loop {
@@ -235,15 +162,12 @@ pub fn word_wrap(font: &Font, line: &str, limit: i32, mut part: impl FnMut(&str)
                 break;
             }
         }
-        if start == next - 1 {
-            start = next;
-        } else {
+        if start != next - 1 {
             part(&line[start..next - 1]);
-            count += 1;
-            start = next;
         }
+        start = next;
         if start >= bytes.len() {
-            return count;
+            return;
         }
     }
 }
@@ -276,8 +200,7 @@ mod tests {
         let font = Font::new(Encoding::for_name("1252").unwrap(), false);
         let wrap = |line, limit| {
             let mut parts = Vec::new();
-            let count = word_wrap(&font, line, limit, |part| parts.push(part.to_owned()));
-            assert_eq!(count as usize, parts.len());
+            word_wrap(&font, line, limit, |part| parts.push(part.to_owned()));
             parts
         };
         assert_eq!(wrap("one two three", 42), ["one two", "three"]);

@@ -2,8 +2,10 @@
 //! (`FileFinder` and `FileExtGuesser`).
 
 use std::io;
+use std::rc::Rc;
 
 use super::path;
+use super::rtp::Rtp;
 use super::stream::Stream;
 use super::view::{View, is_archive_name};
 
@@ -23,18 +25,25 @@ const TEXT: &[&str] = &[".txt", ".csv", ""];
 /// The files a game uses while it runs. The names come from the database, without
 /// an ending and often in another case.
 ///
-/// Two more places are missing here: `find` and `open` must look into the folder of
-/// the translation before the one of the game, and `open` into the RTP after it.
-/// For pictures and texts the folder with the saved games comes before all of them
-/// if it is not the one of the game.
+/// `find` only knows the files of the game itself, `open` also those of the RTP.
+///
+/// Two more places are missing here: both must look into the folder of the translation
+/// before the one of the game. For pictures and texts the folder with the saved games
+/// comes before all of them if it is not the one of the game.
 #[derive(Clone, Debug)]
 pub struct GameFiles {
     game: View,
+    rtp: Option<Rc<Rtp>>,
 }
 
 impl GameFiles {
     pub fn new(game: View) -> Self {
-        Self { game }
+        Self { game, rtp: None }
+    }
+
+    /// Without it, files of the RTP are missing if the game does not have them.
+    pub fn set_rtp(&mut self, rtp: Rtp) {
+        self.rtp = Some(Rc::new(rtp));
     }
 
     /// The folder of the game, for the files of the project.
@@ -47,7 +56,22 @@ impl GameFiles {
     }
 
     fn open(&self, folder: &str, name: &str, extensions: &[&str]) -> io::Result<Stream> {
-        self.game.open(&path::join(folder, name), extensions)
+        Ok(self.open_with_name(folder, name, extensions)?.1)
+    }
+
+    fn open_with_name(
+        &self,
+        folder: &str,
+        name: &str,
+        extensions: &[&str],
+    ) -> io::Result<(String, Stream)> {
+        let file = self
+            .game
+            .open_with_name(&path::join(folder, name), extensions);
+        match &self.rtp {
+            Some(rtp) if file.is_err() => rtp.open(folder, name, extensions),
+            _ => file,
+        }
     }
 
     /// Path of a picture in a folder such as `ChipSet`.
@@ -73,7 +97,7 @@ impl GameFiles {
 
     /// Also gives the whole path of the file, see [`View::open_with_name`].
     pub fn open_image_with_name(&self, folder: &str, name: &str) -> io::Result<(String, Stream)> {
-        self.game.open_with_name(&path::join(folder, name), IMAGE)
+        self.open_with_name(folder, name, IMAGE)
     }
 
     pub fn open_music(&self, name: &str) -> io::Result<Stream> {

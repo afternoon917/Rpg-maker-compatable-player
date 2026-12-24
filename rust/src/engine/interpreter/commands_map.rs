@@ -21,7 +21,8 @@ pub fn command_recall_to_location(game: &mut Game, id: InterpreterId, com: &Comm
 pub fn command_teleport(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let place = [0, 1, 2].map(|index| com.param(index));
     let has_direction = com.param_count() > 3 && game.env.is_rpg2k3_commands();
-    let direction = has_direction.then(|| com.param(3).wrapping_sub(1));
+    // The original keeps it in 16 bits
+    let direction = has_direction.then(|| i32::from(com.param(3).wrapping_sub(1) as i16));
     let direction = direction.filter(|direction| *direction >= 0);
     teleport(game, id, place, direction)
 }

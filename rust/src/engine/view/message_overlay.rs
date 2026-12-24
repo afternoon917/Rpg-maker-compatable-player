@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use super::list::Id;
 use crate::engine::font::Font;
 use crate::engine::game::Game;
-use crate::engine::output::{self, Level};
+use crate::engine::output::{self, Level, Message};
 use crate::engine::text_draw;
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
@@ -24,7 +24,7 @@ pub struct MessageOverlay {
     images: Option<Images>,
     /// Messages of `setup`. The original reads the game in the second frame, and only then
     /// they come.
-    of_setup: Vec<(Level, String)>,
+    of_setup: Vec<Message>,
     lines: VecDeque<Line>,
     /// The last message before it was wrapped
     last_message: String,
@@ -51,13 +51,13 @@ struct Line {
 }
 
 /// Before the first frame, with the messages from before the game was read
-pub fn start(game: &mut Game, messages: Vec<(Level, String)>) {
+pub fn start(game: &mut Game, messages: Vec<Message>) {
     let mut overlay = MessageOverlay {
         of_setup: output::take_messages(),
         ..Default::default()
     };
-    for (level, text) in messages {
-        overlay.add_message(game, level, &text);
+    for message in messages {
+        overlay.add_message(game, &message);
     }
     game.view.overlay = overlay;
 }
@@ -74,8 +74,8 @@ pub fn font(game: &Game) -> Font {
 pub fn add_messages_of_setup(game: &mut Game) {
     let mut overlay = std::mem::take(&mut game.view.overlay);
     overlay.take_messages(game);
-    for (level, text) in std::mem::take(&mut overlay.of_setup) {
-        overlay.add_message(game, level, &text);
+    for message in std::mem::take(&mut overlay.of_setup) {
+        overlay.add_message(game, &message);
     }
     game.view.overlay = overlay;
 }
@@ -131,26 +131,34 @@ impl MessageOverlay {
     /// Messages since the last call. The original adds each at once; here that is done
     /// whenever the difference could be seen.
     fn take_messages(&mut self, game: &Game) {
-        for (level, text) in output::take_messages() {
-            self.add_message(game, level, &text);
+        for message in output::take_messages() {
+            self.add_message(game, &message);
         }
     }
 
-    /// `AddMessage`
-    fn add_message(&mut self, game: &Game, level: Level, text: &str) {
+    /// `AddMessage`, for each time the message came
+    fn add_message(&mut self, game: &Game, message: &Message) {
+        let text = &message.text;
         if text.is_empty() {
             return;
         }
         self.dirty = true;
-        if text == self.last_message
+        let mut repeated = message.count;
+        if *text != self.last_message || self.lines.is_empty() {
+            repeated -= 1;
+            text.clone_into(&mut self.last_message);
+            self.add_lines(game, message.level, text);
+        }
+        if repeated > 0
             && let Some(line) = self.lines.back_mut()
         {
-            line.repeat_count += 1;
+            line.repeat_count = line.repeat_count.saturating_add(repeated);
             line.hidden = false;
             self.counter = 0;
-            return;
         }
-        text.clone_into(&mut self.last_message);
+    }
+
+    fn add_lines(&mut self, game: &Game, level: Level, text: &str) {
         let color = match level {
             Level::Warning => Color::new(255, 255, 0, 255),
             _ => Color::new(255, 255, 255, 255),
@@ -194,7 +202,7 @@ impl MessageOverlay {
             match line.repeat_count {
                 0 => text_draw::draw_color(text, 2, y, &font, line.color, &line.text),
                 count => {
-                    let line_text = format!("{} [{}x]", line.text, count + 1);
+                    let line_text = format!("{} [{}x]", line.text, count.wrapping_add(1));
                     text_draw::draw_color(text, 2, y, &font, line.color, &line_text)
                 }
             };

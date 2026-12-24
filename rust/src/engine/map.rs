@@ -335,7 +335,7 @@ fn setup_permissions(game: &mut Game, mut info: MapInfo) {
     system.teleport_allowed = teleport != MapInfo::TRI_STATE_FORBID;
 }
 
-/// `SetupFromSave`. M2 needs it only for files that `--load-game-id` names.
+/// `SetupFromSave`
 pub fn setup_from_save(_game: &mut Game, _map: lcf::Map, _save: lcf::Save) {
     todo!("M4: game_map.cpp SetupFromSave")
 }

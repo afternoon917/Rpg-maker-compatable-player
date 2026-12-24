@@ -265,11 +265,13 @@ fn random_blocks(rand: &mut Rand, kind: Type, width: i32, height: i32) -> Vec<u3
         };
         // Only a screen of a few rows is too short for that
         let end = (end as usize * columns).min(blocks.len());
-        let blocks = &mut blocks[row as usize * columns..end.max(row as usize * columns)];
-        shuffle(rand, blocks);
-        let start = if row % 2 == 0 { 0 } else { 2 };
+        let start = row as usize * columns;
+        shuffle(rand, &mut blocks[start..end.max(start)]);
+        let start = start + if row % 2 == 0 { 0 } else { 2 };
         let first = if row > rows * 2 / 3 { 4 } else { 1 };
-        if let Some(blocks) = blocks.get_mut(start..) {
+        // Sic: on a narrow screen the first ones go on in the next row
+        let end = end.max(start + first).min(blocks.len());
+        if let Some(blocks) = blocks.get_mut(start..end) {
             partial_sort(blocks, first);
         }
     }
@@ -338,11 +340,14 @@ pub fn update(game: &mut Game) {
             game.error(format_args!("Couldn't create {width}x{height} image."));
             return;
         }
+        // The display can refuse the size that the game wants
+        let has_other_size = (game.view.screen())
+            .is_some_and(|screen| (screen.width(), screen.height()) != (width, height));
         let images = &mut game.view.transition;
         if game.transition.to_erase {
             images.screen1 = scene;
-            // Without transparency it is faster
-            images.screen2 = Bitmap::new(width, height, false).map(|mut black| {
+            // Without transparency it is faster, but then nothing stays of what is beside of it
+            images.screen2 = Bitmap::new(width, height, has_other_size).map(|mut black| {
                 black.fill(Color::new(0, 0, 0, 255));
                 black
             });

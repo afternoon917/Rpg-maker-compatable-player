@@ -54,7 +54,7 @@ impl Window {
             return;
         }
         let faces = cache::faceset(game, name);
-        let rect = Rect::new(index % 4 * SIZE, index / 4 * SIZE, SIZE, SIZE);
+        let rect = Rect::new(index % 4 * SIZE, (index / 4).wrapping_mul(SIZE), SIZE, SIZE);
         let Some(contents) = &mut self.contents else {
             return;
         };

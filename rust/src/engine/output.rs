@@ -35,25 +35,45 @@ pub fn set_callback(callback: fn(Level, &str)) {
     let _ = CALLBACK.set(callback);
 }
 
+/// A warning or info for the screen
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub level: Level,
+    pub text: String,
+    /// How often it came in a row. A loop can write the same one thousands of times in a frame.
+    pub count: i32,
+}
+
 thread_local! {
-    /// Warnings and infos for `view::message_overlay`. The game runs in one thread.
-    static FOR_SCREEN: RefCell<Vec<(Level, String)>> = const { RefCell::new(Vec::new()) };
+    /// For `view::message_overlay`. The game runs in one thread.
+    static FOR_SCREEN: RefCell<Vec<Message>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Only the last few fit on the screen. Without a game nobody takes them.
 const MAX_FOR_SCREEN: usize = 1000;
 
 /// Warnings and infos since the last call, which the player sees on the screen.
-pub fn take_messages() -> Vec<(Level, String)> {
+pub fn take_messages() -> Vec<Message> {
     FOR_SCREEN.take()
 }
 
 /// Writes a message to the log.
 pub fn log(level: Level, message: fmt::Arguments) {
     if matches!(level, Level::Warning | Level::Info) {
+        let text = message.to_string();
         let mut messages = FOR_SCREEN.take();
-        if messages.len() < MAX_FOR_SCREEN {
-            messages.push((level, message.to_string()));
+        match messages.last_mut() {
+            Some(last) if last.text == text => last.count = last.count.saturating_add(1),
+            _ => {
+                if messages.len() == MAX_FOR_SCREEN {
+                    messages.drain(..MAX_FOR_SCREEN / 2);
+                }
+                messages.push(Message {
+                    level,
+                    text,
+                    count: 1,
+                });
+            }
         }
         FOR_SCREEN.set(messages);
     }

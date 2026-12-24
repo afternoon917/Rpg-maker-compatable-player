@@ -55,9 +55,9 @@ struct Cell {
 enum Tile {
     /// Column and row in the chipset
     Fixed(u8, u8),
-    /// The column of the chipset with the four pictures
-    Animated(u8),
-    /// Index of the first picture, see [`autotile::water_index`]
+    /// The ID from `BLOCK_C` on. All of a block show the four pictures of the same column.
+    Animated(u16),
+    /// The ID, for [`autotile::water_index`]
     Water(u16),
     /// See [`autotile::ground_index`]
     Ground(u16),
@@ -174,15 +174,23 @@ impl Tilemap {
                             .chipset
                             .draw_at(dst, at, (column.into(), row.into()), look);
                     }
-                    Tile::Animated(column) => {
-                        let place = (column.into(), 4 + picture_of_animated);
-                        images.chipset.draw_at(dst, at, place, look);
+                    Tile::Animated(id) => {
+                        let id = i32::from(id);
+                        let column = BLOCK_C_INDEX + id / BLOCK_C_STRIDE;
+                        let place = (column, 4 + picture_of_animated);
+                        let number = TileImage::PLACES + (id * 4 + picture_of_animated) as usize;
+                        images.chipset.draw(dst, at, place, number, look);
                     }
-                    Tile::Water(index) => {
-                        let index = usize::from(index) + picture_of_water * autotile::WATER_COUNT;
-                        images.water.draw(dst, at, index, look);
+                    Tile::Water(id) => {
+                        let index = autotile::water_index(id.into());
+                        let index = index + picture_of_water * autotile::WATER_COUNT;
+                        let number = usize::from(id) + picture_of_water * BLOCK_C as usize;
+                        images.water.draw(dst, at, index, number, look);
                     }
-                    Tile::Ground(index) => images.ground.draw(dst, at, index.into(), look),
+                    Tile::Ground(index) => {
+                        let index = index.into();
+                        images.ground.draw(dst, at, index, index, look);
+                    }
                 }
             }
         }
@@ -218,13 +226,10 @@ fn is_above(passages: &[u8], index: i32) -> bool {
 /// The ID is from 0 to `BLOCK_E_END`, `map::setup` replaces others.
 fn lower_cell(map: &Map, id: i32) -> Cell {
     let (tile, index) = match id {
-        ..BLOCK_C => {
-            let index = autotile::water_index(id) as u16;
-            (Tile::Water(index), id / BLOCK_A_STRIDE)
-        }
+        ..BLOCK_C => (Tile::Water(id as u16), id / BLOCK_A_STRIDE),
         BLOCK_C..BLOCK_D => {
             let index = (id - BLOCK_C) / BLOCK_C_STRIDE + BLOCK_C_INDEX;
-            (Tile::Animated(index as u8), index)
+            (Tile::Animated((id - BLOCK_C) as u16), index)
         }
         BLOCK_D..BLOCK_E => {
             let index = (id - BLOCK_D) / BLOCK_D_STRIDE + BLOCK_D_INDEX;

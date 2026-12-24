@@ -4,12 +4,14 @@ use std::cell::RefCell;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
+use crate::engine::output::{self, Level};
+
 thread_local! {
     /// Where the last panic of this thread was
     static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// Runs `run` and turns a panic into the text of an error.
+/// Runs `run` and turns a panic into the text of an error, which is also in the log.
 pub fn catch<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
@@ -29,10 +31,9 @@ pub fn catch<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
                 .downcast_ref::<String>()
                 .map_or("unknown", String::as_str),
         };
-        Err(format!(
-            "The engine has made a mistake: {text} ({})",
-            PLACE.take()
-        ))
+        let error = format!("The engine has made a mistake: {text} ({})", PLACE.take());
+        output::log(Level::Error, format_args!("{error}"));
+        Err(error)
     })
 }
 

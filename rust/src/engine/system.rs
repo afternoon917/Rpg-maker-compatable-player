@@ -98,8 +98,6 @@ pub struct System {
     pub data: SaveSystem,
     /// `bg_color`: around the windows of the menus
     pub background_color: Color,
-    /// Frames since the game was loaded (`IsLoadedThisFrame`)
-    pub loaded_frame_count: i32,
 }
 
 impl System {
@@ -265,12 +263,12 @@ fn is_stop_name(name: &str) -> bool {
 /// Whether a name means "no music" (`IsStopMusicFilename`): the editor writes something in
 /// parentheses, in the language of the game. A file with such a name is still music.
 pub fn is_stop_music_filename(game: &Game, name: &str) -> bool {
-    is_stop_name(name) || (is_in_parentheses(name) && game.files.find_music(name).is_none())
+    is_stop_name(name) || (is_in_parentheses(name) && game.files.open_music(name).is_err())
 }
 
 /// `IsStopSoundFilename`
 pub fn is_stop_sound_filename(game: &Game, name: &str) -> bool {
-    is_stop_name(name) || (is_in_parentheses(name) && game.files.find_sound(name).is_none())
+    is_stop_name(name) || (is_in_parentheses(name) && game.files.open_sound(name).is_err())
 }
 
 fn is_in_parentheses(name: &str) -> bool {
@@ -299,7 +297,7 @@ pub fn bgm_play(game: &mut Game, music: &Music) {
         bgm_stop(game);
     } else if data.music_stopping || previous.name != music.name {
         game.audio.bgm_stop();
-        if game.files.find_music(&music.name).is_some() {
+        if game.files.open_music(&music.name).is_ok() {
             game.audio.bgm_play(game.frames);
         } else if !is_in_parentheses(&music.name) {
             output::debug(format_args!("Music not found: {}", music.name));

@@ -28,7 +28,7 @@ pub struct SpritesetMap {
     panorama_name: String,
     pub characters: Vec<SpriteCharacter>,
     pub airship_shadows: Vec<SpriteAirshipShadow>,
-    pub timers: [SpriteTimer; 2],
+    timers: [SpriteTimer; 2],
     pub screen: Screen,
     /// Only for RPG Maker 2003
     pub frame: Option<Frame>,
@@ -36,8 +36,8 @@ pub struct SpritesetMap {
     need_x_clone: bool,
     need_y_clone: bool,
     /// Where a map begins that is smaller than the screen, see `GameConfig::fake_resolution`
-    pub map_render_ox: i32,
-    pub map_render_oy: i32,
+    map_render_ox: i32,
+    map_render_oy: i32,
     /// Size of the map in pixels, at least 20x15 tiles
     map_width: i32,
     map_height: i32,

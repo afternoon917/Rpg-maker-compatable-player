@@ -3,12 +3,13 @@
 //! `View` is a folder, on the disk or inside an archive; `GameFiles` holds the
 //! rules by which a game's pictures, sounds and texts are searched in it.
 //!
-//! Not ported yet: writing, the folders of translations and of the RTP.
+//! Not ported yet: writing, the folders of translations.
 
 mod archive;
 mod game;
 mod lzh;
 pub mod path;
+mod rtp;
 mod stream;
 mod tar;
 mod tree;
@@ -20,6 +21,7 @@ pub use game::{
     is_easyrpg_project, is_major_updated, is_rpg2k_project, is_valid_project, open_easyrpg_archive,
     project_type,
 };
+pub use rtp::Rtp;
 pub use stream::Stream;
 pub use tree::{Entry, Listing};
 pub use view::View;

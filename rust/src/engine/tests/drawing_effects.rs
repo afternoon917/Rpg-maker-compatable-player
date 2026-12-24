@@ -489,8 +489,12 @@ const SANDSTORM: i32 = 4;
 #[test]
 fn weather() {
     let pan = EventCommand::PAN_SCREEN;
-    let first = [1, 0, 160, 120, 0, 100, 0, 1, 100, 100, 100, 100, 0, 0];
-    let mut commands = vec![show("wall", &first), command(pan, &[2, 1, 20, 2, 0])];
+    // In RPG Maker 2003 1.12 a picture can be behind the weather
+    let behind = Picture2003E {
+        layer: SavePicture::MAP_LAYER_EVENTS_ABOVE,
+        ..Default::default()
+    };
+    let mut commands = vec![behind.show("wall"), command(pan, &[2, 1, 20, 2, 0])];
     for kind in [RAIN, SNOW, FOG, SANDSTORM] {
         for strength in 0..3 {
             commands.push(command(WEATHER, &[kind, strength]));
@@ -523,12 +527,6 @@ fn weather() {
         command(WEATHER, &[SANDSTORM, 9]),
         wait(1),
     ]);
-    // In RPG Maker 2003 1.12 a picture can be behind the weather
-    let behind = Picture2003E {
-        layer: SavePicture::MAP_LAYER_EVENTS_ABOVE,
-        ..Default::default()
-    };
-    commands[0] = behind.show("wall");
     let (database, files) = (database_of(2003), picture_files());
     play_with("weather", &database, commands, 330, files, ENGLISH_2003);
 }

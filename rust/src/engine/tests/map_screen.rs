@@ -1099,6 +1099,20 @@ fn image_list() -> Vec<Vec<u8>> {
         let data = files::deflate(&changed);
         add(png(&[header, palette, (b"IDAT", &data), end]));
     }
+    // More lines than necessary, but the data has no end
+    for rest in [&[][..], &[0]] {
+        let longer = [&lines[..], &[0; 5]].concat();
+        let length = longer.len() as u16;
+        let sizes = [length.to_le_bytes(), (!length).to_le_bytes()].concat();
+        let stored = [&[0x78, 1, 0][..], &sizes, &longer].concat();
+        add(png(&[
+            header,
+            palette,
+            (b"IDAT", &stored),
+            (b"IDAT", rest),
+            end,
+        ]));
+    }
     // The colour of a pixel that the palette does not have
     let mut changed = lines.clone();
     changed[5] = 200;

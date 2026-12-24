@@ -6,7 +6,7 @@ use crate::engine::testing::Image;
 use crate::lcf::{Actor, BattleCommands, Learning};
 
 /// An image without two equal areas. A third of the pixels is transparent.
-fn noise(width: usize, height: usize, seed: usize) -> Image {
+pub(super) fn noise(width: usize, height: usize, seed: usize) -> Image {
     let palette: Vec<[u8; 3]> = (0..64_u8)
         .map(|index| [index * 4 + 3, 255 - index * 3, index.wrapping_mul(37)])
         .collect();
@@ -153,6 +153,15 @@ fn choices_with_cursors() {
     });
 }
 
+/// The place of such a face in the picture is beyond the numbers
+#[test]
+fn faces_that_do_not_exist() {
+    let numbers = [16, -1, -17, i32::MAX, i32::MIN];
+    let list = numbers.map(|number| [face(number, 0, number & 1), message("Nobody\\^")]);
+    let database = database_with_system(2003);
+    play(&case("far-faces", &database, list.concat()));
+}
+
 #[test]
 fn number_input() {
     let input = |digits, variable| command(EventCommand::INPUT_NUMBER, &[digits, variable]);
@@ -172,6 +181,34 @@ fn number_input() {
     ];
     let database = database_with_system(2003);
     play(&case("number-drawn", &database, list));
+}
+
+/// The page of a new level ends with a line without a text.
+#[test]
+fn skill_without_a_name() {
+    for (ldb_id, name) in [(2000, ""), (2003, ""), (2003, "\u{1}")] {
+        let mut database = database_with_system(ldb_id);
+        database.system.party = vec![1];
+        database.skills = vec![lcf::Skill {
+            id: 1,
+            name: name.into(),
+            ..Default::default()
+        }];
+        let skill = Learning {
+            level: 3,
+            skill_id: 1,
+            ..Default::default()
+        };
+        database.actors = vec![Actor {
+            id: 1,
+            final_level: 50,
+            skills: vec![skill],
+            ..Default::default()
+        }];
+        let level = command(EventCommand::CHANGE_LEVEL, &[0, 0, 0, 0, 4, 1]);
+        let list = vec![level, message("Next")];
+        play(&case("level-up", &database, list));
+    }
 }
 
 /// The window goes where it does not hide the player.
@@ -404,6 +441,24 @@ fn warnings_on_the_screen() {
             frames: 1200,
             files: vec![system_image(), ("Picture/p3.png", b"GIF89a".to_vec())],
             ..case("warnings", &database, list.clone())
+        });
+    }
+}
+
+/// An event without a wait: thousands of warnings in each frame
+#[test]
+fn endless_warnings() {
+    let database = database_with_system(2003);
+    let warn = |id| text_command(EventCommand::CHANGE_HERO_NAME, 1, "x", &[id]);
+    for commands in [vec![warn(99)], vec![warn(98), warn(99)]] {
+        let mut list = vec![command(EventCommand::LOOP, &[])];
+        list.extend(commands);
+        list.push(command(EventCommand::END_LOOP, &[]));
+        let map = map_with(vec![event(1, 8, 3, EventPage::TRIGGER_PARALLEL, list)]);
+        compare_with_original(&Case {
+            frames: 20,
+            maps: vec![map],
+            ..case("endless", &database, vec![])
         });
     }
 }

@@ -11,6 +11,7 @@ mod flow;
 mod interpreter;
 mod map_screen;
 mod messages;
+mod rtp;
 mod scenes;
 mod state;
 mod world;

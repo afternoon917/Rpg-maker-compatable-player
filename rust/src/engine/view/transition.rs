@@ -47,9 +47,10 @@ impl Blocks {
         })
     }
 
-    /// Adds blocks of the screen until there are `count`.
-    fn add(&mut self, screen: &Bitmap, count: usize) {
-        let columns = (screen.width() / BLOCK).max(1) as u32;
+    /// Adds blocks of the screen until there are `count`. `width` is that of the display, which
+    /// can be another one.
+    fn add(&mut self, screen: &Bitmap, width: i32, count: usize) {
+        let columns = (width / BLOCK).max(1) as u32;
         let new = { self.order.iter() }.take(count).skip(self.count);
         for &block in new {
             let (x, y) = ((block % columns) as i32, (block / columns) as i32);
@@ -108,7 +109,7 @@ impl TransitionImages {
                 slide(dst, from, 0, 0);
                 if let Some(blocks) = &mut self.blocks {
                     let count = blocks.order.len() * (frame + 1).max(0) as usize / last as usize;
-                    blocks.add(to, count);
+                    blocks.add(to, w, count);
                     slide(dst, &blocks.image, 0, 0);
                 }
             }
@@ -273,7 +274,9 @@ fn zoom_range(length: i32, center: i32, step: i32, last: i32) -> (i32, i32) {
 /// the corner of the screen, moved by the half of their size.
 fn draw_mosaic(dst: &mut Bitmap, screen: &Bitmap, size: i32, offset: i32) {
     let (width, height) = (dst.width() as usize, dst.height() as usize);
-    if (screen.width(), screen.height()) != (dst.width(), dst.height()) || size <= 0 || width == 0 {
+    // The original reads what is behind a screen that is smaller than the display
+    let is_smaller = screen.width() < dst.width() || screen.height() < dst.height();
+    if is_smaller || size <= 0 || width == 0 {
         return;
     }
     let half = size / 2;
@@ -291,7 +294,7 @@ fn draw_mosaic(dst: &mut Bitmap, screen: &Bitmap, size: i32, offset: i32) {
             continue;
         }
         last_row = Some(source_row);
-        let from = &screen.pixels()[source_row * width..][..width];
+        let from = &screen.pixels()[source_row * screen.width() as usize..][..width];
         let to = &mut dst.pixels_mut()[start..][..width];
         let mut column = 0;
         while column < width {

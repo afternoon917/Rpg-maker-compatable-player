@@ -225,6 +225,17 @@ fn title() {
     }
 }
 
+/// The program is left while it shows the first logo, which fades out.
+#[test]
+fn end_in_the_logo() {
+    compare_with_original(&Case {
+        pixels: Some(0),
+        frames: 30,
+        title: true,
+        ..Case::new("end-in-logo", &database(), vec![map_with(vec![])])
+    });
+}
+
 /// Maps that go around at their edges, with events that walk, follow, flee and jump, and
 /// events that touch the player. The map is as large as the screen, or larger.
 #[test]

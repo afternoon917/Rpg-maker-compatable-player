@@ -14,8 +14,8 @@ use std::rc::Rc;
 use crate::engine::constants::ConstantOverrides;
 use crate::engine::env::{Env, GameConfig, Language, engine_type};
 use crate::engine::font::FontAssets;
-use crate::engine::output::{self, Level};
-use crate::files::{self, Entry, Extensions, GameFiles, Stream, View, path};
+use crate::engine::output::{self, Message};
+use crate::files::{self, Entry, Extensions, GameFiles, Rtp, Stream, View, path};
 use crate::lcf::{Database, TreeMap};
 use crate::text::detect::detect_database_encodings;
 use crate::text::{Encoding, Ini};
@@ -39,7 +39,7 @@ pub struct GameSetup {
     /// `Player::game_title`, empty if it is not known
     pub title: String,
     /// Warnings from before the game was read. They are on the screen before those of the game.
-    pub messages: Vec<(Level, String)>,
+    pub messages: Vec<Message>,
 }
 
 impl GameSetup {
@@ -174,10 +174,15 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     };
     env.screen_width = size("WinW", env.screen_width);
     env.screen_height = size("WinH", env.screen_height);
+    let names_size = |name| ini.get("RPG_RT", name).is_some();
+    env.has_custom_resolution = names_size("WinW") || names_size("WinH");
 
     let has_savegame = save_folder.is_some_and(|folder| has_savegame(&folder));
-    let files = GameFiles::new(folder);
+    let mut files = GameFiles::new(folder);
     let exfont = find_exfont(&files, &env.config.engine_path);
+    if let Some(rtp) = find_rtp(command_line, &ini, env.is_rpg2k()) {
+        files.set_rtp(rtp);
+    }
     env.fonts = Rc::new(FontAssets::new(exfont));
     Ok(GameSetup {
         env,
@@ -187,6 +192,24 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
         messages,
         files,
     })
+}
+
+/// The RTP in the folders of the command line, then of the environment. Each can be a list.
+/// The usual folders of a system, which the original also tries, are missing here.
+fn find_rtp(command_line: &CommandLine, ini: &Ini, is_rpg2k: bool) -> Option<Rtp> {
+    if command_line.no_rtp {
+        return None;
+    }
+    let (version, variable) = match is_rpg2k {
+        true => ("2000", "RPG2K_RTP_PATH"),
+        false => ("2003", "RPG2K3_RTP_PATH"),
+    };
+    let variables = [variable, "RPG_RTP_PATH"].map(|name| std::env::var(name).ok());
+    let lists = [command_line.rtp_path.clone()].into_iter().chain(variables);
+    let lists = lists.flatten().collect::<Vec<_>>().join(";");
+    let folders = lists.split([':', ';']).filter(|folder| !folder.is_empty());
+    let is_full_package = ini.get("RPG_RT", "FullPackageFlag") == Some(b"1");
+    Rtp::new(folders, version, is_full_package)
 }
 
 /// The extra font of the game (`Player::CreateGameObjects`): the file `ExFont`, else the

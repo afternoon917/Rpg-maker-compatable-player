@@ -3,6 +3,7 @@
 use super::super::map_data::*;
 use super::*;
 use crate::engine::testing::Image;
+use crate::gfx::image::files;
 use crate::lcf::{Chipset, Terrain, TreeMap};
 
 const ENGINES: [i32; 2] = [2000, 2003];
@@ -564,6 +565,89 @@ fn damaged_maps() {
     }
 }
 
+/// More warnings in one frame than fit on the screen: the last ones are visible, and how often
+/// the very last one came.
+#[test]
+fn thousands_of_warnings() {
+    let mut map = map_of_size(60, 60, vec![]);
+    let wrong = (800..1000).chain(1800..2000).cycle().take(2400);
+    for (tile, id) in map.lower_layer.iter_mut().zip(wrong.chain([47; 1200])) {
+        *tile = id;
+    }
+    compare_with_original(&Case {
+        pixels: Some(1),
+        frames: 5,
+        files: images(),
+        ..Case::new("many-warnings", &with_images(2003), vec![map])
+    });
+}
+
+/// A screen that is too large for the original stays as it was, but the game goes on with the
+/// size it wants. The first flash decides which part of the screen flashes, and windows are not
+/// in the middle.
+#[test]
+fn refused_screen() {
+    let commands = vec![
+        command(EventCommand::FLASH_SCREEN, &[31, 9, 9, 25, 20, 0]),
+        text_command(EventCommand::SHOW_MESSAGE, 0, "\\$", &[]),
+    ];
+    compare_with_original(&Case {
+        pixels: Some(0),
+        frames: 40,
+        files: vec![screen_of_size(1921, 100)],
+        ..Case::new(
+            "refused-screen",
+            &database(),
+            vec![map_with(vec![script(1, commands)])],
+        )
+    });
+}
+
+/// The screen goes and comes back.
+fn transition(kind: i32) -> [EventCommand; 2] {
+    [EventCommand::ERASE_SCREEN, EventCommand::SHOW_SCREEN].map(|code| command(code, &[kind]))
+}
+
+/// All transitions on a display with another size than the game wants
+#[test]
+fn transitions_of_refused_screens() {
+    const MOSAIC: i32 = 17;
+    for size in [(1921, 100), (1921, 300)] {
+        // With a small one the original reads outside of the screen
+        let kinds = (0..20).filter(|kind| size.1 > 240 || *kind != MOSAIC);
+        let events = vec![script(1, kinds.flat_map(transition).collect())];
+        let mut files = images();
+        files.push(screen_of_size(size.0, size.1));
+        compare_with_original(&Case {
+            pixels: Some(0),
+            frames: 1700,
+            files,
+            ..Case::new(
+                "refused-transitions",
+                &with_images(2003),
+                vec![mixed_map(20, 15, events)],
+            )
+        });
+    }
+}
+
+/// The screen comes and goes in blocks, and there are only a few in a row.
+#[test]
+fn random_blocks_of_narrow_screens() {
+    let commands = [1, 2, 3].map(transition).concat();
+    let map = mixed_map(20, 15, vec![script(1, commands)]);
+    for width in [9, 17, 23] {
+        let mut files = images();
+        files.push(screen_of_size(width, 160));
+        compare_with_original(&Case {
+            pixels: Some(0),
+            frames: 320,
+            files,
+            ..Case::new("narrow-screen", &with_images(2003), vec![map.clone()])
+        });
+    }
+}
+
 /// Tiles that do not exist in place of others: the original looks for their passage beyond the
 /// end of its list, so only the state is compared.
 #[test]
@@ -589,4 +673,59 @@ fn replaced_with_wrong_tiles() {
         )
     });
     assert_eq!(game.map.info.lower_tiles[1..4], [255, 144, 255]);
+}
+
+/// All kinds of tiles from a partly transparent chipset, with tones. The original tints each
+/// number of a tile once, over what is there already. The editor writes only the first number of
+/// an animated block, but all the others show the same picture.
+#[test]
+fn partly_transparent_tiles() {
+    let mut map = mixed_map(20, 15, vec![]);
+    for (at, tile) in map.lower_layer.iter_mut().enumerate() {
+        if at % 3 == 0 {
+            *tile = (BLOCK_C + at as i32 / 3 * 7 % 150) as i16;
+        }
+    }
+    // Numbers that cannot exist look like others
+    map.lower_layer[40..46].copy_from_slice(&[1000, 800, 850, 1050, 1001, 801]);
+    let commands = vec![
+        wait(8),
+        tint([150, 50, 100, 60], 0),
+        wait(30),
+        tint([100, 100, 100, 160], 2),
+        wait(9),
+        tint([20, 110, 180, 100], 0),
+        wait(9),
+        tint([100, 100, 100, 100], 0),
+    ];
+    map.events.push(script(1, commands));
+
+    let (width, height) = (480, 256);
+    let mut lines = Vec::new();
+    for y in 0..height {
+        lines.push(0);
+        for x in 0..width {
+            let square = mix(x / 6, y / 6, 11);
+            let color = [0, 8, 16].map(|shift| (square >> shift) as u8);
+            let alpha = [0, 60, 200, 255][square / 7 % 4];
+            lines.extend(color.into_iter().chain([alpha]));
+        }
+    }
+    let header = files::png_header(width as u32, height as u32, 8, 6);
+    let chipset = files::png_of(&[
+        (b"IHDR", &header),
+        (b"IDAT", &files::deflate(&lines)),
+        (b"IEND", &[]),
+    ]);
+    let mut files = images();
+    files.retain(|(name, _)| *name != "ChipSet/tiles1.png");
+    files.push(("ChipSet/tiles1.png", chipset));
+    compare_with_original(&Case {
+        pixels: Some(2),
+        frames: 90,
+        files,
+        // Else images with more than 256 colors are not loaded
+        options: &["--patch-easyrpg"],
+        ..Case::new("partly-transparent", &with_images(2000), vec![map])
+    });
 }

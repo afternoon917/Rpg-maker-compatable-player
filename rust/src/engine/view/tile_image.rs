@@ -30,6 +30,10 @@ pub struct Look {
 }
 
 impl TileImage {
+    /// The numbers of [`TileImage::draw_at`] are lower. A replaced tile can be one of 256, more
+    /// than a chipset has; the last one is in row 34.
+    pub const PLACES: usize = COLUMNS * 35;
+
     pub fn new(image: Rc<Bitmap>) -> Self {
         Self {
             image,

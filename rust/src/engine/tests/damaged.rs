@@ -377,6 +377,28 @@ fn teleport_to_the_end_of_the_numbers() {
     compare_with_original(&case);
 }
 
+/// Only 16 bits of the direction are used, which makes a positive number out of the last ones
+#[test]
+fn teleport_with_directions_that_do_not_exist() {
+    let database = database();
+    let teleports = [-32_768, 32_769, 65_538, 257, i32::MIN].map(|direction| {
+        let teleport = command(EventCommand::TELEPORT, &[1, 3, 3, direction]);
+        vec![teleport, wait(5)]
+    });
+    let start = EventPage::TRIGGER_AUTO_START;
+    let event = event(1, 5, 5, start, teleports.concat());
+    let case = Case {
+        options: &["--engine", "rpg2k3e"],
+        frames: 600,
+        ..Case::new(
+            "teleport-directions",
+            &database,
+            vec![map_with(vec![event])],
+        )
+    };
+    compare_with_original(&case);
+}
+
 /// A trigger that does not exist can count as "touched", and then nothing is started
 #[test]
 fn touched_event_with_a_trigger_beyond_the_known_ones() {

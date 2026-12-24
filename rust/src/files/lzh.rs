@@ -116,13 +116,19 @@ impl Lzh {
 
     /// Unpacks a file. Its checksum is not compared. Unlike in the original, a file with
     /// a damaged code cannot be opened at all; it would get what was unpacked until then.
+    /// The texts of the errors are for the player.
     pub fn read(&self, path: &str) -> io::Result<Stream> {
         let file = self.contents.file(path).ok_or(io::ErrorKind::NotFound)?;
         check_size(file.size)?;
         let mut stream = self.stream.borrow_mut();
         stream.seek(SeekFrom::Start(file.offset))?;
-        let method = CompressionMethod::try_from(&file.method)
-            .map_err(|_| io::Error::other("unknown compression method"))?;
+        let error = |text: String| io::Error::other(format!("LzhFS: {text}"));
+        let method = CompressionMethod::try_from(&file.method).map_err(|_| {
+            let method = String::from_utf8_lossy(&file.method);
+            error(format!(
+                "Unsupported compression method {method} for {path}"
+            ))
+        })?;
         let mut decoder = DecoderAny::new_from_compression(method, &mut *stream);
         let size = file.size as usize;
         let mut bytes = Vec::new();
@@ -131,7 +137,7 @@ impl Lzh {
             bytes.resize(size.min(filled + CHUNK), 0);
             decoder
                 .fill_buffer(&mut bytes[filled..])
-                .map_err(|error| io::Error::other(error.to_string()))?;
+                .map_err(|_| error(format!("Less data compressed than expected ({path})")))?;
         }
         Ok(Stream::Memory(io::Cursor::new(bytes)))
     }

@@ -186,11 +186,11 @@ impl Window {
     }
 
     /// `contents->TextDraw`: `color` is one of the system graphic. For [`Align::Right`] the text
-    /// ends at `x`. Returns its width.
+    /// ends at `at`. Returns its width.
     pub fn draw_text(
         &mut self,
         game: &Game,
-        (x, y): (i32, i32),
+        at: (i32, i32),
         color: i32,
         text: &str,
         align: Align,
@@ -201,7 +201,7 @@ impl Window {
         let Some(contents) = &mut self.contents else {
             return 0;
         };
-        text_draw::draw(contents, x, y, &font, &system, color, text, align).0
+        text_draw::draw(contents, at, &font, (&system, color), text, align).0
     }
 
     /// `IsOpeningOrClosing`

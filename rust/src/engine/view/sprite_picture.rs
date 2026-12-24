@@ -161,7 +161,7 @@ fn position(game: &Game, data: &SavePicture) -> (i32, i32) {
             )
         }
         // As on a screen of 320x240
-        false => env.menu_offset(),
+        false => env.menu_offset,
     };
     (x.wrapping_add(offset.0), y.wrapping_add(offset.1))
 }

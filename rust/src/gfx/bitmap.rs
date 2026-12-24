@@ -8,7 +8,7 @@ use crate::engine::output;
 use super::area::{Area, Mask};
 use super::blend::{self, ALPHA};
 use super::color::Color;
-use super::image::Image;
+use super::image::{self, Image};
 use super::opacity::{ImageOpacity, Opacity};
 use super::rect::Rect;
 
@@ -47,21 +47,16 @@ pub struct Flags {
 impl Bitmap {
     pub const TILE_SIZE: i32 = 16;
 
-    /// Limit for the memory of one image, 256 MiB. The original has none.
-    const MAX_PIXELS: usize = 1 << 26;
-
     /// Creates an image with all pixels 0. `None` for sizes where the original
     /// stops with an error, and for images that are too large.
     pub fn new(width: i32, height: i32, transparent: bool) -> Option<Self> {
         let count = if width == 0 || height == 0 {
             0
         } else {
-            usize::try_from(width)
-                .ok()?
-                .checked_mul(usize::try_from(height).ok()?)?
+            image::pixel_count(width, height)?
         };
-        (count <= Self::MAX_PIXELS)
-            .then(|| Self::with_pixels(width, height, vec![0; count], transparent))
+        let pixels = vec![0; count];
+        Some(Self::with_pixels(width, height, pixels, transparent))
     }
 
     /// Without checks, for sizes that are known to be good.

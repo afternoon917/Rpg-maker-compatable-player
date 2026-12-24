@@ -151,7 +151,7 @@ pub enum PushPopOperation {
     Popped,
 }
 
-/// The stack and the state of the scenes in it. A kind of scene is never there twice.
+/// The stack and the state of the scenes in it. Only the settings can be there twice.
 #[derive(Default)]
 pub struct Scenes {
     /// The last one is `Scene::instance`.
@@ -165,8 +165,8 @@ pub struct Scenes {
     pub shown: SceneKind,
     /// `SceneEntry::number` of this scene
     pub shown_number: u32,
-    /// `SceneEntry::number` of the next one
-    next_number: u32,
+    /// `SceneEntry::number` of the last one
+    last_number: u32,
     /// Logos after the one of EasyRPG; see `GameSetup`
     pub extra_logos: Vec<Vec<u8>>,
     pub logo: SceneLogo,
@@ -189,7 +189,7 @@ impl Scenes {
     }
 
     fn entry_mut(&mut self, kind: SceneKind) -> Option<&mut SceneEntry> {
-        self.stack.iter_mut().find(|entry| entry.kind == kind)
+        self.stack.iter_mut().rfind(|entry| entry.kind == kind)
     }
 
     /// `TakeRequestedScene` of the scene
@@ -220,7 +220,9 @@ pub fn set_requested_scene(game: &mut Game, request: SceneRequest) {
 
 /// `Push`. The constructor of the scene runs here, `start` in the next frame that is free.
 pub fn push(game: &mut Game, kind: SceneKind) {
-    if game.scenes.contains(kind) {
+    // Their key works in every scene, which goes on in that frame and can start another scene.
+    // Below that one they do no harm
+    if game.scenes.contains(kind) && kind != SceneKind::Settings {
         game.error(format_args!(
             "Multiple scenes of type={} in the Scene instances stack!",
             kind.name()
@@ -239,13 +241,14 @@ pub fn push(game: &mut Game, kind: SceneKind) {
         _ => {}
     }
     let is_map = kind == SceneKind::Map;
+    // Not 0, which is the scene at the bottom
+    scenes.last_number += 1;
     scenes.stack.push(SceneEntry {
         kind,
-        number: scenes.next_number,
+        number: scenes.last_number,
         delay_frames: if is_map { START_GAME_DELAY } else { 0 },
         ..Default::default()
     });
-    scenes.next_number += 1;
     scenes.push_pop_operation = Some(PushPopOperation::Pushed);
 }
 

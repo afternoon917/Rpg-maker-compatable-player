@@ -1,5 +1,6 @@
 //! The scene `Title`: `src/scene_title.cpp`.
 
+use super::env::SCREEN_SIZE;
 use super::game::Game;
 use super::input::Button;
 use super::scene::{self, SceneKind};
@@ -105,6 +106,8 @@ pub(super) fn set_transparency(game: &Game, window: &mut Window) {
 fn change_resolution(game: &mut Game) {
     let (width, height) = (game.env.screen_width, game.env.screen_height);
     if view::resize_screen(game) {
+        let center = |size: i32, usual: i32| ((size - usual) / 2).max(0);
+        game.env.menu_offset = (center(width, SCREEN_SIZE.0), center(height, SCREEN_SIZE.1));
         message_overlay::on_resolution_change(game);
         output::debug(format_args!("Resolution changed to {width}x{height}"));
     } else {

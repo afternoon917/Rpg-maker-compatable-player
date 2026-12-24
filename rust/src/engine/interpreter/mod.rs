@@ -290,11 +290,6 @@ impl Interpreter {
         self.keyinput.to_save(&mut state, env);
         state
     }
-
-    /// `SetState`
-    pub fn set_state(&mut self, _env: &Env, _state: SaveEventExecState) {
-        todo!("M4: game_interpreter.cpp")
-    }
 }
 
 /// `PushInternal`: starts an event on top of the running ones. Empty lists do nothing.

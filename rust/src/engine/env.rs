@@ -162,6 +162,10 @@ pub struct Env {
     pub debug_flag: bool,
     pub screen_width: i32,
     pub screen_height: i32,
+    /// `RPG_RT.ini` names a size. The player cannot choose another one then.
+    pub has_custom_resolution: bool,
+    /// `menu_offset_x` and `y`: menus and windows are in the middle of a larger screen.
+    pub menu_offset: (i32, i32),
     /// Copy of the flags of the interpreter that runs now (`Player::active_interpreter_flags`).
     pub active_flags: EasyRpgStateRuntimeFlags,
     pub constants: ConstantOverrides,
@@ -190,6 +194,8 @@ impl Env {
             debug_flag: false,
             screen_width: SCREEN_SIZE.0,
             screen_height: SCREEN_SIZE.1,
+            has_custom_resolution: false,
+            menu_offset: (0, 0),
             active_flags: Default::default(),
             constants: Default::default(),
             fonts: Rc::default(),
@@ -205,14 +211,6 @@ impl Env {
 
     fn has_engine(&self, bits: i32) -> bool {
         self.config.engine & bits == bits
-    }
-
-    /// `menu_offset_x` and `y`: menus and windows are in the middle of a larger screen.
-    pub fn menu_offset(&self) -> (i32, i32) {
-        (
-            ((self.screen_width - SCREEN_SIZE.0) / 2).max(0),
-            ((self.screen_height - SCREEN_SIZE.1) / 2).max(0),
-        )
     }
 
     pub fn is_rpg2k(&self) -> bool {

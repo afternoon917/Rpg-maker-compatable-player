@@ -11,7 +11,7 @@ Java 화면과 SDL3는 원본을 그대로 쓰고, 네이티브 라이브러리�
 |---|---|
 | `android/` | 원본 앱의 Java 코드와 Gradle 빌드 |
 | `android/native/` | `libeasyrpg_android.so`, `libgamebrowser.so`를 만드는 Rust 코드 |
-| `rust/` | Rust로 옮긴 엔진. 지금까지 옮긴 것: 게임 데이터 파일(데이터베이스, 맵, 세이브) 읽기와 쓰기, 글자 인코딩 변환, INI 파일 읽기, 폴더와 압축 파일(ZIP·LZH·TAR)에서 게임과 파일 찾기, 변수·스위치·난수, 게임을 시작할 때의 엔진·패치 판별, 맵·이벤트·파티·메시지의 규칙, 화면(그림 파일, 글자, 맵, 창과 메시지, 그림 표시, 날씨와 화면 효과, 장면 전환). 부분별 상태는 [rust/README.md](rust/README.md), 코드 구조는 [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md)에 있습니다(영어). 함께 빌드되는 `headless`는 원본과 비교할 때 쓰는 명령줄 프로그램입니다 |
+| `rust/` | Rust로 옮긴 엔진. 게임 파일 읽기, 맵·이벤트·메시지의 규칙과 화면 그리기까지 옮겼습니다. 부분별 상태는 [rust/README.md](rust/README.md), 코드 구조는 [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md)에 있습니다(영어). 함께 빌드되는 `headless`는 원본과 비교할 때 쓰는 명령줄 프로그램입니다 |
 | `reference/` | 원본 엔진을 화면 없이 돌리는 프로그램, 원본에 적용하는 패치, 비교용 시나리오와 검사 스크립트, 속도 비교 스크립트, 원본의 연산 속도와 비교 결과(`benchmarks.md`) |
 
 ## 시험 APK 빌드

@@ -9,6 +9,7 @@ use super::archive::children;
 use super::stream::{Stream, check_size};
 use super::tree::Entry;
 use super::view::View;
+use crate::engine::output;
 
 const BLOCK: usize = 512;
 
@@ -62,6 +63,9 @@ impl Tar {
             offset += skipped;
             stream.skip(skipped).ok()?;
         }
+        if empty < 2 {
+            output::warning(format_args!("TarFilesystem: tar file has no terminator"));
+        }
         Some(Self {
             stream: RefCell::new(stream),
             entries,
@@ -104,7 +108,7 @@ impl Tar {
         }
         if bytes.len() as u64 != file.size {
             self.failed.set(true);
-            return Err(io::ErrorKind::UnexpectedEof.into());
+            return Err(io::Error::other("TarFilesystem: error reading archive"));
         }
         Ok(Stream::Memory(Cursor::new(bytes)))
     }

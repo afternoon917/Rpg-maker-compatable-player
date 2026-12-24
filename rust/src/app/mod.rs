@@ -132,9 +132,10 @@ impl App {
     }
 
     /// `Player::Resume`, when the program was in the background: the time since then does not
-    /// count, and all keys are up.
+    /// count, and everything is up. The original only forgets the keys: a stick or a finger
+    /// that was let go meanwhile counts for ever.
     pub fn resume(&mut self) {
-        self.devices.keys = Default::default();
+        self.devices = Devices::default();
         if let Stage::Playing(game) = &mut self.stage {
             game.input.reset();
         }
@@ -207,10 +208,12 @@ impl App {
             return;
         };
         let input = &game.input;
-        let speed = match input {
-            _ if input.is_pressed(Button::FastForwardB) => self.config.input.speed_b,
-            _ if input.is_pressed(Button::FastForwardA) => self.config.input.speed_a,
-            _ => 1,
+        let speed = if input.is_pressed(Button::FastForwardB) {
+            self.config.input.speed_b
+        } else if input.is_pressed(Button::FastForwardA) {
+            self.config.input.speed_a
+        } else {
+            1
         };
         self.clock.set_speed(speed);
         if input.is_triggered(Button::ToggleFps) {
@@ -316,21 +319,13 @@ fn load(args: &[String], config: &Config, read_asset: ReadAsset) -> Result<Game,
         }
         _ => Folders::open(&command_line)?,
     };
-    let replay = match &command_line.replay_input {
-        None => None,
-        Some(path) => {
-            let log = std::fs::read(path);
-            let log = log.map_err(|_| format!("Error reading input logfile {path}"))?;
-            Some(LogSource::new(log)?)
-        }
-    };
+    let replay = command_line.replay_input.as_deref();
+    let replay = replay.map(LogSource::open).transpose()?;
 
     let mut setup = setup::load(folders, &command_line)?;
     let env = &mut setup.env;
     let resolution = config.video.resolution;
-    if resolution != Resolution::Original
-        && (env.screen_width, env.screen_height) == (WIDTH, HEIGHT)
-    {
+    if resolution != Resolution::Original && !env.has_custom_resolution {
         env.screen_width = resolution.width();
         env.config.fake_resolution = true;
     }

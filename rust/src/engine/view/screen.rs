@@ -8,13 +8,17 @@ use crate::gfx::rect::Rect;
 pub struct Screen {
     /// Empty, or the only part that is not black, for small maps on a larger screen
     pub viewport: Rect,
+    /// The part that a flash covers: the picture at the first flash. It is another one than
+    /// that of the game when the display refuses the size of the game.
+    flash: Option<Rect>,
 }
 
 impl Screen {
-    pub fn draw(&self, game: &Game, dst: &mut Bitmap) {
+    pub fn draw(&mut self, game: &Game, dst: &mut Bitmap) {
         let color = game.screen.flash_color();
         if color.alpha > 0 {
-            dst.fill_rect(&dst.rect(), color);
+            let rect = self.flash.get_or_insert(dst.rect());
+            dst.fill_rect(rect, color);
         }
         let (width, height) = (dst.width(), dst.height());
         let Rect { x: dx, y: dy, .. } = self.viewport;

@@ -606,9 +606,10 @@ pub fn on_map_change(game: &mut Game) {
 }
 
 pub fn on_battle_end(game: &mut Game) {
-    for picture in game.pictures.used.values_mut() {
+    for (id, picture) in &mut game.pictures.used {
         if picture.data.flags.erase_on_battle_end {
             picture.erase();
+            remove_image(&mut game.view, *id);
         }
     }
 }

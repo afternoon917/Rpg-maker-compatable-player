@@ -12,6 +12,8 @@ EasyRPG Player
   application id, app name), reference/patches/, and as the source that rust/ is
   ported from (the C++ files in reference/ call it). Some Java files carry their
   own MIT license header, which stays in place.
+  rust/src/files/rtp.tsv has the file names of its RTP table, written by
+  rust/tools/generate_rtp.py.
   The logo and icons (EasyRPG Logo, Logo2) are licensed under CC-BY-SA 4.0.
 
 Built-in fonts of EasyRPG Player

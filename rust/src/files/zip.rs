@@ -135,7 +135,7 @@ impl Zip {
         Some(entries)
     }
 
-    /// Unpacks a file.
+    /// Unpacks a file. The texts of the errors are for the player.
     pub fn read(&self, path: &str) -> io::Result<Stream> {
         let central = self.find(path).ok_or(io::ErrorKind::NotFound)?;
         let mut stream = self.stream.borrow_mut();
@@ -143,19 +143,36 @@ impl Zip {
         let mut header = [0; 30];
         stream.read_exact(&mut header)?;
         if !header.starts_with(LOCAL_HEADER) {
-            return Err(io::Error::other("no file at this place of the archive"));
+            // Not an error in the original
+            return Err(io::ErrorKind::NotFound.into());
         }
-        let compressed = same_size(central.compressed, u32_at(&header, 18))?;
-        let size = same_size(central.size, u32_at(&header, 22))?;
+        let error = |text: String| Err(io::Error::other(format!("ZipFS: {text}")));
+        let (compressed, size) = (central.compressed, central.size);
+        // The sizes in front of the file can be missing.
+        for (what, central, local) in [
+            ("Compressed", compressed, u32_at(&header, 18)),
+            ("Uncompressed", size, u32_at(&header, 22)),
+        ] {
+            if local != 0 && local != central {
+                return error(format!("{what} size mismatch {path}: {central} != {local}"));
+            }
+        }
+        if compressed == u32::MAX || size == u32::MAX {
+            return error(format!("Zip64 is not supported {path}"));
+        }
         let extra = 30 + u32::from(u16_at(&header, 26)) + u32::from(u16_at(&header, 28));
         // The sum is a 32 bit number in the original, too.
         stream.seek(SeekFrom::Start(central.offset.wrapping_add(extra).into()))?;
         let bytes = match u16_at(&header, 8) {
             0 => stream.read_padded(size.into())?,
-            8 => inflate(&stream.read_padded(compressed.into())?, size)?,
-            method => {
-                let text = format!("compression method {method} is not supported");
-                return Err(io::Error::other(text));
+            8 => match inflate(&stream.read_padded(compressed.into())?, size) {
+                Ok(bytes) => bytes,
+                Err(text) => return error(format!("zlib failed for {path}: {text}")),
+            },
+            _ => {
+                return error(format!(
+                    "{path} has unsupported compression format. Only Deflate is supported"
+                ));
             }
         };
         Ok(Stream::Memory(io::Cursor::new(bytes)))
@@ -179,32 +196,22 @@ fn is_utf8(header: &[u8; 46]) -> bool {
     u16_at(header, 8) & UTF8_FLAG != 0
 }
 
-/// The size in the list of files and the one in front of the file must be the same
-/// if there are both.
-fn same_size(central: u32, local: u32) -> io::Result<u32> {
-    if local != 0 && local != central {
-        return Err(io::Error::other("the archive has two sizes for the file"));
-    }
-    if central == u32::MAX {
-        return Err(io::Error::other("Zip64 is not supported"));
-    }
-    Ok(central)
-}
-
 /// Unpacks deflated data. Less than `size` bytes are filled up with zeros, more are
 /// an error.
-fn inflate(compressed: &[u8], size: u32) -> io::Result<Vec<u8>> {
+fn inflate(compressed: &[u8], size: u32) -> Result<Vec<u8>, String> {
     // zlib refuses a file without content, which nobody compresses.
     if size == 0 {
-        return Err(io::Error::other("an empty file is compressed"));
+        return Err("-2 (No error message)".into());
     }
-    check_size(size.into())?;
+    check_size(size.into()).map_err(|error| error.to_string())?;
     // One byte more shows that there is more data.
     let mut bytes = vec![0; size as usize + 1];
     let mut decoder = Decompress::new(false);
-    let status = decoder.decompress(compressed, &mut bytes, FlushDecompress::Finish)?;
+    let status = decoder.decompress(compressed, &mut bytes, FlushDecompress::Finish);
+    // zlib tells more about the damage.
+    let status = status.map_err(|_| "-3 (invalid data)")?;
     if status != Status::StreamEnd || decoder.total_out() > size.into() {
-        return Err(io::Error::other("the compressed data is damaged"));
+        return Err("More data available (Archive corrupted?)".into());
     }
     bytes.truncate(size as usize);
     Ok(bytes)

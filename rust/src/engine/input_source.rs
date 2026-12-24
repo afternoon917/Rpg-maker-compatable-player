@@ -27,6 +27,12 @@ enum End {
 }
 
 impl LogSource {
+    /// The file of `--replay-input`
+    pub fn open(path: &str) -> Result<Self, String> {
+        let log = std::fs::read(path);
+        Self::new(log.map_err(|_| format!("Error reading input logfile {path}"))?)
+    }
+
     /// `Err` has the text of the `Output::Error` of the original.
     pub fn new(log: Vec<u8>) -> Result<Self, String> {
         let mut source = Self {

@@ -249,18 +249,11 @@ pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
     let mut command_line = command_line::parse(args);
     // The front end of the original driver switches it off
     command_line.test_play = false;
-    let folders = Folders::open(&command_line).map_err(|error| (None, error))?;
-    let source = match &command_line.replay_input {
-        None => None,
-        Some(path) => {
-            let log = std::fs::read(path);
-            let log = log.map_err(|_| format!("Error reading input logfile {path}"));
-            Some(
-                log.and_then(LogSource::new)
-                    .map_err(|error| (None, error))?,
-            )
-        }
-    };
+    let without_frame = |error| (None, error);
+    let folders = Folders::open(&command_line).map_err(without_frame)?;
+    let replay = command_line.replay_input.as_deref();
+    let source = replay.map(LogSource::open).transpose();
+    let source = source.map_err(without_frame)?;
     let seed = command_line.seed.unwrap_or(DEFAULT_SEED);
     let setup = setup::load(folders, &command_line).map_err(|error| {
         let mut game = program::start(GameSetup::empty(), command_line.start.clone(), seed);

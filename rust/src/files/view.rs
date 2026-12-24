@@ -12,6 +12,7 @@ use super::stream::Stream;
 use super::tar::Tar;
 use super::tree::{Cache, Entry, Listing, MAX_PATH, Source};
 use super::zip::Zip;
+use crate::engine::output;
 use crate::text::Encoding;
 
 /// The disk or an archive.
@@ -266,12 +267,18 @@ impl Filesystem {
     }
 
     fn open(&self, path: &str) -> io::Result<Stream> {
-        match &self.kind {
-            Kind::Disk => Ok(Stream::File(BufReader::new(File::open(on_disk(path))?))),
+        let file = match &self.kind {
+            Kind::Disk => return Ok(Stream::File(BufReader::new(File::open(on_disk(path))?))),
             Kind::Zip(zip) => zip.read(path),
             Kind::Lzh(lzh) => lzh.read(path),
             Kind::Tar(tar) => tar.read(path),
-        }
+        };
+        // The archive is damaged
+        file.inspect_err(|error| {
+            if error.kind() == io::ErrorKind::Other {
+                output::warning(format_args!("{error}"));
+            }
+        })
     }
 }
 

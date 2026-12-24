@@ -4,8 +4,8 @@
 use std::io::{self, BufWriter, Read, Write};
 use std::rc::Rc;
 
-use super::{Failure, Outcome};
-use crate::engine::font::{Font, FontAssets};
+use super::{Failure, HASH_START, Outcome, add_to_hash};
+use crate::engine::font::{Font, FontAssets, Ink, Unit};
 use crate::engine::text_draw::{self, Align};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
@@ -125,19 +125,10 @@ fn picture(width: i32, height: i32, transparent: bool, seed: u32) -> Option<Bitm
     Some(bitmap)
 }
 
-/// FNV-1a, going on from `hash`
-fn add_to_hash(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
-    })
-}
-
 fn hash_pixels(hash: u64, bitmap: &Bitmap) -> u64 {
     let pixels = bitmap.pixels().iter();
     pixels.fold(hash, |hash, pixel| add_to_hash(hash, &pixel.to_le_bytes()))
 }
-
-const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
 
 impl Canvas {
     fn command(&mut self, line: &str, out: &mut dyn Write) -> Result<(), Failure> {
@@ -158,6 +149,14 @@ impl Canvas {
                     number!() as u8,
                     number!() as u8,
                 )
+            };
+        }
+        macro_rules! unit {
+            () => {
+                Unit {
+                    glyph: number!() as u32,
+                    is_exfont: number!() != 0,
+                }
             };
         }
         macro_rules! text {
@@ -194,30 +193,26 @@ impl Canvas {
         };
         let (width, height) = match command {
             "glyph" => {
-                let (x, y, color) = (number!(), number!(), number!());
-                let (glyph, is_exfont) = (number!() as u32, number!() != 0);
-                let advance =
-                    text_draw::draw_glyph(dest, x, y, font, system, color, glyph, is_exfont);
-                (advance, 0)
+                let (at, color) = ((number!(), number!()), number!());
+                let unit = unit!();
+                (font.render(dest, at, unit, Ink::System(system, color)), 0)
             }
             "glyphc" => {
-                let (x, y, color) = (number!(), number!(), color!());
-                let (glyph, is_exfont) = (number!() as u32, number!() != 0);
-                let advance =
-                    text_draw::draw_glyph_color(dest, x, y, font, color, glyph, is_exfont);
-                (advance, 0)
+                let (at, color) = ((number!(), number!()), color!());
+                let unit = unit!();
+                (font.render(dest, at, unit, Ink::Color(color)), 0)
             }
             "text" => {
-                let (x, y, color) = (number!(), number!(), number!());
+                let (at, color) = ((number!(), number!()), number!());
                 let align = align(number!());
-                text_draw::draw(dest, x, y, font, system, color, &text!(), align)
+                text_draw::draw(dest, at, font, (system, color), &text!(), align)
             }
             "bench" => {
-                let (count, x, y, color) = (number!(), number!(), number!(), number!());
+                let (count, at, color) = (number!(), (number!(), number!()), number!());
                 let text = text!();
                 let mut size = (0, 0);
                 for _ in 0..count {
-                    size = text_draw::draw(dest, x, y, font, system, color, &text, Align::Left);
+                    size = text_draw::draw(dest, at, font, (system, color), &text, Align::Left);
                 }
                 size
             }
@@ -235,19 +230,18 @@ impl Canvas {
                 return Ok(writeln!(out, "{} {}", size.width, size.height)?);
             }
             "glyphsize" => {
-                let size = text_draw::glyph_size(font, number!() as u32, number!() != 0);
+                let size = font.size(unit!());
                 return Ok(writeln!(out, "{} {}", size.width, size.height)?);
             }
             "wrap" => {
                 let limit = number!();
-                let mut parts = Vec::new();
-                let count = text_draw::word_wrap(font, &text!(), limit, |part| {
-                    part.bytes().for_each(|byte| {
-                        parts.extend(format!("{byte:02x}").into_bytes());
-                    });
-                    parts.push(b';');
+                let (mut parts, mut count) = (String::new(), 0);
+                text_draw::word_wrap(font, &text!(), limit, |part| {
+                    parts.extend(part.bytes().map(|byte| format!("{byte:02x}")));
+                    parts.push(';');
+                    count += 1;
                 });
-                out.write_all(&parts)?;
+                write!(out, "{parts}")?;
                 return Ok(writeln!(out, "{count}")?);
             }
             "chars" => {
@@ -258,10 +252,10 @@ impl Canvas {
                 for index in 0..count {
                     dest.pixels_mut().copy_from_slice(&before);
                     let code = (first + index) as u32;
-                    let code = if is_exfont { 0xff_0000 | code } else { code };
-                    let advance =
-                        text_draw::draw_glyph(dest, 1, 1, font, system, color, code, is_exfont);
-                    let size = text_draw::glyph_size(font, code, is_exfont);
+                    let glyph = if is_exfont { 0xff_0000 | code } else { code };
+                    let unit = Unit { glyph, is_exfont };
+                    let advance = font.render(dest, (1, 1), unit, Ink::System(system, color));
+                    let size = font.size(unit);
                     hash = add_to_hash(hash, &advance.to_le_bytes());
                     hash = add_to_hash(hash, &size.width.to_le_bytes());
                     hash = hash_pixels(hash, dest);

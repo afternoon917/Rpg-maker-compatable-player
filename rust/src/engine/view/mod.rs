@@ -44,6 +44,7 @@ use self::sprite_picture::SpritePicture;
 use self::spriteset_map::SpritesetMap;
 use self::transition::TransitionImages;
 use self::weather::Weather;
+use self::window::Window;
 use self::window_help::WindowHelp;
 use super::game::Game;
 use super::scene::SceneKind;
@@ -151,8 +152,6 @@ impl View {
     /// The `z` of something and whether it is visible, `None` if it does not exist (any more).
     fn place(&self, game: &Game, id: Id) -> Option<(Z, bool)> {
         let map = self.map.as_ref();
-        let message = game.message.window.as_ref();
-        let of_window = |window: &window::Window| (window.z, window.visible);
         Some(match id {
             Id::Panorama => map.map(|_| (priority::BACKGROUND, true))?,
             Id::Tiles { layer, above } => map.map(|_| (tilemap::z(layer, above), true))?,
@@ -178,24 +177,42 @@ impl View {
                 (picture.z, picture.sprite.visible)
             }
 
-            Id::MessageWindow => of_window(&message?.window),
-            Id::NumberInputWindow => of_window(&message?.number_input.window),
-            Id::GoldWindow => of_window(&message?.gold.window),
-
             Id::Logo => (self.logo.as_ref()).map(|logo| (0, logo.visible))?,
             Id::Title => (self.title.as_ref()).map(|title| (0, title.visible))?,
-            Id::TitleWindow => of_window(&game.scenes.title.window.as_ref()?.command.window),
-            Id::LanguageWindow => of_window(&game.scenes.language.window.as_ref()?.command.window),
-            Id::HelpWindow => of_window(&game.scenes.language.window.as_ref()?.help.window),
 
             Id::Transition => (priority::TRANSITION, game.transition.started),
-            Id::QuitWindow => of_window(&self.quit_window.as_ref()?.window),
             Id::MessageOverlay => (priority::OVERLAY, true),
+
+            Id::MessageWindow
+            | Id::NumberInputWindow
+            | Id::GoldWindow
+            | Id::TitleWindow
+            | Id::LanguageWindow
+            | Id::HelpWindow
+            | Id::QuitWindow => {
+                let window = self.window(game, id)?;
+                (window.z, window.visible)
+            }
+        })
+    }
+
+    /// `None` if there is none, or if `id` is something else
+    fn window<'a>(&'a self, game: &'a Game, id: Id) -> Option<&'a Window> {
+        let message = game.message.window.as_ref();
+        let language = game.scenes.language.window.as_ref();
+        Some(match id {
+            Id::MessageWindow => &message?.window,
+            Id::NumberInputWindow => &message?.number_input.window,
+            Id::GoldWindow => &message?.gold.window,
+            Id::TitleWindow => &game.scenes.title.window.as_ref()?.command.window,
+            Id::LanguageWindow => &language?.command.window,
+            Id::HelpWindow => &language?.help.window,
+            Id::QuitWindow => &self.quit_window.as_ref()?.window,
+            _ => return None,
         })
     }
 
     fn draw(&mut self, game: &Game, id: Id, dst: &mut Bitmap) {
-        let message = game.message.window.as_ref();
         match id {
             Id::Panorama
             | Id::Tiles { .. }
@@ -224,21 +241,6 @@ impl View {
                     picture.draw(game, dst);
                 }
             }
-            Id::MessageWindow => {
-                if let Some(message) = message {
-                    message.window.draw(dst);
-                }
-            }
-            Id::NumberInputWindow => {
-                if let Some(message) = message {
-                    message.number_input.window.draw(dst);
-                }
-            }
-            Id::GoldWindow => {
-                if let Some(message) = message {
-                    message.gold.window.draw(dst);
-                }
-            }
             Id::Logo => {
                 if let Some(logo) = &mut self.logo {
                     logo.draw(game, dst);
@@ -249,28 +251,20 @@ impl View {
                     title.draw(game, dst);
                 }
             }
-            Id::TitleWindow => {
-                if let Some(title) = &game.scenes.title.window {
-                    title.command.window.draw(dst);
-                }
-            }
-            Id::LanguageWindow => {
-                if let Some(language) = &game.scenes.language.window {
-                    language.command.window.draw(dst);
-                }
-            }
-            Id::HelpWindow => {
-                if let Some(language) = &game.scenes.language.window {
-                    language.help.window.draw(dst);
-                }
-            }
             Id::Transition => self.transition.draw(game, dst),
-            Id::QuitWindow => {
-                if let Some(help) = &self.quit_window {
-                    help.window.draw(dst);
+            Id::MessageOverlay => self.overlay.draw(game, dst),
+
+            Id::MessageWindow
+            | Id::NumberInputWindow
+            | Id::GoldWindow
+            | Id::TitleWindow
+            | Id::LanguageWindow
+            | Id::HelpWindow
+            | Id::QuitWindow => {
+                if let Some(window) = self.window(game, id) {
+                    window.draw(dst);
                 }
             }
-            Id::MessageOverlay => self.overlay.draw(game, dst),
         }
     }
 

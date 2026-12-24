@@ -5,7 +5,7 @@
 //! each question has to come at the same moment as in the original.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 
 use crate::engine::game::Game;
@@ -31,7 +31,7 @@ const KEEP_TIME_FULL: u64 = 50_000;
 const LIMIT: usize = 10 << 20;
 
 /// Folder of an image and what the original expects of it (`Material` and `Spec`)
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Material {
     Backdrop,
     Battle,
@@ -132,7 +132,7 @@ impl Material {
 }
 
 /// How an image was loaded. The same file is kept once for each.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Kind {
     material: Material,
     transparent: bool,
@@ -171,7 +171,9 @@ pub struct Cache {
 
 #[derive(Default)]
 struct Lists {
-    images: HashMap<Kind, HashMap<String, Item>>,
+    /// The order decides what is freed first when there are too many. That of the original
+    /// depends on its library; here it only has to be the same in every run.
+    images: BTreeMap<Kind, BTreeMap<String, Item>>,
     /// Bytes of all `images`
     size: usize,
     /// By chipset and number of the tile
@@ -570,12 +572,33 @@ mod tests {
 
     fn warnings() -> Vec<String> {
         let messages = take_messages().into_iter();
-        let warnings = messages.filter(|(level, _)| *level == Level::Warning);
-        warnings.map(|(_, text)| text).collect()
+        let warnings = messages.filter(|message| message.level == Level::Warning);
+        warnings.map(|message| message.text).collect()
     }
 
     fn next_frames(game: &mut Game, count: usize) {
         (0..count).for_each(|_| game.images.next_frame());
+    }
+
+    #[test]
+    fn too_many_images_are_forgotten_in_order() {
+        const NAMES: [&str; 8] = ["f", "b", "h", "a", "d", "g", "c", "e"];
+        let kind = Kind {
+            material: Material::Picture,
+            transparent: true,
+            keep_system_background: false,
+        };
+        let mut cache = Cache::default();
+        for name in NAMES {
+            // 2 MiB each
+            let bitmap = Bitmap::new(512, 1024, true).unwrap();
+            cache.add(kind, name, Rc::new(bitmap));
+        }
+        cache.time += KEEP_TIME_FULL + 1;
+        cache.free_unused();
+        let left = NAMES.map(|name| cache.find(kind, name).is_some());
+        let expected = NAMES.map(|name| name > "c");
+        assert_eq!(left, expected);
     }
 
     #[test]

@@ -31,7 +31,7 @@ const FULL_WIDTH: i32 = 12;
 const HALF_WIDTH: i32 = 6;
 
 /// Every symbol of the extra font (`$A` in texts)
-pub const EXFONT_WIDTH: i32 = 12;
+const EXFONT_WIDTH: i32 = 12;
 
 /// The built-in extra font, 13 by 4 symbols of 12 by 12 pixels
 pub static EXFONT_PNG: &[u8] = include_bytes!("font/exfont.png");
@@ -46,7 +46,22 @@ pub mod system_color {
     pub const DISABLED: i32 = 3;
     pub const CRITICAL: i32 = 4;
     pub const KNOCKOUT: i32 = 5;
-    pub const HEAL: i32 = 9;
+}
+
+/// One unit of a text: a character, or a symbol of the extra font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unit {
+    /// The code point, or what [`exfont_glyph`](super::text_draw::exfont_glyph) returns
+    pub glyph: u32,
+    pub is_exfont: bool,
+}
+
+/// What a glyph is drawn with
+#[derive(Clone, Copy)]
+pub enum Ink<'a> {
+    /// The system graphic and the number of one of its colors, with a shadow
+    System(&'a Bitmap, i32),
+    Color(Color),
 }
 
 /// What the fonts of a game share.
@@ -257,46 +272,25 @@ impl Font {
     }
 
     /// `Font::GetSize`: a line break has a height only.
-    pub fn size(&self, code: u32) -> Rect {
-        match code {
+    pub fn size(&self, unit: Unit) -> Rect {
+        match unit.glyph {
+            _ if unit.is_exfont => Rect::new(0, 0, EXFONT_WIDTH, HEIGHT),
             0x0a => Rect::new(0, 0, 0, HEIGHT),
-            _ if is_control_character(code) => Rect::default(),
-            _ => Rect::new(0, 0, self.glyph(code).width(), HEIGHT),
+            code if is_control_character(code) => Rect::default(),
+            code => Rect::new(0, 0, self.glyph(code).width(), HEIGHT),
         }
     }
 
-    /// `Font::Render` with a system graphic: draws the glyph with a shadow in a color of
-    /// the graphic. Returns how far the next glyph is to the right.
-    pub fn render(
-        &self,
-        dest: &mut Bitmap,
-        x: i32,
-        y: i32,
-        system: &Bitmap,
-        color: i32,
-        code: u32,
-    ) -> i32 {
-        if is_control_character(code) {
+    /// `Font::Render`: draws one glyph. Returns how far the next one is to the right.
+    pub fn render(&self, dest: &mut Bitmap, at: (i32, i32), unit: Unit, ink: Ink) -> i32 {
+        if unit.is_exfont {
+            self.render_exfont(dest, at, unit.glyph, ink);
+            return EXFONT_WIDTH;
+        }
+        if is_control_character(unit.glyph) {
             return 0;
         }
-        self.with_mask(code, |mask| {
-            blend(dest, x, y, system, color, mask, (0, 0));
-        })
-    }
-
-    /// `Font::Render` with a color: no shadow.
-    pub fn render_color(&self, dest: &mut Bitmap, x: i32, y: i32, color: Color, code: u32) -> i32 {
-        if is_control_character(code) {
-            return 0;
-        }
-        self.with_mask(code, |mask| {
-            dest.masked_fill(&Rect::new(x, y, FULL_WIDTH, HEIGHT), mask, (0, 0), color);
-        })
-    }
-
-    /// Hands the mask of a glyph of the built-in fonts to `draw`. Returns its width.
-    fn with_mask(&self, code: u32, draw: impl FnOnce(&AlphaMask)) -> i32 {
-        let glyph = self.glyph(code);
+        let glyph = self.glyph(unit.glyph);
         let mut mask = self.assets.mask.borrow_mut();
         let pixels = mask.alpha_mut().as_chunks_mut::<12>().0;
         for (pixels, row) in pixels.iter_mut().zip(glyph.rows()) {
@@ -304,48 +298,22 @@ impl Font {
                 *pixel = if row >> x & 1 != 0 { 255 } else { 0 };
             }
         }
-        draw(&mask);
+        blend(dest, at, &mask, (0, 0), ink);
         glyph.width()
     }
 
     /// `Font::exfont->Render`. `code` is from [`exfont_glyph`](super::text_draw::exfont_glyph).
-    pub(super) fn render_exfont(
-        &self,
-        dest: &mut Bitmap,
-        x: i32,
-        y: i32,
-        system: &Bitmap,
-        color: i32,
-        code: u32,
-    ) -> i32 {
+    fn render_exfont(&self, dest: &mut Bitmap, at: (i32, i32), code: u32, ink: Ink) {
         let sheet = self.assets.sheet();
         let Some(symbol) = symbol_in(&sheet.image, code) else {
-            return EXFONT_WIDTH;
+            return;
         };
-        if has_color(&sheet.image, &symbol) {
+        if matches!(ink, Ink::System(..)) && has_color(&sheet.image, &symbol) {
             // Its own colors and no shadow, an extension of the original
-            dest.blit(x, y, &sheet.image, &symbol, Opacity::OPAQUE);
+            dest.blit(at.0, at.1, &sheet.image, &symbol, Opacity::OPAQUE);
         } else {
-            let at = (symbol.x, symbol.y);
-            blend(dest, x, y, system, color, &sheet.mask, at);
+            blend(dest, at, &sheet.mask, (symbol.x, symbol.y), ink);
         }
-        EXFONT_WIDTH
-    }
-
-    pub(super) fn render_exfont_color(
-        &self,
-        dest: &mut Bitmap,
-        x: i32,
-        y: i32,
-        color: Color,
-        code: u32,
-    ) -> i32 {
-        let sheet = self.assets.sheet();
-        if let Some(symbol) = symbol_in(&sheet.image, code) {
-            let rect = Rect::new(x, y, EXFONT_WIDTH, HEIGHT);
-            dest.masked_fill(&rect, &sheet.mask, (symbol.x, symbol.y), color);
-        }
-        EXFONT_WIDTH
     }
 
     fn glyph(&self, code: u32) -> Glyph {
@@ -387,18 +355,18 @@ impl Font {
     }
 }
 
-/// `Font::RenderImpl` for glyphs of at most 12 pixels: the shadow one pixel to the right
-/// and below, then the glyph in the color of the system graphic.
-fn blend(
-    dest: &mut Bitmap,
-    x: i32,
-    y: i32,
-    system: &Bitmap,
-    color: i32,
-    mask: &AlphaMask,
-    mask_pos: (i32, i32),
-) {
+/// `Font::RenderImpl` for glyphs of at most 12 pixels. With a system graphic there is a shadow
+/// one pixel to the right and below.
+fn blend(dest: &mut Bitmap, (x, y): (i32, i32), mask: &AlphaMask, mask_pos: (i32, i32), ink: Ink) {
     const SHADOW: (i32, i32) = (16, 32);
+    let rect = Rect::new(x, y, FULL_WIDTH, HEIGHT);
+    let (system, color) = match ink {
+        Ink::System(system, color) => (system, color),
+        Ink::Color(color) => {
+            dest.masked_fill(&rect, mask, mask_pos, color);
+            return;
+        }
+    };
     let color_pos = if color == system_color::SHADOW {
         SHADOW
     } else {
@@ -410,7 +378,6 @@ fn blend(
         let row = (color / 10).wrapping_mul(16).wrapping_add(48 + 16 - HEIGHT);
         (column, row)
     };
-    let rect = Rect::new(x, y, FULL_WIDTH, HEIGHT);
     dest.masked_blit(&rect, mask, mask_pos, system, color_pos);
 }
 

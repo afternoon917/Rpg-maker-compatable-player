@@ -49,11 +49,15 @@ fn database(ldb_id: i32) -> Database {
 fn folders_that_exist_twice() {
     let files = vec![("Music/a", vec![]), ("MUSIC/b", vec![])];
     let setup = load_game("twice", &database(2000), files, &[]).unwrap();
-    let [(_, first), (_, second)] = &setup.messages[..] else {
+    let [first, second] = &setup.messages[..] else {
         panic!("{:?}", setup.messages);
     };
-    assert!(first.to_lowercase() == "the folder \"music\" exists twice.");
-    assert!(second.starts_with("This can lead to file not found errors."));
+    assert!(first.text.to_lowercase() == "the folder \"music\" exists twice.");
+    assert!(
+        second
+            .text
+            .starts_with("This can lead to file not found errors.")
+    );
 }
 
 /// `RPG_RT.exe` with logos, a version for the product and further texts of the resources

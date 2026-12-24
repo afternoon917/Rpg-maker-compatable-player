@@ -70,10 +70,11 @@
             android:name=".game_browser.GameBrowserActivity"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:theme="@style/AppTheme.NoActionBar"/>
-        <!-- Player's Activity -->
+        <!-- Player's Activity. For a change that is not listed Android would create it again, and
+             the game would start from its title. These are all that the template of SDL has. -->
         <activity
             android:name=".player.EasyRpgPlayerActivity"
-            android:configChanges="orientation|screenSize"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:theme="@style/AppThemePlayerActivity"/>
         <!-- Settings' Activity -->
         <activity

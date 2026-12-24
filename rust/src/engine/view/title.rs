@@ -21,7 +21,7 @@ pub fn create(game: &mut Game) {
     let mut sprite = Sprite::default();
     if let Some(bitmap) = bitmap {
         // In the middle of a larger screen
-        let (x, y) = game.env.menu_offset();
+        let (x, y) = game.env.menu_offset;
         if bitmap.width() < width {
             sprite.x = x;
         }

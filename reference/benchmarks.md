@@ -278,12 +278,12 @@ walks in turn, three times; of each frame the fastest of the three counts. Only 
 
 | Walks | frames | original | port | faster | median of the walks |
 |---|---:|---:|---:|---:|---:|
-| 46 of the set `maps` | 38145 | 244.6 | 86.3 | 2.83x | 1.28x |
-| 30 of the random games | 42721 | 652.7 | 403.7 | 1.62x | 1.54x |
-| 96 of the random games for drawing | 85353 | 250.6 | 154.6 | 1.62x | 1.46x |
+| 46 of the set `maps` | 38145 | 267.1 | 90.3 | 2.96x | 1.31x |
+| 25 of the random games | 30059 | 784.3 | 474.8 | 1.65x | 1.49x |
+| 82 of the random games for drawing | 68547 | 214.0 | 132.9 | 1.61x | 1.45x |
 
-- The port was faster on average in every walk, by 1.03x at least. The first row is high because of
-  one map whose events never wait: 22.6 milliseconds against 4.6. Look at the median.
+- The port was faster on average in every walk, by 1.12x at least. The first row is high because of
+  one map whose events never wait: 25.3 milliseconds against 5.0. Look at the median.
 - Single frames can be a little slower: while a map without pictures fades in, 53 against 60.
 - A frame that loads a map takes 1 to 3 milliseconds, about half the time of the original.
 - Most of the time goes to blending rows of pixels: half transparent pictures, the tint of the whole

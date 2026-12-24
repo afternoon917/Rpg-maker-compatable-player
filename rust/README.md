@@ -15,7 +15,7 @@ state and its pictures can be compared with the original frame by frame.
 | Maps, events, event commands, movement, vehicles, messages and choices | done. The commands of the Maniac patch and of EasyRPG itself are skipped with a warning |
 | Party, items, levels, timers, pictures, screen effects, transitions, weather, battle animations on the map | done |
 | Images (PNG, BMP, XYZ), texts with the built-in fonts and ExFont | done. Fonts in the folder of a game are not used |
-| Run Time Package (RTP) | not used: games need all their files |
+| Run Time Package (RTP) | found with `--rtp-path` or in `RPG2K_RTP_PATH`, `RPG2K3_RTP_PATH` and `RPG_RTP_PATH`, also under the names of another language. The app does not look for one yet |
 | Sound and music | missing, only a sound file of an unknown format gives its warning |
 | Menus, shop, name input, game over, saving and loading | missing. `headless` ends when a game opens one, the app leaves it at once |
 | Battles | missing. `headless` ends when one starts, in the app they count as won |

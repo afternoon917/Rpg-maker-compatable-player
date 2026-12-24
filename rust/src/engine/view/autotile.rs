@@ -92,13 +92,21 @@ pub struct Autotiles {
 }
 
 impl Autotiles {
-    /// Draws the tile with this index at `x`, `y`.
-    pub fn draw(&mut self, dst: &mut Bitmap, at: (i32, i32), index: usize, look: Look) {
+    /// Draws the tile with this index at `x`, `y`. `number` is for [`TileImage::draw`], tiles
+    /// that cannot exist share the index of others.
+    pub fn draw(
+        &mut self,
+        dst: &mut Bitmap,
+        at: (i32, i32),
+        index: usize,
+        number: usize,
+        look: Look,
+    ) {
         // Sic: a tile that cannot exist looks like the first one
-        let number = self.places.get(index).copied().flatten().unwrap_or(0);
-        let place = (number % COLUMNS, number / COLUMNS);
+        let place = self.places.get(index).copied().flatten().unwrap_or(0);
+        let place = (place % COLUMNS, place / COLUMNS);
         self.image
-            .draw(dst, at, (place.0.into(), place.1.into()), index, look);
+            .draw(dst, at, (place.0.into(), place.1.into()), number, look);
     }
 }
 

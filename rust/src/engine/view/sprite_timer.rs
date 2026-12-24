@@ -21,7 +21,7 @@ pub struct SpriteTimer {
 impl SpriteTimer {
     pub fn new(game: &Game, which: usize) -> Self {
         const WIDTH: i32 = DIGIT_WIDTH * 5;
-        let (menu_x, _) = game.env.menu_offset();
+        let (menu_x, _) = game.env.menu_offset;
         Self {
             which,
             x: match which {
@@ -61,7 +61,7 @@ impl SpriteTimer {
             }
         }
 
-        let (_, menu_y) = game.env.menu_offset();
+        let (_, menu_y) = game.env.menu_offset;
         // Where the message window is, even if it is not visible
         let message = game.message.window.as_ref();
         let y = if game.is_battle_running() {

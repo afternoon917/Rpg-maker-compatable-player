@@ -452,17 +452,22 @@ impl ImageData<'_, '_> {
     /// the end of the compressed data, but ignores mistakes in it.
     fn finish(mut self) -> Result<Vec<u8>> {
         const WINDOW: usize = 1 << 15;
+        /// Far more than any image has. The original goes on, which can take hours.
+        const MOST: usize = 1 << 28;
         let lines = std::mem::take(&mut self.inflater.output);
         let output = &mut self.inflater.output;
         output.extend(&lines[lines.len().saturating_sub(WINDOW)..]);
-        while !self.inflater.is_done() {
+        let mut total = 0;
+        while !self.inflater.is_done() && total < MOST {
             if self.inflater.is_empty() {
                 self.read_piece()?;
             }
             let length = self.inflater.output.len();
             let stop = self.inflater.run(length + 1024);
             let new_length = self.inflater.output.len();
-            if matches!(stop, Stop::Damaged(_)) || new_length == length {
+            // Sic: if there is more than the lines, the data needs an end
+            total += new_length - length;
+            if matches!(stop, Stop::Damaged(_)) || total == 0 {
                 break;
             }
             if new_length > 1 << 20 {

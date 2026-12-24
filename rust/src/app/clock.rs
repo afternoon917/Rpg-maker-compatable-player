@@ -35,7 +35,6 @@ impl Clock {
     pub fn reset(&mut self, now: Duration) {
         self.frame_time = now;
         self.accumulator = Duration::ZERO;
-        self.fps = 0.0;
     }
 
     /// `OnNextFrame`, called once in each picture
@@ -45,9 +44,11 @@ impl Clock {
         self.accumulator = (self.accumulator + passed * self.speed)
             // Several frames of the fast forward are one of the game
             .min(MAX_ACCUMULATED * self.speed);
-        // Two pictures at the same time would be infinitely many
-        let fps = 1.0 / passed.as_secs_f32().max(1e-6);
-        self.fps = self.fps * FPS_SMOOTH + fps * (1.0 - FPS_SMOOTH);
+        // A picture at the moment of the reset says nothing
+        if !passed.is_zero() {
+            let fps = 1.0 / passed.as_secs_f32();
+            self.fps = self.fps * FPS_SMOOTH + fps * (1.0 - FPS_SMOOTH);
+        }
     }
 
     /// `NextGameTimeStep`: whether one more frame is due in this picture
@@ -112,6 +113,10 @@ mod tests {
         assert_eq!(steps(&mut clock, start, 60, 3), [12, 1, 1]);
         clock.reset(Duration::from_secs(120));
         assert_eq!(steps(&mut clock, Duration::from_secs(120), 60, 2), [1, 1]);
+        // A picture can start at the moment of the reset
+        clock.reset(Duration::from_secs(180));
+        clock.next_picture(Duration::from_secs(180));
+        assert!((clock.fps() - 60.0).abs() < 1.0, "{}", clock.fps());
     }
 
     #[test]
