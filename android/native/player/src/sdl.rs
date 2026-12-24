@@ -1,70 +1,44 @@
-//! Thin safe layer over the parts of SDL3 the app needs.
+//! Thin safe layer over the parts of SDL3 the app needs, see `src/platform/sdl/sdl3_ui.cpp`.
 
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::marker::PhantomData;
 use std::ptr;
+use std::time::Duration;
 
+use easyrpg::app::config::{Scaling, VideoConfig};
+use easyrpg::app::devices::Devices;
+use easyrpg::app::layout;
+use easyrpg::gfx::bitmap::Bitmap;
 use sdl3_sys::everything as ffi;
 
-/// Size of the picture the engine draws.
-pub const WIDTH: usize = 320;
-pub const HEIGHT: usize = 240;
-pub const SAMPLE_RATE: i32 = 44_100;
+use crate::keys;
 
-#[derive(Debug, Clone, PartialEq)]
+/// Size of a new window that is not the whole screen
+const WIDTH: c_int = 640;
+const HEIGHT: c_int = 480;
+
+/// What the main loop has to know. Everything else is in [`Devices`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Quit,
-    KeyDown(String),
-    KeyUp(String),
-    /// Position in pixels of the 320x240 picture.
-    Touch {
-        finger: u64,
-        x: f32,
-        y: f32,
-        down: bool,
-    },
-    TouchEnd {
-        finger: u64,
-    },
-    EnterBackground,
+    FocusLost,
+    FocusGained,
     EnterForeground,
-    Resized,
+    ToggleFullscreen,
     Other,
 }
 
-/// Where the picture sits in the window, in screen pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Placement {
-    x: f32,
-    y: f32,
-    scale: f32,
-}
-
-impl Placement {
-    /// As large as possible without distortion. Like the original app it is
-    /// centered in landscape and at the top in portrait, above the buttons.
-    fn new(width: i32, height: i32) -> Self {
-        let (width, height) = (width.max(1) as f32, height.max(1) as f32);
-        let scale = (width / WIDTH as f32).min(height / HEIGHT as f32);
-        Placement {
-            x: ((width - WIDTH as f32 * scale) / 2.0).floor(),
-            y: 0.0,
-            scale,
-        }
-    }
-
-    fn to_picture(self, x: f32, y: f32) -> (f32, f32) {
-        ((x - self.x) / self.scale, (y - self.y) / self.scale)
-    }
-}
-
-/// Window, picture and sound output. Dropping it shuts SDL down.
-pub struct App {
+/// Window with a picture. Dropping it shuts SDL down.
+pub struct Screen {
     window: *mut ffi::SDL_Window,
     renderer: *mut ffi::SDL_Renderer,
     texture: *mut ffi::SDL_Texture,
-    audio: *mut ffi::SDL_AudioStream,
-    pub audio_error: Option<String>,
+    texture_size: (i32, i32),
+    is_fullscreen: bool,
+    /// Android has thrown away everything that belongs to the renderer.
+    is_lost: bool,
+    /// Showing a picture waits for the display.
+    pub is_synchronized: bool,
     // SDL video functions must stay on the thread that created the window.
     _not_send: PhantomData<*mut ()>,
 }
@@ -88,218 +62,244 @@ fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', " ")).unwrap_or_default()
 }
 
-/// Writes a line to the Android log.
+/// Writes a line to the log of the system.
 pub fn log(message: &str) {
     let message = c_string(message);
     // SAFETY: the format takes exactly one C string, which outlives the call.
     unsafe { ffi::SDL_Log(c"%s".as_ptr(), message.as_ptr()) };
 }
 
-impl App {
-    pub fn new(title: &str) -> Result<Self, String> {
+/// Reads a whole file. On Android a path without a slash in front is that of an asset in the
+/// APK.
+pub fn read_file(path: &str) -> Option<Vec<u8>> {
+    let path = CString::new(path).ok()?;
+    // SAFETY: the stream is checked, used only here and closed once. SDL writes at most the
+    // given number of bytes into the vector, which is that long.
+    unsafe {
+        let stream = ffi::SDL_IOFromFile(path.as_ptr(), c"rb".as_ptr());
+        if stream.is_null() {
+            return None;
+        }
+        let size = usize::try_from(ffi::SDL_GetIOSize(stream)).unwrap_or(0);
+        let mut bytes = vec![0; size];
+        let read = ffi::SDL_ReadIO(stream, bytes.as_mut_ptr().cast::<c_void>(), size);
+        ffi::SDL_CloseIO(stream);
+        (read == size).then_some(bytes)
+    }
+}
+
+impl Screen {
+    pub fn new(title: &str, config: &VideoConfig) -> Result<Self, String> {
         // SAFETY: called on the SDL main thread, before any other SDL function.
         let started = unsafe { ffi::SDL_Init(ffi::SDL_INIT_VIDEO) };
         check(started, "video start-up")?;
-        let mut app = App {
+        let mut screen = Self {
             window: ptr::null_mut(),
             renderer: ptr::null_mut(),
             texture: ptr::null_mut(),
-            audio: ptr::null_mut(),
-            audio_error: None,
+            texture_size: (0, 0),
+            is_fullscreen: false,
+            is_lost: false,
+            is_synchronized: false,
             _not_send: PhantomData,
         };
         let title = c_string(title);
-        // SAFETY: SDL is running and each pointer is checked before it is used
-        // again. `app` releases on every early return whatever exists by then.
+        let flags = ffi::SDL_WINDOW_RESIZABLE | ffi::SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        // SAFETY: SDL is running, and `screen` releases the window if something fails.
         unsafe {
-            app.window = ffi::SDL_CreateWindow(
-                title.as_ptr(),
-                WIDTH as c_int,
-                HEIGHT as c_int,
-                ffi::SDL_WINDOW_RESIZABLE,
-            );
-            check(!app.window.is_null(), "window")?;
-            app.renderer = ffi::SDL_CreateRenderer(app.window, ptr::null());
-            check(!app.renderer.is_null(), "renderer")?;
-            ffi::SDL_SetRenderVSync(app.renderer, 1);
-            app.texture = ffi::SDL_CreateTexture(
-                app.renderer,
-                ffi::SDL_PIXELFORMAT_XRGB8888,
-                ffi::SDL_TEXTUREACCESS_STREAMING,
-                WIDTH as c_int,
-                HEIGHT as c_int,
-            );
-            check(!app.texture.is_null(), "texture")?;
-            ffi::SDL_SetTextureScaleMode(app.texture, ffi::SDL_SCALEMODE_NEAREST);
-        }
-        // A phone without sound output must still be able to play.
-        app.audio_error = app.open_audio().err();
-        Ok(app)
-    }
-
-    fn open_audio(&mut self) -> Result<(), String> {
-        let spec = ffi::SDL_AudioSpec {
-            format: ffi::SDL_AUDIO_S16,
-            channels: 2,
-            freq: SAMPLE_RATE,
-        };
-        // SAFETY: `spec` is only read during the call. Without a callback SDL
-        // keeps no pointers from here.
-        unsafe {
-            check(ffi::SDL_InitSubSystem(ffi::SDL_INIT_AUDIO), "sound")?;
-            self.audio = ffi::SDL_OpenAudioDeviceStream(
-                ffi::SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
-                &spec,
-                None,
-                ptr::null_mut(),
-            );
-            check(!self.audio.is_null(), "sound device")?;
-            check(ffi::SDL_ResumeAudioStreamDevice(self.audio), "sound output")
-        }
-    }
-
-    /// Queues interleaved stereo samples.
-    pub fn play(&mut self, samples: &[i16]) {
-        if self.audio.is_null() {
-            return;
-        }
-        let bytes = c_int::try_from(size_of_val(samples)).unwrap_or(0);
-        // SAFETY: the stream exists and SDL copies `bytes` bytes of the slice.
-        unsafe {
-            ffi::SDL_PutAudioStreamData(self.audio, samples.as_ptr().cast::<c_void>(), bytes);
-        }
-    }
-
-    pub fn poll(&mut self) -> Option<Event> {
-        let mut event = ffi::SDL_Event::default();
-        // SAFETY: SDL fills `event`. Each union field is read only for the event
-        // types it belongs to.
-        unsafe {
-            if !ffi::SDL_PollEvent(&mut event) {
-                return None;
+            // Playing with a game pad is not possible then, everything else is
+            if !ffi::SDL_InitSubSystem(ffi::SDL_INIT_GAMEPAD) {
+                log(&format!("no game pads: {}", last_error()));
             }
-            let kind = event.event_type();
-            Some(match kind {
-                ffi::SDL_EVENT_QUIT | ffi::SDL_EVENT_TERMINATING => Event::Quit,
-                ffi::SDL_EVENT_KEY_DOWN if !event.key.repeat => {
-                    Event::KeyDown(key_name(event.key.key))
-                }
-                ffi::SDL_EVENT_KEY_UP => Event::KeyUp(key_name(event.key.key)),
-                ffi::SDL_EVENT_FINGER_DOWN | ffi::SDL_EVENT_FINGER_MOTION => {
-                    let (w, h) = self.window_size();
-                    let (x, y) = Placement::new(w, h)
-                        .to_picture(event.tfinger.x * w as f32, event.tfinger.y * h as f32);
-                    Event::Touch {
-                        finger: event.tfinger.fingerID.0,
-                        x,
-                        y,
-                        down: kind == ffi::SDL_EVENT_FINGER_DOWN,
-                    }
-                }
-                ffi::SDL_EVENT_FINGER_UP | ffi::SDL_EVENT_FINGER_CANCELED => Event::TouchEnd {
-                    finger: event.tfinger.fingerID.0,
-                },
-                ffi::SDL_EVENT_DID_ENTER_BACKGROUND => Event::EnterBackground,
-                ffi::SDL_EVENT_DID_ENTER_FOREGROUND => Event::EnterForeground,
-                ffi::SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => Event::Resized,
-                _ => Event::Other,
-            })
+            screen.window = ffi::SDL_CreateWindow(title.as_ptr(), WIDTH, HEIGHT, flags);
         }
+        check(!screen.window.is_null(), "window")?;
+        screen.create_renderer(config)?;
+        Ok(screen)
     }
 
-    /// Size of the window in screen pixels.
-    pub fn window_size(&self) -> (i32, i32) {
-        let (mut w, mut h) = (0, 0);
-        // SAFETY: the window exists and both pointers are valid for writes.
-        unsafe { ffi::SDL_GetWindowSizeInPixels(self.window, &mut w, &mut h) };
-        (w, h)
-    }
-
-    /// Shows a finished picture with lines of text (8x8 letters, ASCII) on top.
-    /// Waits for the display.
-    pub fn present(
-        &mut self,
-        pixels: &[u32; WIDTH * HEIGHT],
-        text: &[(f32, f32, String)],
-    ) -> Result<(), String> {
-        let (w, h) = self.window_size();
-        let place = Placement::new(w, h);
-        let target = ffi::SDL_FRect {
-            x: place.x,
-            y: place.y,
-            w: WIDTH as f32 * place.scale,
-            h: HEIGHT as f32 * place.scale,
-        };
-        // SAFETY: renderer and texture exist, and `pixels` holds exactly
-        // HEIGHT rows of WIDTH four-byte pixels.
+    fn create_renderer(&mut self, config: &VideoConfig) -> Result<(), String> {
+        // SAFETY: the window exists. The old pointers are null, which SDL ignores, or were
+        // created here, and are replaced at once.
         unsafe {
-            check(
-                ffi::SDL_UpdateTexture(
-                    self.texture,
-                    ptr::null(),
-                    pixels.as_ptr().cast::<c_void>(),
-                    (WIDTH * size_of::<u32>()) as c_int,
-                ),
-                "picture upload",
-            )?;
-            ffi::SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
+            ffi::SDL_DestroyTexture(self.texture);
+            self.texture = ptr::null_mut();
+            self.texture_size = (0, 0);
+            ffi::SDL_DestroyRenderer(self.renderer);
+            self.renderer = ffi::SDL_CreateRenderer(self.window, ptr::null());
+            check(!self.renderer.is_null(), "renderer")?;
+            self.is_lost = false;
+            self.is_synchronized = config.vsync && ffi::SDL_SetRenderVSync(self.renderer, 1);
+            // Black until the first picture is there
             ffi::SDL_RenderClear(self.renderer);
-            ffi::SDL_RenderTexture(self.renderer, self.texture, ptr::null(), &target);
-            ffi::SDL_SetRenderScale(self.renderer, place.scale, place.scale);
-            ffi::SDL_SetRenderDrawColor(self.renderer, 255, 255, 255, 255);
-            for (x, y, line) in text {
-                let line = c_string(line);
-                let (x, y) = (x + place.x / place.scale, y + place.y / place.scale);
-                ffi::SDL_RenderDebugText(self.renderer, x, y, line.as_ptr());
-            }
-            ffi::SDL_SetRenderScale(self.renderer, 1.0, 1.0);
             ffi::SDL_RenderPresent(self.renderer);
         }
         Ok(())
     }
+
+    fn create_texture(&mut self, width: i32, height: i32) -> Result<(), String> {
+        // SAFETY: the renderer exists, and the old texture is null or was created here.
+        unsafe {
+            ffi::SDL_DestroyTexture(self.texture);
+            self.texture = ffi::SDL_CreateTexture(
+                self.renderer,
+                // 0xXXRRGGBB in a u32, the format of the engine
+                ffi::SDL_PIXELFORMAT_XRGB8888,
+                ffi::SDL_TEXTUREACCESS_STREAMING,
+                width,
+                height,
+            );
+        }
+        self.texture_size = (width, height);
+        check(!self.texture.is_null(), "texture")
+    }
+
+    /// `UpdateDisplay`: shows a finished picture. With `is_synchronized` it waits for the
+    /// display.
+    pub fn show(&mut self, picture: &Bitmap, config: &VideoConfig) -> Result<(), String> {
+        if self.is_lost {
+            self.create_renderer(config)?;
+        }
+        let size = (picture.width(), picture.height());
+        if self.texture_size != size {
+            self.create_texture(size.0, size.1)?;
+        }
+        let at_top = cfg!(target_os = "android");
+        let place = layout::place_picture(self.size(), size, config, at_top);
+        let viewport = ffi::SDL_Rect {
+            x: place.x,
+            y: place.y,
+            w: place.width,
+            h: place.height,
+        };
+        let mode = match config.scaling {
+            Scaling::Bilinear => ffi::SDL_SCALEMODE_PIXELART,
+            Scaling::Nearest | Scaling::Integer => ffi::SDL_SCALEMODE_NEAREST,
+        };
+        let pitch = size.0 * size_of::<u32>() as c_int;
+        // SAFETY: window, renderer and texture exist, and the picture has `size.1` rows of
+        // `pitch` bytes. An error means that nothing is shown, for example because the window
+        // is gone for the moment.
+        unsafe {
+            if self.is_fullscreen != config.fullscreen {
+                self.is_fullscreen = config.fullscreen;
+                ffi::SDL_SetWindowFullscreen(self.window, config.fullscreen);
+            }
+            let pixels = picture.pixels().as_ptr().cast::<c_void>();
+            ffi::SDL_SetTextureScaleMode(self.texture, mode);
+            ffi::SDL_UpdateTexture(self.texture, ptr::null(), pixels, pitch);
+            ffi::SDL_SetRenderViewport(self.renderer, &viewport);
+            ffi::SDL_RenderClear(self.renderer);
+            ffi::SDL_RenderTexture(self.renderer, self.texture, ptr::null(), ptr::null());
+            ffi::SDL_RenderPresent(self.renderer);
+        }
+        Ok(())
+    }
+
+    /// Size of the window in pixels of the screen
+    fn size(&self) -> (i32, i32) {
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: the window exists and both pointers are valid for writes.
+        unsafe { ffi::SDL_GetWindowSizeInPixels(self.window, &mut width, &mut height) };
+        (width, height)
+    }
+
+    /// The next event if there is one
+    pub fn poll(&mut self, devices: &mut Devices, now: Duration) -> Option<Event> {
+        let mut event = ffi::SDL_Event::default();
+        // SAFETY: SDL fills `event`.
+        let is_new = unsafe { ffi::SDL_PollEvent(&mut event) };
+        is_new.then(|| self.translate(&event, devices, now))
+    }
+
+    /// Sleeps until something happens. The devices do not matter meanwhile.
+    pub fn wait(&mut self) -> Event {
+        let mut event = ffi::SDL_Event::default();
+        // SAFETY: SDL fills `event`.
+        if !unsafe { ffi::SDL_WaitEvent(&mut event) } {
+            // It cannot tell when to go on
+            return Event::FocusGained;
+        }
+        self.translate(&event, &mut Devices::default(), Duration::ZERO)
+    }
+
+    fn translate(&mut self, event: &ffi::SDL_Event, devices: &mut Devices, now: Duration) -> Event {
+        if event.event_type() == ffi::SDL_EVENT_RENDER_DEVICE_RESET {
+            self.is_lost = true;
+        }
+        translate(event, devices, now)
+    }
 }
 
-/// # Safety
-/// SDL must be initialized.
-unsafe fn key_name(key: ffi::SDL_Keycode) -> String {
-    // SAFETY: SDL_GetKeyName never returns null; the text is copied at once.
-    unsafe { CStr::from_ptr(ffi::SDL_GetKeyName(key)) }
-        .to_string_lossy()
-        .into_owned()
+/// `ProcessEvent`
+fn translate(event: &ffi::SDL_Event, devices: &mut Devices, now: Duration) -> Event {
+    // SAFETY: SDL has filled the field of the union that belongs to the type of the event, and
+    // only that one is read. The game pad functions get ids that SDL has just told.
+    unsafe {
+        match event.event_type() {
+            ffi::SDL_EVENT_QUIT | ffi::SDL_EVENT_TERMINATING => return Event::Quit,
+            ffi::SDL_EVENT_WINDOW_FOCUS_LOST => return Event::FocusLost,
+            ffi::SDL_EVENT_WINDOW_FOCUS_GAINED => return Event::FocusGained,
+            ffi::SDL_EVENT_DID_ENTER_FOREGROUND => return Event::EnterForeground,
+            ffi::SDL_EVENT_KEY_DOWN if event.key.repeat => {}
+            ffi::SDL_EVENT_KEY_DOWN | ffi::SDL_EVENT_KEY_UP => {
+                let key = event.key;
+                if key.down && key.r#mod & ffi::SDL_KMOD_ALT != 0 {
+                    match key.scancode {
+                        ffi::SDL_SCANCODE_F4 => return Event::Quit,
+                        ffi::SDL_SCANCODE_RETURN | ffi::SDL_SCANCODE_KP_ENTER => {
+                            return Event::ToggleFullscreen;
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(name) = keys::of_keyboard(key.scancode) {
+                    devices.keys.set(name, key.down);
+                }
+            }
+            ffi::SDL_EVENT_FINGER_DOWN => devices.finger_down(event.tfinger.fingerID.0, now),
+            ffi::SDL_EVENT_FINGER_UP | ffi::SDL_EVENT_FINGER_CANCELED => {
+                devices.finger_up(event.tfinger.fingerID.0, now);
+            }
+            ffi::SDL_EVENT_GAMEPAD_ADDED => {
+                ffi::SDL_OpenGamepad(event.gdevice.which);
+            }
+            ffi::SDL_EVENT_GAMEPAD_REMOVED => {
+                ffi::SDL_CloseGamepad(ffi::SDL_GetGamepadFromID(event.gdevice.which));
+            }
+            ffi::SDL_EVENT_GAMEPAD_BUTTON_DOWN | ffi::SDL_EVENT_GAMEPAD_BUTTON_UP => {
+                let button = ffi::SDL_GamepadButton(event.gbutton.button.into());
+                if let Some(name) = keys::of_gamepad(button) {
+                    devices.keys.set(name, event.gbutton.down);
+                }
+            }
+            ffi::SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+                let value = f32::from(event.gaxis.value) / 32768.0;
+                match ffi::SDL_GamepadAxis(event.gaxis.axis.into()) {
+                    ffi::SDL_GAMEPAD_AXIS_LEFTX => devices.left_stick.x = value,
+                    ffi::SDL_GAMEPAD_AXIS_LEFTY => devices.left_stick.y = value,
+                    ffi::SDL_GAMEPAD_AXIS_RIGHTX => devices.right_stick.x = value,
+                    ffi::SDL_GAMEPAD_AXIS_RIGHTY => devices.right_stick.y = value,
+                    ffi::SDL_GAMEPAD_AXIS_LEFT_TRIGGER => devices.left_trigger = value,
+                    ffi::SDL_GAMEPAD_AXIS_RIGHT_TRIGGER => devices.right_trigger = value,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    Event::Other
 }
 
-impl Drop for App {
+impl Drop for Screen {
     fn drop(&mut self) {
         // SAFETY: every pointer is either null, which SDL ignores, or was created
         // by this object and is not used afterwards.
         unsafe {
-            ffi::SDL_DestroyAudioStream(self.audio);
             ffi::SDL_DestroyTexture(self.texture);
             ffi::SDL_DestroyRenderer(self.renderer);
             ffi::SDL_DestroyWindow(self.window);
             ffi::SDL_Quit();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn picture_is_centered_in_landscape_and_on_top_in_portrait() {
-        let wide = Placement::new(2400, 1080);
-        assert_eq!((wide.x, wide.y, wide.scale), (480.0, 0.0, 4.5));
-        assert_eq!(wide.to_picture(480.0, 0.0), (0.0, 0.0));
-        assert_eq!(wide.to_picture(1920.0, 1080.0), (320.0, 240.0));
-
-        let tall = Placement::new(1080, 2400);
-        assert_eq!((tall.x, tall.y, tall.scale), (0.0, 0.0, 3.375));
-        assert_eq!(tall.to_picture(1080.0, 810.0), (320.0, 240.0));
-    }
-
-    #[test]
-    fn a_window_without_size_is_harmless() {
-        assert!(Placement::new(0, 0).scale > 0.0);
     }
 }

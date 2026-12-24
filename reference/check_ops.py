@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares variables, switches, random numbers and picture operations.
+"""Compares variables, switches, random numbers, drawing and image files.
 
 Both drivers read a script from stdin: `headless ops COMMAND < SCRIPT`. A script
 has one operation per line, a word followed by numbers. An unknown word or a wrong
@@ -51,16 +51,42 @@ the hash of all its pixels. RECT is X Y WIDTH HEIGHT, OPACITY is TOP BOTTOM SPLI
   blit SLOT X Y SOURCE RECT OPACITY
   fast SLOT X Y SOURCE RECT OPACITY
   tiled SLOT OX OY SOURCE RECT RECT OPACITY  source and destination rectangle
+  stretch SLOT RECT SOURCE RECT OPACITY | double SLOT RECT SOURCE RECT
+  zoom SLOT X Y OX OY SOURCE RECT OPACITY ZOOMX ZOOMY
+  rotate SLOT X Y OX OY SOURCE RECT OPACITY ZOOMX ZOOMY ANGLE
+  effects SLOT X Y OX OY SOURCE RECT OPACITY ZOOMX ZOOMY ANGLE DEPTH PHASE
+  waver SLOT X Y SOURCE RECT OPACITY ZOOMX ZOOMY DEPTH PHASE
+  flipped SLOT X Y SOURCE RECT OPACITY HORIZONTAL VERTICAL
+  mirrored SLOT X Y SOURCE RECT OPACITY HORIZONTAL VERTICAL
+  tinted SLOT X Y SOURCE RECT OPACITY R G B GRAY
+  blended SLOT X Y SOURCE RECT OPACITY R G B A
+  hue SLOT X Y SOURCE RECT ANGLE
+  masked SLOT RECT MASK MX MY SOURCE SX SY | maskedfill SLOT RECT MASK MX MY R G B A
+  flip SLOT HORIZONTAL VERTICAL | tone SLOT R G B GRAY | blend SLOT R G B A
+  part SLOT SOURCE RECT TRANSPARENT          a new image from a part of another one
+  color SLOT X Y                             of one pixel
+  check SLOT FLAGS                           what CheckPixels finds out
+  load SLOT TRANSPARENT FLAGS FILE           size, depth, the same as check, and the hash
   rect size RECT WIDTH HEIGHT | rect adjust|sub|outside RECT RECT | rect pair RECT RECT RECT
 
 Left out because the original has undefined behaviour there (see the comments in the
 port for what it does instead): i32::MIN / -1, ranges from ids below 1 with getrange
 and shuffle, clearrect with a negative corner, tiled with an empty source rectangle,
-rectopacity far above or below an image, sums of ids or coordinates beyond 32 bits.
+rectopacity far above or below an image, sums of ids or coordinates beyond 32 bits,
+rotations with an inverse matrix that does not fit into 16 bits, parts outside of the
+memory of an image, tinted below the end of the image, check with images that are too
+large for pixman, BMP files that end before their pixels, PNG files that end between
+two chunks.
+
+The image files are all kinds that image_files.py makes and all images in DATA.
 """
+import math
 import random
 import sys
+import tempfile
+from pathlib import Path
 
+import image_files
 from checklib import Check
 
 MIN, MAX = -2**31, 2**31 - 1
@@ -434,6 +460,172 @@ def blit_edges():
         yield f"blit split {height}", script
 
 
+def angles(rng):
+    """In 256 steps for a circle as the engine does it, and others."""
+    kind = rng.random()
+    if kind < 0.6:
+        return rng.randint(0, 255) * (2 * math.pi) / 256
+    if kind < 0.8:
+        return rng.randint(-5, 5) * math.pi / 2
+    return rng.choice([0.0, rng.uniform(-10, 10), rng.uniform(-0.01, 0.01), 1e-6, 1e9])
+
+
+def zooms(rng):
+    """The engine divides percentages by 100."""
+    def one():
+        if rng.random() < 0.04:
+            return rng.choice([0.0, -1.0, -0.5, 1e-5, 1e-3, 300.0, 40000.0, 1e6, 1e10, rng.uniform(-3, 3)])
+        return rng.choice([1.0, 0.5, 2.0, rng.randint(1, 100) / 100, rng.randint(1, 400) / 100, rng.randint(0, 2000) / 100])
+    x = one()
+    return x, x if rng.random() < 0.6 else one()
+
+
+def has_inverse(position, origin, zoom, angle):
+    """Whether the numbers of the inverse matrix fit into 16 bits. The original does not notice when they do not."""
+    x, y = ((number + 0x8000 & 0xffff) - 0x8000 for number in position)
+    if min(map(abs, zoom)) < 1e-4:
+        return False
+    cos, sin = math.cos(angle), math.sin(angle)
+    numbers = 1 / zoom[0], 1 / zoom[1], origin[0] - (x * cos + y * sin) / zoom[0], origin[1] - (y * cos - x * sin) / zoom[1]
+    return max(map(abs, numbers)) < 32700
+
+
+class Drawing(Blit):
+    """Random operations that change more than the position of the pixels."""
+
+    names = ("stretch double zoom zoom rotate rotate rotate rotate effects waver waver flipped flipped mirrored tinted tinted "
+             "tinted blended blended hue masked maskedfill flip tone blend part color check random random readonly new").split()
+
+    def tone(self):
+        rng = self.rng
+        parts = [rng.choice([128, 128, 128, 0, 255, 100, 150, rng.randint(0, 255)]) for _ in range(3)]
+        return *parts, rng.choice([128, 128, 0, 255, 129, rng.randint(0, 255)])
+
+    def color(self):
+        return [self.rng.choice([0, 1, 128, 254, 255, self.rng.randint(0, 255)]) for _ in range(4)]
+
+    def point(self, slot):
+        width, height = self.sizes[slot]
+        return self.rng.choice([(0, 0), (width // 2, height // 2), (self.rng.randint(-9, 70), self.rng.randint(-9, 70))])
+
+    def step(self):
+        rng = self.rng
+        name = rng.choice(self.names)
+        dst = rng.randrange(self.slots)
+        src, other = ((dst + i) % self.slots for i in rng.sample(range(1, self.slots), 2))
+        flags = rng.randint(0, 1), rng.randint(0, 1)
+        if name in ("new", "part") and max(self.sizes[dst]) > 1000:
+            return self.new(dst)
+        if name == "new":
+            return self.new(dst)
+        if name == "random":
+            return name, dst, rng.choice(KINDS), rng.randint(0, MAX)
+        if name == "readonly":
+            return name, dst
+        if name == "flip":
+            return name, dst, *flags
+        if name == "tone":
+            return name, dst, *self.tone()
+        if name == "blend":
+            return name, dst, *self.color()
+        if name == "color":
+            return name, dst, *self.inner_point(dst)
+        if name == "check" and max(self.sizes[dst]) > 32766:
+            # The original does not set the colors
+            return "readonly", dst
+        if name == "check":
+            return name, dst, rng.choice([2, 4, 6, 1 << 16, 6 | 1 << 16])
+        if name == "part":
+            rect = self.rect(src, inside=True)
+            self.sizes[dst] = rect[2:]
+            return name, dst, src, *rect, flags[0]
+        if name in ("masked", "maskedfill"):
+            rect = self.rect(dst)
+            mask = name, dst, *rect, src, *self.point(src)
+            return *mask, *((other, *self.point(other)) if name == "masked" else self.color())
+        rect = self.rect(src)
+        if name in ("stretch", "double"):
+            target = self.rect(dst)
+            return name, dst, *target, src, *rect, *(self.opacity(rect[3]) if name == "stretch" else ())
+        position = self.position(dst)
+        if name == "hue":
+            return name, dst, *position, src, *rect, rng.choice([0.0, 360.0, 720.0, -90.0, rng.randint(0, 360) * 1.0, rng.uniform(-400, 900)])
+        opacity = self.opacity(rect[3])
+        if name in ("zoom", "rotate", "effects"):
+            if name != "zoom":
+                # Other parts are read from the wrong place, also from outside of the memory
+                rect = 0, 0, *self.sizes[src]
+            origin, zoom, angle = self.point(src), zooms(rng), angles(rng)
+            if name == "effects":
+                angle = rng.choice([0.0, angle])
+            if name != "zoom" and not has_inverse(position, origin, zoom, angle):
+                zoom = 1.0, 1.0
+            numbers = name, dst, *position, *origin, src, *rect, *opacity, *zoom
+            if name == "zoom":
+                return numbers
+            if name == "rotate":
+                return *numbers, angle
+            return *numbers, angle, rng.choice([0, 0, rng.randint(-20, 100)]), angles(rng)
+        if name == "tinted" and self.tints_outside(dst, *position, *rect[2:]):
+            position = 0, 0
+        numbers = name, dst, *position, src, *rect, *opacity
+        if name == "waver":
+            return *numbers, *zooms(rng), rng.choice([0, rng.randint(1, 10), rng.randint(-50, 200)]), angles(rng)
+        if name in ("flipped", "mirrored"):
+            return *numbers, *flags
+        return *numbers, *(self.tone() if name == "tinted" else self.color())
+
+    def tints_outside(self, slot, x, y, w, h):
+        """Whether the original changes the memory behind the image."""
+        width, height = self.sizes[slot]
+        w, h = min(w & 0xffff, width & 0xffff), min(h & 0xffff, height & 0xffff)
+        return 0 <= x < width and 0 <= y < height and w * h > 0 and (y + h - 1) * width + x + w > width * height
+
+    def inner_point(self, slot):
+        width, height = self.sizes[slot]
+        return self.rng.randint(-1, width), self.rng.randint(-1, height)
+
+
+def drawing_edges():
+    """All angles, zooms and tints that the engine uses."""
+    circle = 2 * math.pi
+    whole = 0, 0, 80, 60
+    for src_alpha, dst_alpha in ((1, 1), (1, 0), (0, 0), (0, 1)):
+        formats = f"{src_alpha}{dst_alpha}"
+        images = [("new", 0, 160, 120, dst_alpha), ("new", 1, *whole[2:], src_alpha), ("random", 1, "mixed", 1), ("random", 0, "any", 1)]
+        script = [*images]
+        for step in range(256):
+            zoom = 1.0 if step % 2 else (step + 1) / 100
+            opacity = (255, 255, 0) if step % 4 < 2 else (step, 255 - step, step % 60)
+            script += [("rotate", 0, 80, 60, 40, 30, 1, *whole, *opacity, zoom, zoom, step * circle / 256),
+                       ("waver", 0, 40, 30, 1, *whole, *opacity, zoom, zoom, step % 11, step * circle / 256)]
+        yield f"rotated {formats}", script
+        script = [*images]
+        for percent in range(201):
+            opacity = (255, 255, 0) if percent % 4 < 2 else (percent, 255 - percent, percent % 60)
+            script += [("zoom", 0, 80, 60, 40, 30, 1, *whole, *opacity, percent / 100, percent / 100),
+                       ("zoom", 0, 0, 0, 0, 0, 1, 5, 7, 40, 30, *opacity, percent / 50, percent / 100)]
+        yield f"zoomed {formats}", script
+        script = [*images]
+        for opaque in ([("random", 1, "opaque", 1)], [("random", 1, "onebit", 1)], [("random", 1, "mixed", 1)]):
+            for readonly in ([], [("readonly", 1)]):
+                script += opaque + readonly
+                for value in range(0, 256, 3):
+                    for tone in ((value, 128, 255 - value, 128), (128, 128, 128, value), (255 - value, value, 100, 255 - value)):
+                        script += [("tinted", 0, 0, 0, 1, *whole, 255, 255, 0, *tone)]
+                    script += [("blended", 0, 0, 60, 1, *whole, 255, 255, 0, value, 255 - value, 100, value)]
+                script += [("random", 1, "mixed", 2)]
+        yield f"tinted {formats}", script
+    # All pairs of a color and a tint, with an alpha value for the third mode
+    script = [("new", 0, 256, 2, 1), ("new", 1, 256, 2, 1), ("new", 2, 1, 1, 1)]
+    for value in range(256):
+        script += [("fill", 0, value, value, value, 255), ("tone", 0, value, value, value, 255 - value)]
+        for y in range(2):
+            script += [("random", 0, "any", value), ("random", 1, "clear", 0), ("tone", 0, value, 255 - value, 127 + y, 128),
+                       ("random", 0, "mixed", value), ("tone", 0, 128, 128, 128, value), ("hue", 1, 0, 0, 0, 0, 0, 256, 2, value * 1.5)]
+    yield "tints", script
+
+
 def rect_script(rng, count):
     def rect():
         return [rng.randint(-20, 40), rng.randint(-20, 40), rng.randint(-5, 50), rng.randint(-5, 50)]
@@ -467,8 +659,49 @@ def number_script(rng, count):
             yield "number", low, high
 
 
+IMAGE_FLAGS = {"system": 2 | 8 | 1 << 16, "chipset": 4 | 1 << 16}
+
+
+def compare_images(check, rng, rounds, folder):
+    """Compares files that are made here and those of the test games. Returns their number."""
+    def load(files, flags):
+        lines = (f"load 0 {transparent} {flag} {file}\n" for file, flag in zip(files, flags) for transparent in (1, 0))
+        return "".join(lines).encode()
+
+    def compare(name, files, flags):
+        text = load(files, flags)
+        a = check.run(check.cpp, ["ops", "blit"], text)
+        b = check.run(check.rust, ["ops", "blit"], text)
+        if a[0]:
+            sys.exit(f"{name}: the original ends with exit code {a[0]}")
+        if not check.record(name, a[:2], b[:2], a[2], b[2]):
+            for file, flag in zip(files, flags):
+                one = load([file], [flag])
+                if check.run(check.cpp, ["ops", "blit"], one)[:2] != check.run(check.rust, ["ops", "blit"], one)[:2]:
+                    print(f"  first different file: {file}")
+                    break
+
+    count = 0
+    for name, contents in image_files.groups(rng, rounds):
+        files = [folder / f"{name} {i}" for i in range(len(contents))]
+        for file, content in zip(files, contents):
+            file.write_bytes(content)
+        compare(name, files, [rng.choice([0, 2, 2 | 8, 4, 1 << 16]) for _ in files])
+        count += len(files)
+        if not check.options.keep:
+            for file in files:
+                file.unlink()
+    games = sorted(file for file in Path(check.options.data).rglob("*") if file.suffix.lower() in (".png", ".bmp", ".xyz"))
+    # The original reads what is behind these files in the memory
+    games = [file for file in games if not file.name.endswith("pixeldata-cropped.bmp")]
+    for start in range(0, len(games), 100):
+        files = games[start:start + 100]
+        compare(f"images of games {start}", files, [IMAGE_FLAGS.get(file.parent.name.lower(), 1 << 16) for file in files])
+    return count + len(games)
+
+
 def main():
-    check = Check.from_args(__doc__)
+    check = Check.from_args(__doc__, lambda parser: parser.add_argument("--keep", help="folder that keeps the images made here"))
     rng = random.Random(check.options.seed)
     rounds = check.options.rounds or 200
     operations = {}
@@ -491,17 +724,23 @@ def main():
         compare(name, "variables", script)
     for name, script in blit_edges():
         compare(name, "blit", script)
+    for name, script in drawing_edges():
+        compare(name, "blit", script)
     for i in range(rounds):
         variables = Variables(rng)
         compare(f"variables {i}", "variables",
                 [*variables.setup(), *(variables.step() for _ in range(600)), ("dump",)])
         blit = Blit(rng)
         compare(f"blit {i}", "blit", [*blit.setup(), *(blit.step() for _ in range(150))])
+        drawing = Drawing(rng)
+        compare(f"drawing {i}", "blit", [*drawing.setup(), *(drawing.step() for _ in range(300))])
         if i % 4 == 0:
             compare(f"switches {i}", "switches", [switch_step(rng) for _ in range(600)])
             compare(f"random {i}", "random", number_script(rng, 600))
             compare(f"rect {i}", "blit", rect_script(rng, 200))
-    print(", ".join(f"{command}: {count} lines" for command, count in operations.items()))
+    with tempfile.TemporaryDirectory() as folder:
+        images = compare_images(check, rng, rounds // 20, Path(check.options.keep or folder))
+    print(", ".join(f"{command}: {count} lines" for command, count in operations.items()), f"and {images} images")
     return check.report()
 
 

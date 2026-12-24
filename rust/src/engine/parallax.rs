@@ -1,8 +1,8 @@
 //! The picture behind the map: `Game_Map::Parallax` of `src/game_map.cpp`.
 
 use super::game::Game;
-use super::images;
 use super::map::TILE_SIZE;
+use super::view::spriteset_map::parallax_updated;
 
 /// What the original keeps in static variables, so that a new game after the title begins with
 /// the values of the last one.
@@ -14,17 +14,6 @@ pub struct Parallax {
     pub on_map_init: bool,
     reset_x_on_next_init: bool,
     reset_y_on_next_init: bool,
-    /// The picture that the map scene has loaded (`Spriteset_Map::panorama_name`), empty
-    /// without one. `None` before the scene has its sprites: then a change loads nothing.
-    shown: Option<String>,
-}
-
-impl Parallax {
-    /// Taken over by a new game
-    pub fn without_spriteset(mut self) -> Self {
-        self.shown = None;
-        self
-    }
 }
 
 impl Default for Parallax {
@@ -35,7 +24,6 @@ impl Default for Parallax {
             on_map_init: true,
             reset_x_on_next_init: false,
             reset_y_on_next_init: false,
-            shown: None,
         }
     }
 }
@@ -93,33 +81,8 @@ pub fn set_on_map_init(game: &mut Game) {
     game.map.parallax.on_map_init = true;
 }
 
-/// The map scene makes its sprites (constructor of `Spriteset_Map`).
-pub fn create_spriteset(game: &mut Game) {
-    game.map.parallax.shown = Some(String::new());
-    parallax_updated(game);
-}
-
-/// `Spriteset_Map::ParallaxUpdated`: loads the picture if it is another one. The same picture
-/// on the next map is not set up again.
-fn parallax_updated(game: &mut Game) {
-    let name = params(game).name;
-    let Some(shown) = &game.map.parallax.shown else {
-        return;
-    };
-    if name.is_empty() {
-        game.map.parallax.shown = Some(String::new());
-        initialize(game, 0, 0);
-    } else if name != shown {
-        let size = (!game.exit_flag).then(|| images::size(game, images::Kind::Panorama, name));
-        game.map.parallax.shown = Some(name.to_owned());
-        // A program that ends loads nothing any more
-        if let Some((width, height)) = size {
-            initialize(game, width, height);
-        }
-    }
-}
-
-fn initialize(game: &mut Game, width: i32, height: i32) {
+/// `Initialize`: the map scene has loaded a picture of this size.
+pub fn initialize(game: &mut Game, width: i32, height: i32) {
     let parallax = &mut game.map.parallax;
     parallax.width = width;
     parallax.height = height;

@@ -7,7 +7,8 @@ modules:
 |---|---|
 | `lcf`, `text`, `files`, `gfx` | data files, encodings, folders and archives, pictures; know nothing of a running game |
 | `setup` | from a folder and a command line to a `GameSetup`: encoding, engine, patches |
-| `engine` | the running game: state and rules |
+| `engine` | the running game: state, rules and drawing |
+| `app` | the program that a player sees: real time, keys, settings, errors on the screen. `android/native/player` puts it into a window (section 12) |
 | `probe` | commands of the `headless` program, each the twin of one in `reference/host` |
 
 The port follows the original function by function. A file of `engine` names the file it comes
@@ -19,13 +20,14 @@ comment.
 
 `engine::game::Game` holds what `Main_Data`, `Player`, `Game_Map`, `Input`, `Scene` and
 `Transition` are in the original. It is passed as `&mut Game`. The only statics are the log
-callback (`output`) and constant tables.
+callback and the queue of warnings for the screen (`output`), and constant tables.
 
 - `game.env` is what a running game reads but does not change: configuration, database, map
   tree, sizes, limits (`constants`), and all questions such as `is_rpg2k3()` and
   `is_patch_maniac()`. It is a field of its own so that it can be borrowed next to others.
 - `game.map`, `player`, `party`, `actors`, `system`, `screen`, `pictures`, `message`, ... are
   the game objects. `program::reset_game_objects` replaces them.
+- `game.view` is what is on the screen, `game.images` the cache of images (section 11).
 - `game.report` is what a run tells the outside: error, missing parts, coverage.
 
 **Method or function?** What touches only its own object is a method (`Party::item_count`,
@@ -110,8 +112,9 @@ that brings it back (`Interpreter::save_state`, `Event::save_data`).
    refresh → common events → map events → player → vehicles → message window → timers → screen →
    pictures → foreground events → panorama;
 5. if the scene has left the stack: its way out, usually a transition;
-6. the drawing point. The original draws random numbers there, once for fog and sand:
-   `screen::create_weather_overlay`. That is the only state that drawing changes.
+6. the drawing point: `message_overlay::update`, then `view::draw` (section 11). The original
+   takes random numbers there, once for fog and sand: `weather::prepare`. That is the only state
+   that drawing changes.
 
 While a transition or a wait for the scene is pending, only step 3 runs and the counter stands
 still. The trace is written after `main_loop`.
@@ -138,6 +141,8 @@ before it comes back afterwards.
 **Scenes.** A command requests one with `scene::set_requested_scene`; the scene changes after the
 frame. The stack is `scenes.stack`; the state of the scenes is in `scenes.map`, `scenes.title`...
 `scenes.shown` is the scene before a change; `start`, `continue_` and the transitions ask for it.
+What a scene draws lives until the next scene is shown, not until the scene leaves the stack:
+`view::list::change_scene` drops it.
 
 **Messages.** The window lives in `game.message.window` and is updated by step 2 above.
 Interpreters only ask `message::can_show_message` and `is_message_active`, and hand over a
@@ -178,8 +183,7 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
 
 | stage | what is prepared | what happens now |
 |---|---|---|
-| M3 drawing | all state that a picture is made of, see below | nothing is drawn |
-| M4 menus, sound, saving | `SceneKind` has all scenes; `Audio` is one struct with the calls that ask it something | a request for such a scene is accepted, the frame ends as in the original, then the program stops with `report.missing_scene`. Sounds do nothing. No game can be loaded |
+| M4 menus, sound, saving | `SceneKind` has all scenes; `Audio` is one struct with the calls that ask it something | a request for such a scene is accepted, the frame ends as in the original, then the program stops with `report.missing_scene`; the app goes on instead (section 12). Sounds only give their warning. No game can be loaded |
 | M5 battle | `prepare_encounter` takes the random numbers | the scene `Battle` is a missing scene; `game.is_battle_running()` is false |
 | M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
 
@@ -194,8 +198,8 @@ Keep the branches for later stages that the original has in ported functions, fo
 - `SceneKind::is_ported` lists the scenes that exist. A new one gets its state in `Scenes` and a
   branch in each `match` on the kind in `scene.rs`. What a command has to tell it, such as the
   goods of a shop, becomes a part of `SceneRequest`.
-- `command_missing` marks commands and operands of M6. The first use of each writes the warning
-  `Command ... is not ported yet`.
+- `command_missing` marks commands and operands of M6. The first use of each writes
+  `Command ... is not ported yet` to the log. That is no warning: those are on the screen.
 - Some parts of patches do nothing yet and tell nobody: the scripts of the KeyPatch
   (`autorun.script`, `.link` and `.script` files) and what the Destiny patch loads at the start.
   A comment in `program::create_game_objects` marks the place.
@@ -205,37 +209,9 @@ code:
 
 | stage | functions |
 |---|---|
-| M3 | `map_data::index_to_chip_id`, `parallax::position`, `passability::bush_depth` |
-| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle` |
-| M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting` |
-| M6 | `passability::check_way`, `Env::is_patch_key_patch` |
-
-### What drawing finds in `Game`
-
-It reads `&Game` at the drawing point (section 5, step 6). It must not change the game or take
-random numbers, except in the places that take them already.
-
-| picture | where |
-|---|---|
-| whose picture it is | `scenes.shown`; during a change of scenes this is still the old one |
-| tiles | `map.data.lower_layer`, `upper_layer`; replaced tiles in `map.info.lower_tiles`, `upper_tiles`; `map.chipset` and `passages_down`, `passages_up`; `animation_type`, `animation_fast` |
-| position of the map | `map::display_x`, `display_y` in 1/16 pixels, with the shaking of the screen |
-| panorama | `parallax::params`, `parallax::position` |
-| characters | `player`, `map.vehicles`, `map.events` with `character::screen_x`, `screen_y`, `sprite_x`, `sprite_y`, `jump_height`; `passability::bush_depth`; the flash is in their data |
-| pictures | `pictures` with the `lcf` data of each one |
-| tint, flash, weather | `screen.data`, `screen.particles` |
-| battle animation on the map | `screen.animation` |
-| transition | `transition`: kind, frame, `from_erase`, `to_erase`, flashes |
-| message window | `message.window`: the text up to `text_index`, choices, number input; `PendingMessage` has the colours of choices, the gold window and the face switch, which nothing reads yet |
-| timers | `Party::timer_seconds` and `party.data` |
-| title, languages, logo | `scenes.title.window`, `scenes.language.window`, `scenes.logo` |
-
-Three things are calculated and thrown away now, because only their random numbers or errors
-count: the colours of fog and sand (`screen::create_weather_overlay`), the order of the blocks
-of a transition (`transition::draw_random_numbers`), and the pictures before and after a
-transition (`transition::update`). M3 keeps them. `images::size` reads only the size of an
-image and becomes a question to the cache of images. Pictures and the panorama need it for
-their state, so it must work without drawing too.
+| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle`, most of `view/window_base.rs` (faces, levels, HP, numbers, equipment) |
+| M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting`, `cache::backdrop`, `battle_charset`, `battle_weapon`, `monster`, `system2`, `priority::for_battle_layer`; in `view/battle_animation.rs` `invert` and `target_offset` for other heights |
+| M6 | `map_data::index_to_chip_id`, `passability::check_way` |
 
 ## 9. Comparing with the original
 
@@ -269,10 +245,16 @@ Three ways, from small to large:
    | 71, 72 | foreground interpreter, common events |
 
    Events that wait, choose or call show themselves in 6f, 71 and 72, not in 65.
+   With `Case::pixels: Some(n)` it also compares the picture of every frame, from the frame
+   counter `n` on. The first frame that differs is printed with the rectangle and the number of
+   pixels; `EASYRPG_KEEP_PICTURES=<folder>` keeps both pictures there. `testing::Image` makes
+   small PNG, BMP and XYZ files for `Case::files`.
 3. **Whole games**: `headless play --trace` here and in `reference/host`, with the scenarios of
-   `reference/scenarios.py` (set `maps`) and the random games of `reference/random_maps.py`.
-   They stop before the first menu or battle, and all lines are equal up to there. The README
-   next to this file has the commands. Whoever ports a scene removes the ends that name it, see
+   `reference/scenarios.py` (set `maps`), the random games of `reference/random_maps.py` and
+   those with images of `reference/draw_maps.py`. They stop before the first menu or battle, and
+   all lines are equal up to there, with the state and with the pictures (`--layers
+   state,pixels`). `reference/pixel_diff.py` shows where pictures differ. The README next to this
+   file has the commands. Whoever ports a scene removes the ends that name it, see
    `scenarios.py --help`.
 
 For things that are not in the state (encoding, `RPG_RT.exe`, widths of characters) add a command
@@ -287,4 +269,86 @@ to `reference/host` and its twin to `probe`.
 - Tests belong to the part they check: unit tests next to the code, comparisons in a file of
   `engine/tests/`.
 - Before handing over: `cargo fmt`, `cargo clippy --all-targets` without warnings, `cargo test`
-  with and without `EASYRPG_REFERENCE`, and all walks of both sets without a difference.
+  with and without `EASYRPG_REFERENCE`, and all walks of the three sets without a difference.
+
+## 11. Drawing
+
+`engine::view` has one file for each thing that is drawn. It does not know the window of the
+system: the program asks `game.view.screen()` for the finished `Bitmap` after each frame.
+
+**Two moments.** As in the original, a thing takes over a part of the state when the scene
+updates it, and reads the rest when it is drawn. Which part is which decides pixels (a character
+changes its image in `update`, its position in `draw`), so look at both functions there.
+
+| when | what |
+|---|---|
+| `scene_map::start` | `spriteset_map::create`, the message windows, weather and battle animation (`screen::init_graphics`), pictures (`pictures::init_graphics`) |
+| after each `map::update`, also one that a command has stopped, and in the first frame of a transition | `spriteset_map::update` |
+| another map, a quick teleport | `spriteset_map::refresh`: new tiles and characters |
+| at once by the command | chipset, panorama, replaced tiles, system graphic: `spriteset_map::*_updated`, `on_substitute`; pictures, battle animations |
+| `map::update`, `scene_*::update` | the windows |
+| end of `main_loop` | `message_overlay::update`, `view::draw` |
+
+`view::draw` takes the `View` out of the game for its time. So a thing gets `&Game` and may change
+itself, but nobody finds `game.view` inside of `draw`. Windows are the exception: they live with
+the state of their scene (`message.window`, `scenes.title.window`), so their `draw` has `&self`,
+and they get what they need in `update`.
+
+**The list.** `view.list` has `(z, Id)`; `View::place` tells the `z` and `View::draw` draws what an
+`Id` stands for. It is sorted before each drawing, and equal `z` stay in the order in which they
+came. So the order of `list.add` is the order of the constructors in the original; keep it. A thing
+that is replaced by a new one goes to the end (`add`). What is gone (`place` is `None`) leaves by
+itself. Each scene has its own list. `Id::is_global` goes on in every next scene, `is_shared` in
+the next map or battle.
+
+**Transitions.** While one runs, only it and what is above it is drawn, on the picture of the
+frame before. `transition::update` has made the pictures before and after it in its first frame:
+`view.transition.screen1` and `screen2`, with `view::draw_scene`, which draws everything below it.
+A screen that was erased stays black, and only what is above the transition is drawn.
+
+**Images.** `view::cache` has a function for each folder: `cache::charset(game, name)`. It always
+returns an image; what is missing or damaged is replaced as in the original, with its warning.
+Warnings and infos are on the screen (`MessageOverlay`), so their text and frame matter, and also
+how often something is loaded: an image that nobody has is forgotten after some seconds, and the
+warning comes again. Keep an `Rc<Bitmap>` where the original keeps a `BitmapRef`. `sprite_effect`
+keeps images with tone, flash and turned around; `Sprite` does all of that by itself.
+`game.exit_flag`: a program that ends loads nothing any more.
+
+**Texts.** `engine::text_draw` draws and measures them with a `Font` of `engine::font`:
+`Font::current(&game.env, &game.system.data)` is the one that the game has chosen. It takes the
+system graphic for its colors, or one plain color.
+
+**Adding a thing**
+
+1. Its file in `view/` with the struct, `new`, `update` if it has one, and `draw`. If it is an
+   image with a position, it has a `Sprite`.
+2. A place for it: a field of `View` or of the state of its scene. `view::drop_scene` removes it.
+3. An `Id`, with its lines in `View::place` and `View::draw`, and `is_shared` if needed.
+4. `list.add` where the original makes it.
+5. A case with `pixels`.
+
+`view/frame.rs` with `engine/tests/drawing.rs` is the smallest example.
+
+**Rules.** `draw` allocates nothing and copies whole rows; what costs time is made when something
+changes. It takes no random numbers. An image or a number of the game never causes a panic: clip
+with `Rect`, and calculate with `wrapping_` functions where the numbers come from data.
+
+## 12. The app
+
+`app::App` is the program without its window: it knows neither SDL nor Android. The platform
+fills `app.devices` (keys that are down, sticks, fingers), calls `app.next_picture(now)` for each
+picture of the display and shows `app.picture()`. Time is a `Duration` that the platform passes,
+so tests play minutes in no time (`app/tests.rs`).
+
+- **Time.** `app::clock` decides how many frames a picture gets, with 60 in a second: none, one or
+  more. `program::next_frame` plays one, and `view::draw` draws once after the last of them. The
+  `headless` program uses `program::main_loop`, which draws every frame; the order of the calls is
+  the same, but weather takes its random numbers when it is drawn, as in the original.
+- **Keys.** `app::keys` has the keys of each button. Their buttons go to `game.input.held`, and
+  `input::update` makes the rest of them (pressed, triggered, repeated, directions), also for a
+  replay, which has its own `game.input.source`.
+- **Errors.** `Output::Error` and a panic both end in `App::fail`: a text over the last picture until
+  a key is pressed. Nothing of the game runs any more then.
+- **Missing scenes.** The app sets `StartOptions::skip_missing_scenes`. Then `engine::missing_scene`
+  takes the place of each scene that is not ported: a warning, and the player has left it at once.
+  Who ports a scene removes its lines there.

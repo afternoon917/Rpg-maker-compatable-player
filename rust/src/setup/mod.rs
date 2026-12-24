@@ -9,10 +9,13 @@ pub mod exe_reader;
 #[cfg(test)]
 mod tests;
 
+use std::rc::Rc;
+
 use crate::engine::constants::ConstantOverrides;
-use crate::engine::env::{Env, GameConfig, engine_type};
-use crate::engine::output;
-use crate::files::{self, Extensions, GameFiles, View, path};
+use crate::engine::env::{Env, GameConfig, Language, engine_type};
+use crate::engine::font::FontAssets;
+use crate::engine::output::{self, Level};
+use crate::files::{self, Entry, Extensions, GameFiles, Stream, View, path};
 use crate::lcf::{Database, TreeMap};
 use crate::text::detect::detect_database_encodings;
 use crate::text::{Encoding, Ini};
@@ -32,9 +35,31 @@ pub struct GameSetup {
     pub has_savegame: bool,
     /// Logos of the game after the one of EasyRPG: `Logo/LOGO1` to `LOGO99` or, without that
     /// folder, those of `RPG_RT.exe`
-    pub extra_logos: usize,
+    pub extra_logos: Vec<Vec<u8>>,
     /// `Player::game_title`, empty if it is not known
     pub title: String,
+    /// Warnings from before the game was read. They are on the screen before those of the game.
+    pub messages: Vec<(Level, String)>,
+}
+
+impl GameSetup {
+    /// For the logo of a game that cannot be read
+    pub fn empty() -> Self {
+        let encoding = Encoding::for_name("1252").expect("it is known");
+        Self {
+            env: Env::new(
+                GameConfig::default(),
+                Database::default(),
+                TreeMap::default(),
+                encoding,
+            ),
+            files: GameFiles::new(View::disk(None)),
+            has_savegame: false,
+            extra_logos: Vec::new(),
+            title: String::new(),
+            messages: Vec::new(),
+        }
+    }
 }
 
 /// The folders of the command line.
@@ -50,6 +75,8 @@ pub struct Folders {
 impl Folders {
     /// `Err` has the text of the `Output::Error` of the original, as in [`load`].
     pub fn open(command_line: &CommandLine) -> Result<Self, String> {
+        // Those of a game before this one
+        output::take_messages();
         let open = |option, folder: &Option<String>| {
             let Some(folder) = folder else {
                 return Ok(None);
@@ -70,6 +97,7 @@ impl Folders {
 
 /// Reads the game in a folder. The original does it in the first update of its logo.
 pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, String> {
+    let messages = output::take_messages();
     let folder = folders.game;
     // The original shows its list of games here
     let folder = if files::is_valid_project(&folder) {
@@ -129,7 +157,11 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
 
     let mut env = Env::new(config, db, tree, encoding);
     env.map_extension = map_extension.unwrap_or(env.map_extension);
-    env.languages = languages;
+    if let Some((default_language, languages)) = languages {
+        env.has_language_folder = true;
+        env.languages = languages;
+        env.default_language = default_language;
+    }
     env.constants = constants;
     // `¥` or `₩` in some encodings
     env.escape_char = encoding.decode(b"\\").chars().next().unwrap_or('\\');
@@ -145,13 +177,35 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
 
     let has_savegame = save_folder.is_some_and(|folder| has_savegame(&folder));
     let files = GameFiles::new(folder);
+    let exfont = find_exfont(&files, &env.config.engine_path);
+    env.fonts = Rc::new(FontAssets::new(exfont));
     Ok(GameSetup {
         env,
         has_savegame,
-        extra_logos: count_logos(&files),
+        extra_logos: load_logos(&files),
         title,
+        messages,
         files,
     })
+}
+
+/// The extra font of the game (`Player::CreateGameObjects`): the file `ExFont`, else the
+/// one in its program; empty for the built-in one.
+fn find_exfont(files: &GameFiles, engine_path: &str) -> Vec<u8> {
+    let program = match engine_path {
+        "" => PROGRAM,
+        path => path,
+    };
+    // The folder of the game itself for older versions of the original
+    let file = files.open_image("Font", "ExFont");
+    let file = file.or_else(|_| files.open_image("", "ExFont"));
+    if let Ok(bytes) = file.and_then(Stream::into_bytes) {
+        output::debug(format_args!("Using custom ExFont"));
+        return bytes;
+    }
+    read(files.folder(), program)
+        .and_then(|program| ExeReader::new(&program).exfont())
+        .unwrap_or_default()
 }
 
 /// `Player::game_title`. Without the file nothing is known. That it lacks a title has another
@@ -167,14 +221,19 @@ fn game_title(ini: Option<&Ini>, encoding: Encoding) -> String {
     title
 }
 
-/// See [`GameSetup::extra_logos`].
-fn count_logos(files: &GameFiles) -> usize {
-    let is_logo = |number: &usize| files.find_image("Logo", &format!("LOGO{number}")).is_some();
-    match (1..100).take_while(is_logo).count() {
-        0 => read(files.folder(), PROGRAM)
-            .map_or(0, |program| ExeReader::new(&program).logos().len()),
-        count => count,
+/// `Scene_Logo::LoadLogos`, see [`GameSetup::extra_logos`].
+fn load_logos(files: &GameFiles) -> Vec<Vec<u8>> {
+    let logo = |number| {
+        let file = files.open_image("Logo", &format!("LOGO{number}")).ok()?;
+        Some(file.into_bytes().unwrap_or_default())
+    };
+    let logos: Vec<_> = (1..100).map_while(logo).collect();
+    if !logos.is_empty() {
+        return logos;
     }
+    let program = read(files.folder(), PROGRAM).unwrap_or_default();
+    let logos = ExeReader::new(&program).logos().into_iter();
+    logos.map(<[u8]>::to_vec).collect()
 }
 
 fn read(folder: &View, name: &str) -> Option<Vec<u8>> {
@@ -260,19 +319,37 @@ fn detect_encoding(folder: &View, extensions: &Extensions) -> Option<(&'static s
     first
 }
 
-/// `Translation::InitTranslations`: the names of the folders.
-fn find_languages(folder: &View, language_folder: Option<View>) -> Vec<String> {
-    let Some(root) = language_folder.or_else(|| folder.subfolder("Language")) else {
-        return Vec::new();
-    };
-    let entries = root.list("").unwrap_or_default();
+/// `Translation::InitTranslations`: the language of the game itself and its translations.
+/// `None` if there is no folder for them.
+fn find_languages(
+    folder: &View,
+    language_folder: Option<View>,
+) -> Option<(Language, Vec<Language>)> {
+    let root = language_folder.or_else(|| folder.subfolder("Language"))?;
+    let mut default_language = Language::default();
+    let mut languages = Vec::new();
     // Like the original this takes files for languages too
-    let names = entries.iter().map(|(_, entry)| &entry.name);
-    let names = names.filter(|&name| {
-        // `default` only describes the language of the game itself
-        name != "default" || root.find("default/Meta.ini", &[]).is_none()
-    });
-    names.cloned().collect()
+    for (_, Entry { name: folder, .. }) in root.list("").unwrap_or_default().iter() {
+        let ini = read_ini(&root, &format!("{folder}/Meta.ini"));
+        let value = |name| {
+            let value = ini.as_ref()?.get_string("Language", name)?;
+            Some(String::from_utf8_lossy(value).into_owned())
+        };
+        let language = Language {
+            folder: folder.clone(),
+            name: value("Name").unwrap_or_else(|| folder.clone()),
+            description: value("Description").unwrap_or_default(),
+        };
+        if folder != "default" || ini.is_none() {
+            languages.push(language);
+            continue;
+        }
+        default_language.name = language.name;
+        if !language.description.is_empty() {
+            default_language.description = language.description;
+        }
+    }
+    Some((default_language, languages))
 }
 
 /// `LoadDatabase`

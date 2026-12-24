@@ -1,7 +1,6 @@
 //! Effects over the whole screen: `src/game_screen.cpp`.
 //!
-//! What the drawing of the original changes is here too: fog and sand draw random numbers
-//! when they are first shown, see [`create_weather_overlay`].
+//! The drawing is in `view::screen`, `view::weather` and `view::battle_animation`.
 
 use std::f32::consts::PI;
 
@@ -10,8 +9,12 @@ use super::env::Env;
 use super::game::Game;
 use super::map::TILE_SIZE;
 use super::rand::Rand;
-use super::scene::SceneKind;
+use super::view::battle_animation::BattleAnimationMap;
+use super::view::list::Id;
+use super::view::weather::Weather;
 use super::{character, flash, output, shake};
+use crate::gfx::color::{Color, Tone};
+use crate::gfx::rect::Rect;
 use crate::lcf::{self, SaveScreen};
 
 /// `Game_Screen::Weather`
@@ -55,8 +58,6 @@ pub struct Screen {
     pub flash_period: i32,
     pub particles: Vec<Particle>,
     pub animation: Option<BattleAnimation>,
-    /// `Weather` has made its picture. A new map scene starts without one.
-    pub weather_overlay_created: bool,
 }
 
 impl Screen {
@@ -133,16 +134,50 @@ impl Screen {
         self.data.shake_time_left = 0;
     }
 
-    fn cancel_battle_animation(&mut self) {
-        let animation = self.animation.take();
-        self.data.battleanim_frame = animation.map_or(0, |animation| animation.num_frames);
-        self.data.battleanim_active = false;
+    /// `GetFlashColor`
+    pub fn flash_color(&self) -> Color {
+        let data = &self.data;
+        let color = [data.flash_red, data.flash_green, data.flash_blue];
+        flash::color(color, data.flash_current_level)
     }
+
+    /// `GetTone`
+    pub fn tone(&self) -> Tone {
+        let data = &self.data;
+        let part = |percent: f64| (percent * 128.0 / 100.0) as i32;
+        Tone::new(
+            part(data.tint_current_red),
+            part(data.tint_current_green),
+            part(data.tint_current_blue),
+            part(data.tint_current_sat),
+        )
+    }
+
+    /// `GetScreenEffectsRect`: size of the picture of the weather and how far it has moved with
+    /// the map. An animation that covers the map moves the same way.
+    pub fn effects_rect(&self, env: &Env) -> Rect {
+        let (limit_x, limit_y) = pan_limits(env);
+        Rect::new(
+            self.data.pan_x / TILE_SIZE,
+            self.data.pan_y / TILE_SIZE,
+            limit_x / TILE_SIZE,
+            limit_y / TILE_SIZE,
+        )
+    }
+}
+
+fn cancel_battle_animation(game: &mut Game) {
+    game.view.battle_animation = None;
+    let screen = &mut game.screen;
+    let animation = screen.animation.take();
+    screen.data.battleanim_frame = animation.map_or(0, |animation| animation.num_frames);
+    screen.data.battleanim_active = false;
 }
 
 /// `InitGraphics`, at the start of a map scene
 pub fn init_graphics(game: &mut Game) {
-    game.screen.weather_overlay_created = false;
+    game.view.weather = Some(Weather::new(&game.env));
+    game.view.list.add(Id::Weather);
     init_particles(game);
     let data = &game.screen.data;
     if data.battleanim_active {
@@ -204,14 +239,14 @@ pub fn show_battle_animation(
         return 0;
     };
     let target = character::get(game, target_id, target_id);
-    let screen = &mut game.screen;
     let Some(target) = target else {
         output::warning(format_args!(
             "ShowBattleAnimation: Invalid target event ID {target_id}"
         ));
-        screen.cancel_battle_animation();
+        cancel_battle_animation(game);
         return 0;
     };
+    let screen = &mut game.screen;
     screen.data.battleanim_id = animation_id;
     screen.data.battleanim_target = target_id;
     screen.data.battleanim_global = global;
@@ -224,6 +259,8 @@ pub fn show_battle_animation(
     }
     let frames = animation.num_frames;
     screen.animation = Some(animation);
+    game.view.battle_animation = Some(BattleAnimationMap::new(game, data));
+    game.view.list.add(Id::BattleAnimation);
     frames
 }
 
@@ -350,9 +387,13 @@ fn update_battle_animation(game: &mut Game) {
     }
     let is_done = animation.is_done();
     game.screen.animation = Some(animation);
+    if let Some(mut sprite) = game.view.battle_animation.take() {
+        sprite.update(game);
+        game.view.battle_animation = Some(sprite);
+    }
     // In a battle it stays for its flash and sound
     if is_done && !game.is_battle_running() {
-        game.screen.cancel_battle_animation();
+        cancel_battle_animation(game);
     }
 }
 
@@ -380,6 +421,7 @@ pub fn on_map_change(game: &mut Game) {
     }
     data.battleanim_active = false;
     screen.animation = None;
+    game.view.battle_animation = None;
 }
 
 /// The weather moves with the map.
@@ -392,22 +434,6 @@ pub fn on_map_scrolled(game: &mut Game, dx: i32, dy: i32) {
     };
     data.pan_x = pan(data.pan_x, dx, limit_x);
     data.pan_y = pan(data.pan_y, dy, limit_y);
-}
-
-/// Called by the program where the original draws the map for the player to see: at the end
-/// of a frame without a transition while the screen is not erased, and by the first frame of
-/// a transition. Draws the 256 random numbers of `Weather::CreateFogOverlay` once for each
-/// map scene with fog or sand.
-pub fn create_weather_overlay(game: &mut Game) {
-    let shows_map = matches!(game.scenes.shown, SceneKind::Map | SceneKind::Battle);
-    let has_overlay = matches!(game.screen.data.weather, FOG | SANDSTORM);
-    if shows_map && has_overlay && !game.screen.weather_overlay_created {
-        game.screen.weather_overlay_created = true;
-        for _ in 0..256 {
-            // M3 keeps the colours
-            game.rand.number(0, 2);
-        }
-    }
 }
 
 /// `tests/map_screen.rs` compares the rest with the original.

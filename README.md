@@ -3,20 +3,20 @@
 EasyRPG Player(RPG Maker 2000/2003 호환 플레이어)의 Android용 엔진을 Rust로 옮기는 프로젝트입니다.
 Java 화면과 SDL3는 원본을 그대로 쓰고, 네이티브 라이브러리만 Rust로 바꿉니다.
 
-**아직 게임을 실행할 수 없습니다.** 게임 데이터를 다루는 부분과 맵·이벤트·파티·메시지의 규칙은 Rust로 옮겼습니다(`rust/`).
-화면 그리기, 소리, 메뉴와 저장, 전투, 패치는 아직 없고 앱에도 연결하지 않았습니다. 그 밖에 원본과 비교하기 위한 기준 프로그램과,
-Rust 라이브러리가 원본 앱 안에서 동작하는지 확인하는 시험 앱이 있습니다.
+**아직 게임을 끝까지 할 수 없습니다.** 게임 데이터를 다루는 부분, 맵·이벤트·파티·메시지의 규칙과 그 화면은 Rust로 옮겼습니다(`rust/`).
+시험 앱은 APK에 넣은 게임 하나를 실행해서 제목 화면과 맵을 보여 줍니다. 소리, 메뉴와 저장, 전투, 상점, 패치는 아직 없습니다.
+그 밖에 원본과 비교하기 위한 기준 프로그램이 있습니다.
 
 | 폴더 | 내용 |
 |---|---|
 | `android/` | 원본 앱의 Java 코드와 Gradle 빌드 |
 | `android/native/` | `libeasyrpg_android.so`, `libgamebrowser.so`를 만드는 Rust 코드 |
-| `rust/` | Rust로 옮긴 엔진. 지금까지 옮긴 것: 게임 데이터 파일(데이터베이스, 맵, 세이브) 읽기와 쓰기, 글자 인코딩 변환, INI 파일 읽기, 폴더와 압축 파일(ZIP·LZH·TAR)에서 게임과 파일 찾기, 변수·스위치·난수, 그리기의 기본 부분, 게임을 시작할 때의 엔진·패치 판별, 맵·이벤트·파티·메시지의 규칙(화면 없이 상태만 계산). 부분별 상태는 [rust/README.md](rust/README.md), 코드 구조는 [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md)에 있습니다(영어). 함께 빌드되는 `headless`는 원본과 비교할 때 쓰는 명령줄 프로그램입니다 |
+| `rust/` | Rust로 옮긴 엔진. 지금까지 옮긴 것: 게임 데이터 파일(데이터베이스, 맵, 세이브) 읽기와 쓰기, 글자 인코딩 변환, INI 파일 읽기, 폴더와 압축 파일(ZIP·LZH·TAR)에서 게임과 파일 찾기, 변수·스위치·난수, 게임을 시작할 때의 엔진·패치 판별, 맵·이벤트·파티·메시지의 규칙, 화면(그림 파일, 글자, 맵, 창과 메시지, 그림 표시, 날씨와 화면 효과, 장면 전환). 부분별 상태는 [rust/README.md](rust/README.md), 코드 구조는 [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md)에 있습니다(영어). 함께 빌드되는 `headless`는 원본과 비교할 때 쓰는 명령줄 프로그램입니다 |
 | `reference/` | 원본 엔진을 화면 없이 돌리는 프로그램, 원본에 적용하는 패치, 비교용 시나리오와 검사 스크립트, 속도 비교 스크립트, 원본의 연산 속도와 비교 결과(`benchmarks.md`) |
 
 ## 시험 APK 빌드
 
-필요한 것: JDK 17 이상, Android SDK(platform 37, build-tools 37, NDK 28.2.13676358), Rust 1.86 이상,
+필요한 것: JDK 17 이상, Android SDK(platform 37, build-tools 37, NDK 28.2.13676358), Rust 1.95 이상,
 `rustup target add aarch64-linux-android`, `cargo install cargo-ndk --version 4.1.2 --locked`.
 
 ```sh
@@ -24,12 +24,19 @@ cd android
 ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`android/app/src/main/assets/game.zip`이 있으면 게임 목록 없이 바로 시작합니다. 시험 앱은 파일이 있는지만 확인합니다.
+게임은 ZIP 파일로 묶어 `android/app/src/main/assets/game.zip`에 넣고 빌드합니다. 그러면 앱이 게임 목록 없이 바로 그 게임을 시작합니다.
+ZIP 안에서 게임은 맨 위나 폴더 하나 안에 있으면 됩니다. 휴대폰 폴더에 있는 게임을 목록에서 골라 여는 기능은 아직 없습니다.
+
+아직 없는 부분은 바로 지나가고, 화면 위쪽에 영어로 알려 줍니다. 메뉴·저장·설정 화면은 곧바로 닫히고, 상점에서는 아무것도 사지 않고 나오며,
+이름은 바뀌지 않습니다. 전투는 이긴 것으로 치지만 경험치와 돈은 받지 않고, 게임 오버가 되면 제목 화면으로 돌아갑니다.
+오류가 나면 빨간 화면에 내용이 나오고, 아무 버튼이나 누르거나 화면을 건드리면 앱이 끝납니다.
+기록은 휴대폰의 `Android/data/org.easyrpg.player.rust/files/easyrpg-player.log`에 있습니다.
+
 같은 서명으로 계속 업데이트하려면 `TEST_STORE_FILE`, `TEST_STORE_PASSWORD`, `TEST_KEY_ALIAS`를 `-P`로 넘깁니다.
 
 ## Rust 엔진 빌드와 검사
 
-Rust 1.95 이상이 필요합니다. 시험 APK에 필요한 버전보다 높습니다.
+Rust 1.95 이상이 필요합니다.
 
 ```sh
 cd rust
@@ -52,10 +59,11 @@ reference/scenarios.py run --data WORK_DIR/xml --games WORK_DIR/testgame \
 reference/scenarios.py compare WORK_DIR/run-a WORK_DIR/run-b
 ```
 
-시나리오는 시험용 게임을 정해진 입력으로 자동 실행하는 것입니다. 프레임마다 난수, 위치, 스위치, 변수, 파티,
-화면 상태 등을 한 줄로 기록하고 두 실행을 비교합니다. 다르면 처음 달라진 프레임과 항목을 알려 줍니다.
+시나리오는 시험용 게임을 정해진 입력으로 자동 실행하는 것입니다. 프레임마다 난수, 위치, 스위치, 변수, 파티 등의
+상태를 한 줄로 기록하고 두 실행을 비교합니다. `-- --layers state,pixels`를 덧붙이면 화면의 모든 픽셀도 비교합니다. 다르면 처음 달라진 프레임과 항목을 알려 줍니다.
 Rust 엔진은 메뉴, 전투, 저장과 패치가 아직 없어서 기본 시나리오는 처음 메뉴나 전투가 나올 때까지만 실행합니다.
-그래서 Rust 엔진은 맵에서만 진행하는 시나리오 두 묶음(시험용 게임 548개, 무작위로 만든 게임 599개)으로 원본과 비교합니다.
+그래서 Rust 엔진은 맵에서만 진행하는 시나리오 세 묶음(시험용 게임 548개, 무작위로 만든 게임 599개, 그림이 들어간 무작위 게임 576개)으로
+상태와 화면을 원본과 비교합니다.
 실행 방법은 [rust/README.md](rust/README.md)에 있습니다.
 
 ### 원본과 Rust 결과 비교
@@ -65,10 +73,10 @@ Rust로 옮긴 부분은 검사 스크립트 일곱 개로 비교합니다. 같�
 
 ```sh
 set -- --cpp WORK_DIR/build/player/headless --rust rust/target/release/headless --data WORK_DIR/testgame
-python3 reference/check_text.py "$@"   # 글자 인코딩, 파일 이름 비교 규칙, INI 파일
+python3 reference/check_text.py "$@"   # 글자 인코딩, 파일 이름 비교 규칙, INI 파일, 글자 그리기
 python3 reference/check_detect.py "$@" # 게임의 글자 인코딩 알아내기
 python3 reference/check_files.py "$@"  # 폴더와 압축 파일에서 찾기
-python3 reference/check_ops.py "$@"    # 변수, 스위치, 난수, 그리기
+python3 reference/check_ops.py "$@"    # 변수, 스위치, 난수, 그리기, 그림 파일
 python3 reference/check_lcf.py "$@"    # 게임 데이터 파일 읽기와 쓰기
 python3 reference/check_exe.py "$@"    # RPG_RT.exe에서 버전과 패치 알아내기
 python3 reference/check_setup.py "$@"  # 게임을 시작할 때 정하는 것: 엔진, 패치, 폴더, 옵션, 오류

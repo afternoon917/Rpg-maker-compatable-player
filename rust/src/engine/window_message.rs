@@ -1,36 +1,54 @@
 //! The message window: `src/window_message.cpp`. Its state decides how long a message takes,
-//! so all of it is here. M3 adds what only the drawing needs: colors, faces, positions and
-//! the window with the gold.
+//! so all of it is here.
 //!
 //! While a function here runs, the window is taken out of the game and gets `&Game`.
 
 use super::async_op::AsyncOp;
-use super::font;
-use super::game::Game;
+use super::character::screen_y;
+use super::font::{self, system_color};
+use super::game::{CharId, Game};
 use super::input::Button;
 use super::interpreter::{self, commands_message};
 use super::message::parse_param;
 use super::pending_message::PendingMessage;
 use super::system::{self, Sfx};
+use super::text_draw;
 use super::variables::Op;
+use super::view::cache;
+use super::view::list::{Id, priority};
+use super::view::window::Window;
+use super::view::window_base::item_color;
+use super::view::window_gold::WindowGold;
 use super::window_number_input::WindowNumberInput;
 use super::window_selectable::Selectable;
+use crate::gfx::bitmap::Bitmap;
+use crate::gfx::rect::Rect;
+use crate::lcf::BattleCommands;
 
 /// `message_animation_frames`: opening and closing
 const ANIMATION_FRAMES: i32 = 7;
 const LINES_PER_PAGE: i32 = 4;
+const GOLD_WIDTH: i32 = 88;
+const GOLD_HEIGHT: i32 = 32;
+const HEIGHT: i32 = 80;
+
+/// The face on the left with the space around it
+const FACE_WIDTH: i32 = 8 + 48 + 16;
+const FACE_LEFT: (i32, i32) = (8, 8);
+const FACE_RIGHT: (i32, i32) = (248, 8);
+/// How far choices are moved to the right
+const CHOICE_INDENT: i32 = 12;
 
 /// Other modules ask the functions of `message`.
 pub struct WindowMessage {
+    /// Its `pause` waits for a button, at the end of a page or at `\!`.
+    pub window: Window,
+    pub gold: WindowGold,
     pub(super) pending_message: PendingMessage,
-    pub(super) visible: bool,
-    pub(super) closing: bool,
-    /// Frames until the window is open or closed
-    animation_frames: i32,
     /// The message ended in this frame. A foreground event can show the next one already.
     close_started_this_frame: bool,
     close_finished_this_frame: bool,
-    pub(super) number_input: WindowNumberInput,
+    pub number_input: WindowNumberInput,
     /// Its index is -1 while there is nothing to choose.
     choices: Selectable,
     /// Lines end with `\n` and pages with `\f`.
@@ -39,8 +57,6 @@ pub struct WindowMessage {
     text_index: usize,
     /// Frames until the text goes on
     wait_count: i32,
-    /// Waits for a button, at the end of a page or at `\!`.
-    pause: bool,
     /// `\s[]`, from 1 to 20: slower with higher numbers
     speed: i32,
     /// `\>`, up to the end of the line
@@ -50,35 +66,96 @@ pub struct WindowMessage {
     line_char_counter: i32,
     prev_char_printable: bool,
     prev_char_waited: bool,
+    /// Where the next character is drawn
+    contents_x: i32,
+    contents_y: i32,
+    /// `\c[]`, a color of the system graphic
+    text_color: i32,
+    /// A cursor has moved: [`with_window`] plays the sound.
+    has_moved: bool,
+    /// Lines of the page that are finished
+    line_count: usize,
     /// The font of the page, which stays when the system graphic changes meanwhile
     page_font: font::Font,
 }
 
-impl Default for WindowMessage {
-    fn default() -> Self {
-        let mut choices = Selectable::new(0, LINES_PER_PAGE);
-        choices.set_index(-1);
+impl WindowMessage {
+    fn new(game: &Game) -> Self {
+        let (screen_width, screen_height) = (game.env.screen_width, game.env.screen_height);
+        let (menu_x, menu_y) = game.env.menu_offset();
+        let mut window = Window::new(game, menu_x, screen_height - HEIGHT, 320, HEIGHT);
+        let mut number_input = WindowNumberInput::new(game);
+        number_input.window.visible = false;
+        let gold_x = screen_width - menu_x - GOLD_WIDTH;
+        let mut gold = WindowGold::new(game, gold_x, menu_y, GOLD_WIDTH, GOLD_HEIGHT);
+        gold.window.visible = false;
+        window.create_full_contents();
+        if is_transparent(game) {
+            window.back_opacity = 160;
+            window.keep_background = true;
+        }
+        gold.window.back_opacity = window.back_opacity;
+        window.visible = false;
+        window.z = priority::WINDOW + 100;
         Self {
+            window,
+            gold,
             pending_message: PendingMessage::default(),
-            visible: false,
-            closing: false,
-            animation_frames: 0,
             close_started_this_frame: false,
             close_finished_this_frame: false,
-            number_input: WindowNumberInput::default(),
-            choices,
+            number_input,
+            choices: Selectable::new(1),
             text: Vec::new(),
             text_index: 0,
             wait_count: 0,
-            pause: false,
             speed: 1,
             instant_speed: false,
             kill_page: false,
             line_char_counter: 0,
             prev_char_printable: false,
             prev_char_waited: true,
+            contents_x: 0,
+            contents_y: 0,
+            text_color: system_color::DEFAULT,
+            has_moved: false,
+            line_count: 0,
             page_font: font::Font::default(),
         }
+    }
+}
+
+/// Windows of RPG Maker 2003 can be transparent. Before version 1.11 those of maps are not when
+/// battles are of the traditional kind.
+fn is_transparent(game: &Game) -> bool {
+    let battle = &game.env.db.battlecommands;
+    let is_traditional = battle.battle_type == BattleCommands::BATTLE_TYPE_TRADITIONAL;
+    game.env.is_rpg2k3()
+        && battle.transparency == BattleCommands::TRANSPARENCY_TRANSPARENT
+        && (game.env.is_rpg2k3_e() && !game.is_battle_running() || !is_traditional)
+}
+
+/// `Game_Message::GetRealPosition`: 0 for the top, 1 for the middle, 2 for the bottom
+fn real_position(game: &Game) -> i32 {
+    if game.is_battle_running() {
+        // M5: at the top for battles of RPG Maker 2003
+        return 2;
+    }
+    let data = &game.system.data;
+    if data.message_prevent_overlap == 0 {
+        return data.message_position;
+    }
+    // Where it does not hide the player
+    const UPPER: i32 = 16 * 7;
+    const LOWER: i32 = 16 * 10;
+    let y = screen_y(game, CharId::Player, true);
+    match data.message_position {
+        0 if y > UPPER => 0,
+        0 => 2,
+        1 if y <= UPPER => 2,
+        1 if y >= LOWER => 0,
+        1 => 1,
+        _ if y >= LOWER => 0,
+        _ => 2,
     }
 }
 
@@ -88,19 +165,19 @@ enum Token {
     Char(char),
     /// The letter of a command after the escape character
     Command(char),
-    /// `$A`: a symbol of the extra font
-    Exfont,
+    /// `$A`: a symbol of the extra font, the number of its picture
+    Exfont(u32),
 }
 
 impl WindowMessage {
     /// `IsMessagePending`
     pub fn is_message_pending(&self) -> bool {
-        self.visible && !self.closing
+        self.window.visible && !self.window.is_closing()
     }
 
     /// `GetAllowNextMessage`
     pub fn allows_next_message(&self, foreground: bool) -> bool {
-        let is_active = self.visible || self.close_finished_this_frame;
+        let is_active = self.window.visible || self.close_finished_this_frame;
         !is_active || (foreground && self.close_started_this_frame)
     }
 
@@ -130,91 +207,205 @@ impl WindowMessage {
         let choices = self.pending_message.choice_count() as i32;
         self.choices.item_max = choices.min(LINES_PER_PAGE);
 
-        self.closing = false;
-        self.animation_frames = if self.visible || game.is_battle_running() {
-            0
-        } else {
-            ANIMATION_FRAMES
-        };
-        self.visible = true;
+        let is_open = self.window.visible || game.is_battle_running();
+        self.window.open(if is_open { 0 } else { ANIMATION_FRAMES });
         self.insert_new_page(game);
     }
 
+    /// `SetIndex`: the choice under the cursor, -1 without a choice
+    fn set_index(&mut self, game: &Game, index: i32) {
+        self.choices.set_index(&mut self.window, index);
+        self.update_cursor(game);
+    }
+
+    /// `UpdateCursorRect`
+    fn update_cursor(&mut self, game: &Game) {
+        self.window.cursor_rect = if self.choices.index >= 0 {
+            let line = self.pending_message.choice_start.unwrap_or(0) as i32;
+            let (contents_width, _) = self.window.contents_size();
+            let (left, width) = match self.has_face(game) {
+                true => (self.text_left(game), contents_width - 4 - FACE_WIDTH),
+                false => (0, contents_width - 4),
+            };
+            Rect::new(left + 2, (line + self.choices.index) * 16, width, 16)
+        } else {
+            Rect::default()
+        };
+    }
+
+    /// `IsFaceEnabled`
+    fn has_face(&self, game: &Game) -> bool {
+        self.pending_message.enable_face && !game.system.data.face_name.is_empty()
+    }
+
+    /// Where lines begin: next to a face on the left
+    fn text_left(&self, game: &Game) -> i32 {
+        match self.has_face(game) && !game.system.data.face_right {
+            true => FACE_WIDTH,
+            false => 0,
+        }
+    }
+
     fn insert_new_page(&mut self, game: &Game) {
-        self.choices.set_index(-1);
-        self.pause = false;
-        self.number_input.active = false;
-        self.number_input.visible = false;
+        self.window.clear_contents();
+        self.set_index(game, -1);
+        self.window.set_pause(false);
+        self.number_input.window.active = false;
+        self.number_input.window.visible = false;
         self.kill_page = false;
+        self.line_count = 0;
+        self.text_color = system_color::DEFAULT;
         self.speed = 1;
         self.instant_speed = false;
         self.prev_char_printable = false;
         self.prev_char_waited = true;
         self.page_font = font::Font::current(&game.env, &game.system.data);
+
+        let (_, menu_y) = game.env.menu_offset();
+        let space = game.env.screen_height - HEIGHT;
+        match real_position(game) {
+            0 => self.window.y = menu_y,
+            1 => self.window.y = space / 2,
+            2 => self.window.y = space - menu_y,
+            // It stays where it was
+            _ => {}
+        }
+        self.set_opacity(game);
+
+        let data = &game.system.data;
+        if self.has_face(game) {
+            let at = match data.face_right {
+                true => FACE_RIGHT,
+                false => FACE_LEFT,
+            };
+            (self.window).draw_face(game, &data.face_name, data.face_id, at, data.face_flip);
+        }
+        self.contents_x = self.text_left(game);
+        if self.pending_message.choice_start == Some(0) {
+            self.contents_x += CHOICE_INDENT;
+        }
+        self.contents_y = 2;
+
         if self.pending_message.num_input_digits > 0 && self.pending_message.texts.is_empty() {
             self.start_number_input(game);
         }
         self.line_char_counter = 0;
+        // With it as the first character it opens together with the message
+        let is_first = matches!(self.next_token(game), Some((Token::Command('$'), _)));
+        if self.pending_message.show_gold_window || is_first {
+            self.show_gold(game);
+        }
+    }
+
+    /// How transparent the message and the gold are
+    fn set_opacity(&mut self, game: &Game) {
+        let is_hidden = game.system.data.message_transparent != 0;
+        let (window, gold) = (&mut self.window, &mut self.gold.window);
+        window.opacity = if is_hidden { 0 } else { 255 };
+        gold.back_opacity = if is_hidden { 0 } else { window.back_opacity };
+        let battle = &game.env.db.battlecommands;
+        let is_traditional = battle.battle_type == BattleCommands::BATTLE_TYPE_TRADITIONAL;
+        if game.env.is_rpg2k()
+            || battle.transparency == BattleCommands::TRANSPARENCY_OPAQUE
+            || (!game.env.is_rpg2k3_e() && is_traditional)
+        {
+            gold.back_opacity = 255;
+        }
+        if game.env.is_rpg2k3() {
+            gold.background_alpha = is_hidden;
+            gold.keep_background = window.keep_background && !is_hidden;
+        }
+    }
+
+    /// `ShowGoldWindow`
+    fn show_gold(&mut self, game: &Game) {
+        if game.is_battle_running() {
+            return;
+        }
+        let window = &mut self.gold.window;
+        if !window.visible {
+            let (_, menu_y) = game.env.menu_offset();
+            window.y = match self.window.y {
+                0 => game.env.screen_height - menu_y - GOLD_HEIGHT,
+                _ => menu_y,
+            };
+            window.open(ANIMATION_FRAMES);
+        } else if window.is_closing() {
+            window.open(0);
+        }
+        self.gold.refresh(game);
     }
 
     fn on_finish_page(&mut self, game: &Game) {
         if self.pending_message.choice_count() > 0 {
-            self.choices.set_index(0);
+            self.set_index(game, 0);
         } else if self.pending_message.num_input_digits > 0 {
             self.start_number_input(game);
         } else if !self.kill_page {
             let fast_forward = Button::DebugMessageFastForward;
-            self.pause = !(can_fast_forward(game) && game.input.is_pressed(fast_forward));
+            if !(can_fast_forward(game) && game.input.is_pressed(fast_forward)) {
+                self.window.set_pause(true);
+            }
         }
+        self.line_count = 0;
         self.kill_page = false;
         self.line_char_counter = 0;
     }
 
     fn start_number_input(&mut self, game: &Game) {
-        let window = &mut self.number_input;
-        window.set_max_digits(self.pending_message.num_input_digits);
+        let left = self.text_left(game);
+        let input = &mut self.number_input;
+        input.set_max_digits(game, self.pending_message.num_input_digits);
         if game.env.is_patch_dynrpg() {
             let value = game.variables.get(self.pending_message.num_input_variable);
-            window.set_number(value.max(0));
+            input.set_number(game, value.max(0));
         }
-        window.active = true;
-        window.visible |= self.visible && self.animation_frames == 0;
-        window.update(&game.input);
+        let (menu_x, _) = game.env.menu_offset();
+        input.window.x = match left {
+            0 => self.window.x,
+            left => menu_x + left,
+        };
+        input.window.y = self.window.y + self.contents_y - 2;
+        input.window.active = true;
+        input.window.visible |= self.window.visible && !self.window.is_animated();
+        self.has_moved |= input.update(game);
     }
 
     /// `FinishMessageProcessing`
     fn finish(&mut self, game: &Game) {
         self.text.clear();
         self.text_index = 0;
-        self.pause = false;
+        self.window.set_pause(false);
         self.kill_page = false;
         self.line_char_counter = 0;
-        self.choices.set_index(-1);
+        self.set_index(game, -1);
         self.pending_message = PendingMessage::default();
-        if self.number_input.visible {
-            self.number_input.active = false;
-            self.number_input.visible = false;
+        let number_window = &mut self.number_input.window;
+        if number_window.visible {
+            number_window.active = false;
+            number_window.visible = false;
         }
-        if game.is_battle_running() {
-            self.visible = false;
-        } else {
-            self.closing = true;
-            self.animation_frames = ANIMATION_FRAMES;
-        }
+        let frames = match game.is_battle_running() {
+            true => 0,
+            false => ANIMATION_FRAMES,
+        };
+        self.window.close(frames);
         self.close_started_this_frame = true;
         // As in RPG_RT, which does this at the end of a frame
-        self.update_animation();
+        self.window.update_animation();
+        if self.gold.window.visible {
+            self.gold.window.close(frames);
+            self.gold.window.update(game);
+        }
     }
 
-    /// `Window::Update`
-    fn update_animation(&mut self) {
-        if self.animation_frames > 0 {
-            self.animation_frames -= 1;
-            if self.closing && self.animation_frames == 0 {
-                self.visible = false;
-                self.closing = false;
-            }
-        }
+    /// `Update` of all three windows
+    fn update_windows(&mut self, game: &Game) {
+        self.window.update(game);
+        self.has_moved |= self.choices.update(&mut self.window, &game.input);
+        self.update_cursor(game);
+        self.has_moved |= self.number_input.update(game);
+        self.gold.window.update(game);
     }
 
     /// The token at `text_index`, with the place after it. `None` at the end.
@@ -224,7 +415,10 @@ impl WindowMessage {
         let next = self.text.get(at + 1).copied();
         Some(match next {
             // M6 adds `$[1,2]` of the Maniac patch
-            Some('a'..='z' | 'A'..='Z') if character == '$' => (Token::Exfont, at + 2),
+            Some(letter @ ('a'..='z' | 'A'..='Z')) if character == '$' => {
+                let glyph = text_draw::exfont_glyph(letter).unwrap_or_default();
+                (Token::Exfont(glyph), at + 2)
+            }
             // A backslash at the end of a line does not hide the end
             Some(next) if character == game.env.escape_char => match next {
                 _ if next.is_ascii_control() || next == character => (Token::Char(next), at + 2),
@@ -241,13 +435,14 @@ impl WindowMessage {
             && (input.is_pressed(Button::Shift)
                 || input.is_pressed(Button::DebugMessageFastForward));
         self.instant_speed |= instant_speed_forced;
+        let system = cache::system_or_black(game, false);
 
         loop {
             if self.wait_count > 0 {
                 self.wait_count -= 1;
                 return false;
             }
-            if self.pause || self.choices.index >= 0 || self.number_input.active {
+            if self.window.pause || self.choices.index >= 0 || self.number_input.window.active {
                 return false;
             }
             let Some((token, next)) = self.next_token(game) else {
@@ -255,8 +450,8 @@ impl WindowMessage {
             };
             let start = std::mem::replace(&mut self.text_index, next);
             match token {
-                Token::Exfont => {
-                    if !self.show_character(font::EXFONT_WIDTH) {
+                Token::Exfont(glyph) => {
+                    if !self.draw_glyph(&system, glyph, true) {
                         self.text_index = start;
                     }
                 }
@@ -274,7 +469,7 @@ impl WindowMessage {
                 }
                 Token::Char(character) if character.is_ascii_control() => {}
                 Token::Char(character) => {
-                    if !self.show_character(self.page_font.width(character.into())) {
+                    if !self.draw_glyph(&system, character.into(), false) {
                         self.text_index = start;
                     }
                 }
@@ -295,6 +490,7 @@ impl WindowMessage {
         } else if !self.prev_char_printable {
             wait_frames = 1 + i32::from(end_page);
         }
+        self.insert_new_line(game);
         self.line_char_counter = 0;
         self.prev_char_printable = false;
         self.prev_char_waited = true;
@@ -309,7 +505,11 @@ impl WindowMessage {
         match letter {
             // The color
             'c' | 'C' => {
-                (_, self.text_index) = parse_param(game, &self.text, self.text_index, 'C');
+                let color;
+                (color, self.text_index) = parse_param(game, &self.text, self.text_index, 'C');
+                // M6 adds the two numbers of the Maniac patch
+                let is_valid = color <= 19 || game.env.is_patch_maniac();
+                self.text_color = if is_valid { color } else { 0 };
                 self.wait_for_non_printable(0);
             }
             's' | 'S' => {
@@ -319,10 +519,13 @@ impl WindowMessage {
                 self.speed = speed.clamp(1, 20);
             }
             // Half of a space
-            '_' => self.wait_for_character(1),
+            '_' => {
+                self.contents_x += self.page_font.width(' '.into()) / 2;
+                self.wait_for_character(1);
+            }
             '!' => {
                 self.wait_for_non_printable(0);
-                self.pause = true;
+                self.window.set_pause(true);
             }
             '^' => {
                 self.kill_page = true;
@@ -339,13 +542,33 @@ impl WindowMessage {
             // A quarter of a second, and longer at slow speeds as in RPG_RT
             '.' => self.wait_for_non_printable(16 + (self.speed - 16).clamp(0, 4)),
             '|' => self.wait_for_non_printable(61),
-            // `$` shows the gold, others nothing.
+            '$' => {
+                self.show_gold(game);
+                self.wait_for_non_printable(self.speed);
+            }
             _ => self.wait_for_non_printable(self.speed),
         }
     }
 
+    /// `InsertNewLine`, without the values that `end_line` sets
+    fn insert_new_line(&mut self, game: &Game) {
+        self.contents_x = self.text_left(game);
+        self.contents_y += 16;
+        self.line_count += 1;
+        let pending = &self.pending_message;
+        let start = pending.choice_start.unwrap_or(usize::MAX);
+        if let Some(choice) = self.line_count.checked_sub(start) {
+            if pending.choice_reset_color {
+                let is_enabled = pending.choice_enabled.get(choice) == Some(&true);
+                self.text_color = item_color(is_enabled);
+            }
+            self.contents_x += CHOICE_INDENT;
+        }
+    }
+
     /// `DrawGlyph`. False if the character has to wait for a frame first.
-    fn show_character(&mut self, pixels: i32) -> bool {
+    fn draw_glyph(&mut self, system: &Bitmap, glyph: u32, is_exfont: bool) -> bool {
+        let pixels = text_draw::glyph_size(&self.page_font, glyph, is_exfont).width;
         let width = (pixels + 5) / 6;
         if width >= 2 && self.prev_char_printable && !self.prev_char_waited {
             self.prev_char_waited = true;
@@ -353,6 +576,12 @@ impl WindowMessage {
             self.wait_count = 1;
             return false;
         }
+        if let Some(contents) = &mut self.window.contents {
+            let (x, y) = (self.contents_x, self.contents_y);
+            let (font, color) = (&self.page_font, self.text_color);
+            text_draw::draw_glyph(contents, x, y, font, system, color, glyph, is_exfont);
+        }
+        self.contents_x += pixels;
         self.wait_for_character(width);
         true
     }
@@ -412,7 +641,10 @@ fn can_fast_forward(game: &Game) -> bool {
 /// The constructor, in every new map scene. Clears the face.
 pub fn create(game: &mut Game) {
     system::clear_message_face(game);
-    game.message.window = Some(WindowMessage::default());
+    game.message.window = Some(WindowMessage::new(game));
+    for id in [Id::MessageWindow, Id::NumberInputWindow, Id::GoldWindow] {
+        game.view.list.add(id);
+    }
 }
 
 /// Calls a method of the window with the rest of the game.
@@ -422,7 +654,11 @@ fn with_window<T>(
 ) -> Option<T> {
     let mut window = game.message.window.take()?;
     let result = method(&mut window, game);
+    let has_moved = std::mem::take(&mut window.has_moved);
     game.message.window = Some(window);
+    if has_moved {
+        system::se_play_system(game, Sfx::Cursor);
+    }
     Some(result)
 }
 
@@ -436,17 +672,13 @@ pub fn finish_message_processing(game: &mut Game) {
 }
 
 pub fn update(game: &mut Game) -> Option<AsyncOp> {
-    let window = game.message.window.as_mut()?;
-    window.close_started_this_frame = false;
-    window.close_finished_this_frame = false;
-    let was_closing = window.closing;
-    window.update_animation();
-    window.close_finished_this_frame = was_closing && !window.closing;
-    let moved = window.choices.update(&game.input) | window.number_input.update(&game.input);
-    let is_open = window.visible && window.animation_frames == 0;
-    if moved {
-        system::se_play_system(game, Sfx::Cursor);
-    }
+    let is_open = with_window(game, |message, game| {
+        message.close_started_this_frame = false;
+        let was_closing = message.window.is_closing();
+        message.update_windows(game);
+        message.close_finished_this_frame = was_closing && !message.window.is_closing();
+        message.window.visible && !message.window.is_animated()
+    })?;
     if !is_open {
         return None;
     }
@@ -459,11 +691,11 @@ pub fn update(game: &mut Game) -> Option<AsyncOp> {
     // M6 adds the mouse button of the Maniac patch
     let decision = game.input.is_triggered(Button::Decision);
     let cancel = game.input.is_triggered(Button::Cancel);
-    if window.pause {
+    if window.window.pause {
         if !decision && !cancel {
             return None;
         }
-        window.pause = false;
+        window.window.set_pause(false);
     }
     let mut op = None;
     if window.choices.index >= 0 {
@@ -472,7 +704,7 @@ pub fn update(game: &mut Game) -> Option<AsyncOp> {
             return op;
         }
     }
-    if game.message.window.as_ref()?.number_input.active {
+    if game.message.window.as_ref()?.number_input.window.active {
         input_number(game, decision);
         if !decision {
             return op;
@@ -515,19 +747,20 @@ fn input_choice(game: &mut Game, decision: bool, cancel: bool) -> Option<AsyncOp
 
 /// `InputNumber`
 fn input_number(game: &mut Game, decision: bool) {
-    let Some(window) = &mut game.message.window else {
-        return;
-    };
-    window.number_input.visible = true;
-    if !decision {
-        return;
+    let answer = with_window(game, |message, game| {
+        let input = &mut message.number_input;
+        input.window.visible = true;
+        decision.then(|| {
+            let number = input.number();
+            input.set_number(game, 0);
+            input.window.active = false;
+            (message.pending_message.num_input_variable, number)
+        })
+    });
+    if let Some(Some((variable_id, number))) = answer {
+        system::se_play_system(game, Sfx::Decision);
+        game.variables.op(variable_id, Op::Set, number);
+        game.map.set_need_refresh(true);
+        interpreter::on_variable_changed(game, variable_id);
     }
-    let variable_id = window.pending_message.num_input_variable;
-    let number = window.number_input.number();
-    window.number_input.set_number(0);
-    window.number_input.active = false;
-    system::se_play_system(game, Sfx::Decision);
-    game.variables.op(variable_id, Op::Set, number);
-    game.map.set_need_refresh(true);
-    interpreter::on_variable_changed(game, variable_id);
 }

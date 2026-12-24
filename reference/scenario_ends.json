@@ -1,4 +1,18 @@
 {
+ "draw": {
+  "d0122-2k-0": {
+   "before": "one transition after the other",
+   "last": 342
+  },
+  "d0126-2k3e-1": {
+   "before": "one transition after the other",
+   "last": 527
+  },
+  "d0126-2k3e-2": {
+   "before": "one transition after the other",
+   "last": 527
+  }
+ },
  "maps": {
   "2000-walk0008-1": {
    "before": "Battle",

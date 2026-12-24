@@ -8,6 +8,7 @@ use super::shared::{
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::parallax::{self, Params};
 use crate::engine::player::{TeleportTarget, TeleportType};
+use crate::engine::view::spriteset_map;
 use crate::engine::{map, message, passability};
 
 /// `CommandRecallToLocation`
@@ -92,6 +93,7 @@ pub fn command_change_map_tileset(game: &mut Game, _id: InterpreterId, com: &Com
     let chipset_id = value_or_variable_bitfield(game, com, 1, 0, 0);
     if chipset_id != game.map.chipset {
         map::set_chipset(game, chipset_id);
+        spriteset_map::chipset_updated(game);
     }
     true
 }

@@ -71,6 +71,11 @@ impl GameFiles {
         self.open(folder, name, IMAGE)
     }
 
+    /// Also gives the whole path of the file, see [`View::open_with_name`].
+    pub fn open_image_with_name(&self, folder: &str, name: &str) -> io::Result<(String, Stream)> {
+        self.game.open_with_name(&path::join(folder, name), IMAGE)
+    }
+
     pub fn open_music(&self, name: &str) -> io::Result<Stream> {
         self.open("Music", name, MUSIC)
     }

@@ -2,6 +2,10 @@
 
 mod characters;
 mod damaged;
+mod drawing;
+mod drawing_effects;
+mod drawing_map;
+mod drawing_windows;
 mod events;
 mod flow;
 mod interpreter;

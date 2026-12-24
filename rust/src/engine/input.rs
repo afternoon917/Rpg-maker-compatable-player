@@ -150,6 +150,16 @@ impl Button {
         "TOGGLE_FULLSCREEN",
         "TOGGLE_ZOOM",
     ];
+
+    /// `IsSystemButton`: buttons of the program. They count in every picture and not only in
+    /// every frame of the game, and the game never asks for them.
+    pub fn is_system(self) -> bool {
+        use Button::*;
+        matches!(
+            self,
+            ToggleFps | TakeScreenshot | ShowLog | ToggleZoom | FastForwardA | FastForwardB
+        )
+    }
 }
 
 pub struct Input {
@@ -160,7 +170,9 @@ pub struct Input {
     /// Direction as on a number block, 0 without one
     pub dir4: i32,
     pub dir8: i32,
-    /// The replay log; without one nothing is ever pressed.
+    /// The buttons that the player holds down. The app sets them before each frame.
+    pub held: Vec<Button>,
+    /// The replay log, in the place of `held`
     pub source: Option<LogSource>,
 }
 
@@ -171,16 +183,18 @@ impl Default for Input {
             triggers_reset: false,
             dir4: 0,
             dir8: 0,
+            held: Vec::new(),
             source: None,
         }
     }
 }
 
-/// `Input::Update`: reads the replay log. Without one nothing is pressed; M4 adds the keys of
-/// the device.
+/// `Input::Update`: the buttons of the replay log or those that are held.
 pub fn update(game: &mut Game) {
     let Some(source) = &mut game.input.source else {
-        game.input.update(&[]);
+        let held = std::mem::take(&mut game.input.held);
+        game.input.update(&held);
+        game.input.held = held;
         return;
     };
     let counter = (game.objects_ready).then_some(game.system.data.frame_count);
@@ -193,12 +207,8 @@ impl Input {
     /// One frame with these buttons down (`Input::Update` after the source).
     pub fn update(&mut self, pressed: &[Button]) {
         self.triggers_reset = false;
-        for (index, time) in self.press_time.iter_mut().enumerate() {
-            if pressed.iter().any(|button| *button as usize == index) {
-                *time += 1;
-            } else {
-                *time = 0;
-            }
+        for button in Button::ALL {
+            self.update_button(button, pressed.contains(&button));
         }
 
         let time = |button: Button| self.press_time[button as usize];
@@ -222,6 +232,30 @@ impl Input {
             (_, true, true, _) => 1,
             _ => self.dir4,
         };
+    }
+
+    fn update_button(&mut self, button: Button, is_pressed: bool) {
+        let time = &mut self.press_time[button as usize];
+        *time = if is_pressed { *time + 1 } else { 0 };
+    }
+
+    /// `UpdateSystem`: for a picture without a frame of the game. A replay log does not have
+    /// these buttons.
+    pub fn update_system(&mut self) {
+        if self.source.is_some() {
+            return;
+        }
+        for button in Button::ALL.into_iter().filter(|button| button.is_system()) {
+            self.update_button(button, self.held.contains(&button));
+        }
+    }
+
+    /// `ResetKeys`: a button that is still down counts as pressed again.
+    pub fn reset(&mut self) {
+        self.press_time = [0; BUTTON_COUNT];
+        self.dir4 = 0;
+        self.dir8 = 0;
+        self.held.clear();
     }
 
     pub fn is_pressed(&self, button: Button) -> bool {

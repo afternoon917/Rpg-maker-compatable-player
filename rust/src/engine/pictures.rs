@@ -4,8 +4,11 @@ use std::collections::BTreeMap;
 
 use super::env::{Env, FPS};
 use super::game::Game;
-use super::images::{self, Kind};
 use super::map::TILE_SIZE;
+use super::view::View;
+use super::view::cache;
+use super::view::list::Id;
+use super::view::sprite_picture::SpritePicture;
 use crate::lcf::SavePicture;
 
 /// The original keeps every picture up to the largest ID that a command has named, and a
@@ -27,7 +30,7 @@ pub struct Picture {
     needs_update: bool,
     /// Not 0 while the position still belongs to another point than the center
     origin: i32,
-    /// Size of a frame of the image if there is one. Only the Maniac patch asks for it.
+    /// Size of a frame of the image, `None` if the sprite has no image
     image_size: Option<(i32, i32)>,
 }
 
@@ -179,20 +182,6 @@ impl Pictures {
     pub fn set_save_data(&mut self, _save: Vec<SavePicture>) {
         todo!("M4: game_pictures.cpp SetSaveData")
     }
-
-    pub fn erase(&mut self, id: i32) {
-        if let Some(picture) = self.used.get_mut(&id) {
-            picture.erase();
-        }
-    }
-
-    /// Erases all pictures from `first` to `last`.
-    pub fn erase_range(&mut self, first: i32, last: i32) {
-        if first <= last {
-            let pictures = self.used.range_mut(first..=last);
-            pictures.for_each(|(_, picture)| picture.erase());
-        }
-    }
 }
 
 /// `GetDefaultNumberOfPictures`
@@ -215,16 +204,16 @@ fn default_number_of_pictures(env: &Env) -> i32 {
 }
 
 impl Picture {
-    fn is_on_map(&self) -> bool {
+    pub fn is_on_map(&self) -> bool {
         self.data.map_layer > 0
     }
 
-    fn is_on_battle(&self) -> bool {
+    pub fn is_on_battle(&self) -> bool {
         self.data.battle_layer > 0
     }
 
     /// `NumSpriteSheetFrames`
-    fn sheet_frames(&self) -> i32 {
+    pub fn sheet_frames(&self) -> i32 {
         let data = &self.data;
         data.spritesheet_cols.wrapping_mul(data.spritesheet_rows)
     }
@@ -518,6 +507,8 @@ pub fn show(game: &mut Game, id: i32, params: &ShowParams) {
     }
     if game.pictures.get_mut(id).show(params) {
         request_picture_sprite(game, id);
+    } else {
+        remove_image(&mut game.view, id);
     }
 }
 
@@ -528,37 +519,65 @@ pub fn move_(game: &mut Game, id: i32, params: &MoveParams) {
     game.pictures.get_mut(id).move_(&game.env, params);
 }
 
-/// `InitGraphics`, at the start of a map scene
-pub fn init_graphics(game: &mut Game) {
-    if game.env.is_patch_maniac() {
-        let ids: Vec<i32> = game.pictures.used.keys().copied().collect();
-        for id in ids {
-            request_picture_sprite(game, id);
+/// `Erase` for all pictures from `first` to `last`
+pub fn erase_range(game: &mut Game, first: i32, last: i32) {
+    if first <= last {
+        for (id, picture) in game.pictures.used.range_mut(first..=last) {
+            picture.erase();
+            remove_image(&mut game.view, *id);
         }
     }
 }
 
-/// `RequestPictureSprite` and `OnPictureSpriteReady`. The files are always there at once, so
-/// nothing has to wait. Until M3 draws them only the size counts, and only for the origins of
-/// the Maniac patch.
-fn request_picture_sprite(game: &mut Game, id: i32) {
-    if !game.env.is_patch_maniac() {
-        return;
+/// The sprite stays, with its place in the order of the drawing.
+fn remove_image(view: &mut View, id: i32) {
+    if let Some(sprite) = view.pictures.get_mut(&id) {
+        sprite.set_bitmap(None);
     }
+}
+
+/// `InitGraphics`, at the start of a map scene
+pub fn init_graphics(game: &mut Game) {
+    let ids: Vec<i32> = game.pictures.used.keys().copied().collect();
+    for id in ids {
+        request_picture_sprite(game, id);
+    }
+}
+
+/// `RequestPictureSprite` and `OnPictureSpriteReady`. The files are always there at once, so
+/// nothing has to wait.
+fn request_picture_sprite(game: &mut Game, id: i32) {
     // Without a name the last image stays. M6: `LoadCanvas`
     let Some(picture) = game.pictures.get(id).filter(|p| !p.data.name.is_empty()) else {
         return;
     };
-    let (width, height) = images::size(game, Kind::Picture, &picture.data.name);
+    if game.exit_flag {
+        // A program that ends loads nothing any more
+        return;
+    }
+    let data = &picture.data;
+    let bitmap = cache::picture(game, &data.name, data.use_transparent_color);
     let has_sheet = game.env.is_rpg2k3e_commands() && picture.sheet_frames() > 1;
     let (columns, rows) = match has_sheet {
-        true => (picture.data.spritesheet_cols, picture.data.spritesheet_rows),
+        true => (data.spritesheet_cols, data.spritesheet_rows),
         false => (1, 1),
     };
-    let picture = game.pictures.get_mut(id);
     // Both numbers can be negative, but not 0
-    picture.image_size = Some((width.wrapping_div(columns), height.wrapping_div(rows)));
-    picture.apply_origin(false);
+    let (width, height) = (bitmap.width(), bitmap.height());
+    let size = (width.wrapping_div(columns), height.wrapping_div(rows));
+
+    let is_battle = game.is_battle_running();
+    let Game { view, env, .. } = game;
+    let sprite = view.pictures.entry(id).or_insert_with(|| {
+        view.list.add(Id::Picture(id));
+        SpritePicture::new(id)
+    });
+    sprite.set_bitmap(Some(bitmap));
+    if let Some(picture) = game.pictures.used.get_mut(&id) {
+        sprite.on_picture_show(env, &picture.data, is_battle);
+        picture.image_size = Some(size);
+        picture.apply_origin(false);
+    }
 }
 
 pub fn update(game: &mut Game, is_battle: bool) {
@@ -568,14 +587,27 @@ pub fn update(game: &mut Game, is_battle: bool) {
     if !is_battle && game.env.is_rpg2k3e_commands() {
         pictures.updates = pictures.updates.wrapping_add(1);
     }
-    for picture in pictures.used.values_mut() {
+    for (id, picture) in &mut pictures.used {
+        let had_image = picture.image_size.is_some();
         picture.update(&game.env, is_battle);
+        if had_image && picture.image_size.is_none() {
+            remove_image(&mut game.view, *id);
+        }
     }
 }
 
 pub fn on_map_change(game: &mut Game) {
-    for picture in game.pictures.used.values_mut() {
+    for (id, picture) in &mut game.pictures.used {
         if picture.data.flags.erase_on_map_change {
+            picture.erase();
+            remove_image(&mut game.view, *id);
+        }
+    }
+}
+
+pub fn on_battle_end(game: &mut Game) {
+    for picture in game.pictures.used.values_mut() {
+        if picture.data.flags.erase_on_battle_end {
             picture.erase();
         }
     }

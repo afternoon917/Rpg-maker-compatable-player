@@ -1,15 +1,25 @@
 //! Input of a number: `src/window_numberinput.cpp`. Without the operator before the number,
 //! which only the debug menu shows.
 
+use super::font::system_color;
+use super::game::Game;
 use super::input::{Button, Input};
+use super::text_draw::Align;
+use super::view::list::priority;
+use super::view::window::Window;
+use crate::gfx::rect::Rect;
 
 const DIGIT_BUTTONS: [Button; 10] = {
     use Button::*;
     [N0, N1, N2, N3, N4, N5, N6, N7, N8, N9]
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Pixels from one digit to the next
+const DIGIT_WIDTH: i32 = 12;
+
 pub struct WindowNumberInput {
+    /// Only its contents are visible. The keys go to it while it is active.
+    pub window: Window,
     /// Stays when the window is closed without an answer.
     number: i64,
     digits_max: u32,
@@ -17,37 +27,62 @@ pub struct WindowNumberInput {
     limit: i64,
     /// Digit under the cursor, 0 is the first one
     index: u32,
-    /// The keys go to this window.
-    pub active: bool,
-    pub visible: bool,
 }
 
-impl Default for WindowNumberInput {
-    fn default() -> Self {
-        Self {
+impl WindowNumberInput {
+    /// It has the size of the message and lies above it.
+    pub fn new(game: &Game) -> Self {
+        let mut window = Window::new(game, 0, 0, 320, 80);
+        window.create_full_contents();
+        window.z = priority::WINDOW + 150;
+        window.opacity = 0;
+        window.active = false;
+        let mut input = Self {
+            window,
             number: 0,
             digits_max: 10,
             limit: 9_999_999_999,
             index: 9,
-            active: false,
-            visible: false,
+        };
+        input.refresh(game);
+        input.update_cursor();
+        input
+    }
+
+    /// Writes the number into the window.
+    fn refresh(&mut self, game: &Game) {
+        self.window.clear_contents();
+        // More digits than there is room for: those at the end are not visible, and those
+        // before them are 0
+        let width = self.digits_max.min(50) as usize;
+        let number = format!("{:0width$}", self.number);
+        let digits = number.get(..width).unwrap_or(&number);
+        for (index, _) in digits.char_indices() {
+            let at = (index as i32 * DIGIT_WIDTH + 12, 2);
+            let digit = &digits[index..=index];
+            (self.window).draw_text(game, at, system_color::DEFAULT, digit, Align::Left);
         }
     }
-}
 
-impl WindowNumberInput {
+    fn update_cursor(&mut self) {
+        let x = (self.index as i32).wrapping_mul(DIGIT_WIDTH);
+        self.window.cursor_rect = Rect::new(x.wrapping_add(8), 0, 14, 16);
+    }
+
     /// Also puts the cursor on the last digit.
-    pub fn set_max_digits(&mut self, digits: i32) {
+    pub fn set_max_digits(&mut self, game: &Game, digits: i32) {
         // The editor has up to 7; the original takes any number of digits
         self.digits_max = digits.max(1) as u32;
         // In 64 bits as the original computes it: for damaged data with more than 18 digits
         // it wraps, and can be -1
         self.limit = 10i64.wrapping_pow(digits.max(1) as u32).wrapping_sub(1);
         self.index = self.digits_max - 1;
+        self.update_cursor();
+        self.refresh(game);
     }
 
     /// Also puts the cursor on the last digit.
-    pub fn set_number(&mut self, number: i32) {
+    pub fn set_number(&mut self, game: &Game, number: i32) {
         let number = i64::from(number.unsigned_abs());
         // Not `clamp`: the limit can be below 0
         self.number = if number > self.limit {
@@ -56,6 +91,8 @@ impl WindowNumberInput {
             number
         };
         self.index = self.digits_max - 1;
+        self.update_cursor();
+        self.refresh(game);
     }
 
     pub fn number(&self) -> i32 {
@@ -64,10 +101,12 @@ impl WindowNumberInput {
     }
 
     /// One frame. True if something changed, then the caller plays the sound of the cursor.
-    pub fn update(&mut self, input: &Input) -> bool {
-        if !self.active {
-            return false;
-        }
+    pub fn update(&mut self, game: &Game) -> bool {
+        self.window.update(game);
+        self.window.active && self.update_digits(game, &game.input)
+    }
+
+    fn update_digits(&mut self, game: &Game, input: &Input) -> bool {
         let mut changed = false;
         let (up, down) = (Button::Up, Button::Down);
         if input.is_repeated(up) || input.is_repeated(down) {
@@ -79,6 +118,7 @@ impl WindowNumberInput {
                 digit = (digit + 9) % 10;
             }
             self.set_digit(digit);
+            self.refresh(game);
             changed = true;
         }
         if input.is_repeated(Button::Right) && self.digits_max >= 2 {
@@ -93,8 +133,10 @@ impl WindowNumberInput {
         if let Some((digit, _)) = { pressed }.find(|(_, button)| input.is_triggered(*button)) {
             self.set_digit(digit);
             self.index = (self.index + 1) % self.digits_max;
+            self.refresh(game);
             changed = true;
         }
+        self.update_cursor();
         changed
     }
 
@@ -118,20 +160,21 @@ impl WindowNumberInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::testing;
+
+    fn press(window: &mut WindowNumberInput, game: &Game, button: Button) -> i32 {
+        let mut input = Input::default();
+        input.update(&[button]);
+        window.update_digits(game, &input);
+        window.number()
+    }
 
     #[test]
     fn digits_are_changed_one_by_one() {
-        let mut window = WindowNumberInput {
-            active: true,
-            ..Default::default()
-        };
-        window.set_max_digits(3);
-        let mut press = |button| {
-            let mut input = Input::default();
-            input.update(&[button]);
-            window.update(&input);
-            window.number()
-        };
+        let game = testing::game(vec![]);
+        let mut window = WindowNumberInput::new(&game);
+        window.set_max_digits(&game, 3);
+        let mut press = |button| press(&mut window, &game, button);
         assert_eq!(press(Button::Down), 9);
         assert_eq!(press(Button::Left), 9);
         assert_eq!(press(Button::Up), 19);
@@ -143,24 +186,17 @@ mod tests {
 
     #[test]
     fn more_digits_than_fit_into_the_number() {
-        let mut window = WindowNumberInput {
-            active: true,
-            ..Default::default()
-        };
-        let press = |window: &mut WindowNumberInput, button| {
-            let mut input = Input::default();
-            input.update(&[button]);
-            window.update(&input);
-            window.number()
-        };
+        let game = testing::game(vec![]);
+        let mut window = WindowNumberInput::new(&game);
         // The first of 30 digits is worth what is left of 10^29 in 32 bits
-        window.set_max_digits(30);
-        press(&mut window, Button::Right);
-        assert_eq!(press(&mut window, Button::Up), 10i32.wrapping_pow(29));
+        window.set_max_digits(&game, 30);
+        press(&mut window, &game, Button::Right);
+        let number = press(&mut window, &game, Button::Up);
+        assert_eq!(number, 10i32.wrapping_pow(29));
         // And of the first of very many digits nothing is left, nor of the limit of the number
-        window.set_max_digits(i32::MAX);
-        window.set_number(0);
-        press(&mut window, Button::Right);
-        assert_eq!(press(&mut window, Button::Up), -1);
+        window.set_max_digits(&game, i32::MAX);
+        window.set_number(&game, 0);
+        press(&mut window, &game, Button::Right);
+        assert_eq!(press(&mut window, &game, Button::Up), -1);
     }
 }

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use super::path;
+use crate::engine::output;
 use crate::text::normalize;
 
 /// Longer or deeper paths are not found. No game has them, and every level of a
@@ -91,6 +92,18 @@ impl Cache {
         // Names that differ only in case keep the order of the source. In the
         // original their order is not defined in folders with over 16 entries.
         entries.sort_by(|a, b| a.0.cmp(&b.0));
+        for pair in entries.windows(2) {
+            if pair[0].0 == pair[1].0 && pair[1].1.is_folder {
+                output::warning(format_args!(
+                    "The folder \"{}\" exists twice.",
+                    pair[1].1.name
+                ));
+                output::warning(format_args!(
+                    "This can lead to file not found errors. Merge the directories manually in a \
+                     file browser."
+                ));
+            }
+        }
         let folder = Folder {
             path: path.into(),
             entries: Rc::new(entries),

@@ -40,10 +40,20 @@ pub fn command_enemy_encounter(game: &mut Game, id: InterpreterId, com: &Command
         interpreter.state.abort_on_escape = true;
     }
     request_battle(game);
-    let interpreter = game.interpreter_mut(id);
-    interpreter.go_behind_command();
-    interpreter.reserve_subcommand_index(com.indent);
+    game.interpreter_mut(id).go_behind_command();
+    reserve_result(game, id, com.indent, VICTORY);
     false
+}
+
+/// Makes the place for the result of a scene, which chooses the branch after it. `skipped` is
+/// the result if the scene is not ported and left at once.
+fn reserve_result(game: &mut Game, id: InterpreterId, indent: i32, skipped: u8) {
+    let is_skipped = game.start.skip_missing_scenes;
+    let interpreter = game.interpreter_mut(id);
+    match is_skipped {
+        true => interpreter.set_subcommand_index(indent, skipped),
+        false => interpreter.reserve_subcommand_index(indent),
+    }
 }
 
 /// `CommandVictoryHandler`
@@ -83,8 +93,7 @@ pub fn command_open_shop(game: &mut Game, id: InterpreterId, com: &Command) -> b
     }
     // M4: what is for sale, and the continuation that chooses the branch
     request_scene(game, id, SceneKind::Shop);
-    game.interpreter_mut(id)
-        .reserve_subcommand_index(com.indent);
+    reserve_result(game, id, com.indent, NO_TRANSACTION);
     false
 }
 

@@ -1,4 +1,5 @@
-//! What `RPG_RT.exe` says about the engine: `src/exe_reader.cpp`. The font in it comes in M3.
+//! What `RPG_RT.exe` says about the engine, and the extra font and logos in it:
+//! `src/exe_reader.cpp`.
 
 use std::cell::Cell;
 use std::fmt;
@@ -205,6 +206,56 @@ impl<'a> ExeReader<'a> {
         let entry = self.resources.wrapping_add(0x10);
         let is_xyz = self.is_name(self.place(self.u32(entry)), "XYZ");
         is_xyz.then(|| self.place(self.u32(entry.wrapping_add(4))))
+    }
+
+    /// `GetExFont` and `ExtractExFont`: the extra font as a BMP file.
+    pub fn exfont(&self) -> Option<Vec<u8>> {
+        /// `RT_BITMAP`
+        const BITMAP: u32 = 2;
+        /// A `BITMAPFILEHEADER`
+        const HEADER: u32 = 14;
+
+        self.clear();
+        let table = self.resources_of_type(BITMAP);
+        if table == 0 {
+            return None;
+        }
+        let (_, value) = self
+            .entries(table)
+            .find(|&(name, _)| name & IS_OFFSET != 0 && self.is_name(self.place(name), "EXFONT"))?;
+        let (offset, size) = self.content(self.u32(value));
+        let content = self.bytes(offset, size);
+        if content.len() != size as usize {
+            return None;
+        }
+
+        // Resources lack the header of the file, which needs the start of the pixels
+        let field = |at, length| {
+            let bytes = content.get(at..at + length);
+            let mut value = [0; 4];
+            if let Some(bytes) = bytes {
+                value[..length].copy_from_slice(bytes);
+            }
+            u32::from_le_bytes(value)
+        };
+        let header = field(0, 4);
+        let (depth, colors) = if header == 12 {
+            let depth = field(10, 2);
+            (depth, 1_u32.checked_shl(depth).unwrap_or(0))
+        } else {
+            let colors = field(32, 4).min(256);
+            (field(14, 2), if colors == 0 { 256 } else { colors })
+        };
+        if depth != 8 {
+            return None;
+        }
+        let pixels = HEADER.wrapping_add(header).wrapping_add(colors * 4);
+        let mut file = b"BM".to_vec();
+        file.extend(size.wrapping_add(HEADER).to_le_bytes());
+        file.extend(b"ExFn");
+        file.extend(pixels.to_le_bytes());
+        file.extend_from_slice(content);
+        Some(file)
     }
 
     /// `GetLogos`: the pictures that the original shows after its own logo.

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::fs::{self, File};
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Cursor};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -61,6 +61,20 @@ impl View {
         }
     }
 
+    /// A ZIP archive that was read already, such as the game in an app. For its `name` it is
+    /// not in any folder. `None` if it is no ZIP archive.
+    pub fn zip(name: &str, bytes: Vec<u8>) -> Option<Self> {
+        let zip = Zip::new(Stream::Memory(Cursor::new(bytes)), None)?;
+        Rc::new(Filesystem {
+            kind: Kind::Zip(zip),
+            name: name.into(),
+            parent: Some(View::disk(None)),
+            encoding: None,
+            cache: RefCell::default(),
+        })
+        .enter_archive()
+    }
+
     /// Opens a folder by its path, which may lead into an archive (`Create`).
     pub fn enter(&self, path: &str) -> Option<View> {
         self.fs.enter(&path::join(&self.folder, path))
@@ -101,10 +115,16 @@ impl View {
 
     /// Searches a file like `find` and opens it.
     pub fn open(&self, path: &str, extensions: &[&str]) -> io::Result<Stream> {
-        match self.fs.find(&path::join(&self.folder, path), extensions) {
-            Some(found) => self.fs.open(&found),
-            None => Err(io::ErrorKind::NotFound.into()),
-        }
+        Ok(self.open_with_name(path, extensions)?.1)
+    }
+
+    /// Like `open`, also with the whole path of the file, for messages. In an archive it begins
+    /// there.
+    pub fn open_with_name(&self, path: &str, extensions: &[&str]) -> io::Result<(String, Stream)> {
+        let found = self.fs.find(&path::join(&self.folder, path), extensions);
+        let found = found.ok_or(io::ErrorKind::NotFound)?;
+        let stream = self.fs.open(&found)?;
+        Ok((found, stream))
     }
 
     /// Opens a file by the exact path, as `find` and `list` give it.
@@ -197,8 +217,12 @@ impl Filesystem {
         if !inner.is_empty() {
             return archive_fs.enter(inner);
         }
-        // Enter the folder of the game in archives such as "game.zip/game/...".
-        let top = archive_fs.view(String::new())?;
+        archive_fs.enter_archive()
+    }
+
+    /// The folder of the game in archives such as "game.zip/game/..."
+    fn enter_archive(self: &Rc<Self>) -> Option<View> {
+        let top = self.view(String::new())?;
         match top.list("")?.as_slice() {
             [(_, only)] if only.is_folder => top.subfolder(&only.name),
             _ => Some(top),
@@ -296,7 +320,7 @@ pub fn is_archive_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
 
     use super::*;
@@ -331,7 +355,7 @@ mod tests {
     }
 
     /// A ZIP archive with files that are not compressed.
-    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
         let (mut body, mut list) = (Vec::new(), Vec::new());
         for (name, bytes) in files {
             let offset = body.len() as u32;
@@ -374,6 +398,13 @@ mod tests {
             assert_eq!(view.file_size("Picture/Title.png"), Some(5));
             assert!(view.full_path().ends_with("one.zip/Game"));
         }
+        let view = View::zip("app://one.zip", game).unwrap();
+        assert_eq!(read(&view, "picture/TITLE.PNG"), b"title");
+        assert_eq!(
+            view.archive(),
+            Some(("app://one.zip".into(), "Game".into()))
+        );
+        assert!(View::zip("app://one.zip", b"no archive".to_vec()).is_none());
         // What is no other archive is an empty TAR archive if it is small enough.
         assert_eq!(folder.enter("text.zip").unwrap().list("").unwrap().len(), 0);
         folder.write("long.zip", &b"no archive".repeat(99));

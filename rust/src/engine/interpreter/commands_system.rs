@@ -52,7 +52,8 @@ pub fn command_change_system_bgm(game: &mut Game, _id: InterpreterId, com: &Comm
     };
     match Bgm::from_number(com.param(0)) {
         Some(which) => game.system.set_system_bgm(&game.env, which, music),
-        None => output::warning(format_args!(
+        // The original says nothing, so it is only for the log
+        None => output::debug(format_args!(
             "SetSystemBGM: Invalid context {}",
             com.param(0)
         )),
@@ -71,7 +72,7 @@ pub fn command_change_system_sfx(game: &mut Game, _id: InterpreterId, com: &Comm
     };
     match Sfx::from_number(com.param(0)) {
         Some(which) => game.system.set_system_se(&game.env, which, sound),
-        None => output::warning(format_args!(
+        None => output::debug(format_args!(
             "SetSystemSE: Invalid context {}",
             com.param(0)
         )),
@@ -94,7 +95,7 @@ pub fn command_change_screen_transitions(
 ) -> bool {
     match SystemTransition::from_number(com.param(0)) {
         Some(which) => game.system.set_transition(&game.env, which, com.param(1)),
-        None => output::warning(format_args!("SetTransition: Invalid type {}", com.param(0))),
+        None => output::debug(format_args!("SetTransition: Invalid type {}", com.param(0))),
     }
     true
 }

@@ -2,7 +2,9 @@
 //!
 //! `cargo bench --bench ops -- [FILTER]` prints one line `NAME ns` per benchmark
 //! whose name contains FILTER. `reference/bench_ops.py` compares with the original.
+//! With `COUNT=N` in the environment only the benchmark FILTER runs, N times, for valgrind.
 
+use std::f64::consts::PI;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -10,7 +12,9 @@ use easyrpg::engine::output;
 use easyrpg::engine::rand::Rand;
 use easyrpg::engine::switches::Switches;
 use easyrpg::engine::variables::{Op, Variables};
-use easyrpg::gfx::bitmap::{Bitmap, Color};
+use easyrpg::gfx::bitmap::Bitmap;
+use easyrpg::gfx::color::{Color, Tone};
+use easyrpg::gfx::mask::AlphaMask;
 use easyrpg::gfx::opacity::Opacity;
 use easyrpg::gfx::rect::Rect;
 
@@ -19,12 +23,19 @@ const TIME: Duration = Duration::from_millis(20);
 
 struct Bench {
     filter: String,
+    count: Option<u64>,
 }
 
 impl Bench {
     /// Prints the median time of one call of `f` over all repetitions.
     fn run(&self, name: &str, mut f: impl FnMut()) {
         if !name.contains(&self.filter) {
+            return;
+        }
+        if let Some(count) = self.count {
+            if name == self.filter {
+                (0..count).for_each(|_| f());
+            }
             return;
         }
         let mut measure = |count: u64| {
@@ -56,6 +67,7 @@ fn main() {
     let filter = std::env::args().skip(1).find(|arg| !arg.starts_with("--"));
     let bench = Bench {
         filter: filter.unwrap_or_default(),
+        count: std::env::var("COUNT").ok().and_then(|n| n.parse().ok()),
     };
     variables(&bench);
     switches(&bench);
@@ -172,7 +184,39 @@ fn bitmaps(bench: &Bench) {
         black_box(&mut dst).tiled_blit((32, 32), &part, black_box(&src), &src.rect(), opacity)
     });
 
+    let src = new(20, 20);
+    bench.run("BM_StretchBlitRect", || {
+        black_box(&mut dst).stretch_blit(&rect, black_box(&src), &src.rect(), opacity)
+    });
+    let src = new(320, 240);
+    bench.run("BM_FlipBlit", || {
+        black_box(&mut dst).flip_blit(0, 0, black_box(&src), &rect, true, true, opacity)
+    });
+    bench.run("BM_WaverBlit", || {
+        black_box(&mut dst).waver_blit((0, 0), (2.0, 2.0), black_box(&src), &rect, 2, PI, opacity)
+    });
+    bench.run("BM_HueChangeBlit", || {
+        black_box(&mut dst).hue_change_blit(0, 0, black_box(&src), &rect, 1.0)
+    });
+    let tone = Tone::new(255, 255, 255, 128);
+    bench.run("BM_ToneBlit", || {
+        black_box(&mut dst).tone_blit(0, 0, black_box(&src), &rect, tone, opacity)
+    });
     let white = Color::new(255, 255, 255, 255);
+    bench.run("BM_BlendBlit", || {
+        black_box(&mut dst).blend_blit(0, 0, black_box(&src), &rect, white, opacity)
+    });
+    bench.run("BM_Flip", || black_box(&mut dst).flip(true, true));
+    let mask = AlphaMask::new(320, 240);
+    bench.run("BM_MaskedBlit", || {
+        black_box(&mut dst).masked_blit(&rect, black_box(&mask), (0, 0), &src, (0, 0))
+    });
+    bench.run("BM_MaskedColorBlit", || {
+        black_box(&mut dst).masked_fill(&rect, black_box(&mask), (0, 0), white)
+    });
+    bench.run("BM_Blit2x", || {
+        black_box(&mut dst).blit_2x(&rect, black_box(&src), &rect)
+    });
     bench.run("BM_Fill", || black_box(&mut dst).fill(white));
     bench.run("BM_FillRectOpaque", || {
         black_box(&mut dst).fill_rect(&rect, white)
@@ -219,8 +263,82 @@ fn blending(bench: &Bench) {
         });
     };
     run("BM_TiledBlitMixed", &mixed);
+    effects(bench, &mut dst, &mut mixed, &mut sprite);
     let color = Color::new(200, 100, 50, 128);
     bench.run("BM_FillRectHalf", || {
         black_box(&mut dst).fill_rect(&rect, color)
+    });
+}
+
+/// The operations that change more than the position of the pixels.
+fn effects(bench: &Bench, dst: &mut Bitmap, mixed: &mut Bitmap, sprite: &mut Bitmap) {
+    mixed.detect_opacity();
+    sprite.detect_opacity();
+    let (rect, center) = (dst.rect(), (160, 120));
+    let (opaque, half) = (Opacity::OPAQUE, Opacity::new(128));
+    let mut run = |name: &str, src: &Bitmap, draw: &dyn Fn(&mut Bitmap, &Bitmap)| {
+        bench.run(name, || draw(black_box(dst), black_box(src)));
+    };
+    let tiles = |size: i32| {
+        (0..240).step_by(size as usize).flat_map(move |y| {
+            let columns = (0..320).step_by(size as usize);
+            columns.map(move |x| Rect::new(x, y, size, size))
+        })
+    };
+    run("BM_BlitTiles", sprite, &|dst, src| {
+        tiles(16).for_each(|tile| dst.blit(tile.x, tile.y, src, &tile, opaque));
+    });
+    run("BM_BlitFastTiles", sprite, &|dst, src| {
+        tiles(16).for_each(|tile| dst.blit_fast(tile.x, tile.y, src, &tile, opaque));
+    });
+    run("BM_ZoomMixed", mixed, &|dst, src| {
+        dst.zoom_opacity_blit(center, center, src, &rect, (1.5, 1.5), opaque);
+    });
+    run("BM_ZoomMixedHalf", mixed, &|dst, src| {
+        dst.zoom_opacity_blit(center, center, src, &rect, (1.5, 1.5), half);
+    });
+    run("BM_ZoomSprite", sprite, &|dst, src| {
+        dst.zoom_opacity_blit(center, center, src, &rect, (0.8, 0.8), opaque);
+    });
+    run("BM_RotateMixed", mixed, &|dst, src| {
+        dst.rotate_zoom_opacity_blit(center, center, src, &rect, 0.5, (1.0, 1.0), opaque);
+    });
+    run("BM_RotateSpriteHalf", sprite, &|dst, src| {
+        dst.rotate_zoom_opacity_blit(center, center, src, &rect, 0.5, (1.5, 1.5), half);
+    });
+    run("BM_WaverMixed", mixed, &|dst, src| {
+        dst.waver_blit((0, 0), (1.0, 1.0), src, &rect, 5, 1.0, opaque);
+    });
+    run("BM_FlipMixed", mixed, &|dst, src| {
+        dst.flip_blit(0, 0, src, &rect, true, false, opaque);
+    });
+    let mut tint = |name: &str, src: &Bitmap, [red, green, blue, gray]: [i32; 4]| {
+        let tone = Tone::new(red, green, blue, gray);
+        run(name, src, &|dst, src| {
+            dst.tone_blit(0, 0, src, &rect, tone, opaque);
+        });
+    };
+    tint("BM_ToneMixed", mixed, [100, 150, 200, 128]);
+    tint("BM_ToneMixedGray", mixed, [100, 150, 200, 50]);
+    tint("BM_ToneSprite", sprite, [100, 150, 200, 128]);
+    tint("BM_ToneSpriteOnlyGray", sprite, [128, 128, 128, 50]);
+    run("BM_ToneScreen", mixed, &|dst, _| {
+        dst.tone(Tone::new(100, 150, 200, 100));
+    });
+    run("BM_BlendMixed", mixed, &|dst, src| {
+        dst.blend_blit(0, 0, src, &rect, Color::new(200, 100, 50, 128), opaque);
+    });
+    run("BM_HueChangeMixed", mixed, &|dst, src| {
+        dst.hue_change_blit(0, 0, src, &rect, 100.0);
+    });
+    let mut mask = AlphaMask::new(320, 240);
+    for (i, alpha) in mask.alpha_mut().iter_mut().enumerate() {
+        *alpha = if i * 7919 % 64 < 20 { 255 } else { 0 };
+    }
+    run("BM_MaskedGlyphs", mixed, &|dst, src| {
+        for part in tiles(12) {
+            let pos = (part.x, part.y);
+            dst.masked_blit(&part, &mask, pos, src, pos);
+        }
     });
 }

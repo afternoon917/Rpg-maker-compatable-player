@@ -8,11 +8,15 @@ use std::rc::Rc;
 
 use super::command_list::CommandList;
 use super::constants::ConstantOverrides;
+use super::font::FontAssets;
 use crate::lcf::{self, Database, EasyRpgStateRuntimeFlags, TreeMap};
 use crate::text::Encoding;
 
 /// Frames in a second (`DEFAULT_FPS`)
 pub const FPS: i32 = 60;
+
+/// Width and height of the screen in RPG Maker, `SCREEN_TARGET_WIDTH` and `HEIGHT`
+pub const SCREEN_SIZE: (i32, i32) = (320, 240);
 
 /// Bits of `GameConfig::engine` (`Player::EngineType`).
 pub mod engine_type {
@@ -115,6 +119,25 @@ impl Default for GameConfig {
     }
 }
 
+/// How a language shows itself to the player
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Language {
+    /// In `Language`, empty for the language of the game itself
+    pub folder: String,
+    pub name: String,
+    pub description: String,
+}
+
+impl Default for Language {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            name: "Default Language".into(),
+            description: "Play the game in its original language.".into(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Env {
     pub config: GameConfig,
@@ -128,8 +151,12 @@ pub struct Env {
     pub encoding: Encoding,
     /// Ending of the files of maps, `lmu` if the game has not renamed them
     pub map_extension: String,
-    /// Folders in `Language` (`Player::translation`). M6 reads the texts.
-    pub languages: Vec<String>,
+    /// Those of the folder `Language` (`Player::translation`). M6 reads the texts.
+    pub languages: Vec<Language>,
+    /// The language of the game itself
+    pub default_language: Language,
+    /// There is a folder for them.
+    pub has_language_folder: bool,
     /// Character before the letter of a command in texts: `\`, `¥` or `₩`
     pub escape_char: char,
     pub debug_flag: bool,
@@ -138,6 +165,8 @@ pub struct Env {
     /// Copy of the flags of the interpreter that runs now (`Player::active_interpreter_flags`).
     pub active_flags: EasyRpgStateRuntimeFlags,
     pub constants: ConstantOverrides,
+    /// The extra font of the game
+    pub fonts: Rc<FontAssets>,
 }
 
 impl Env {
@@ -155,12 +184,15 @@ impl Env {
             encoding,
             map_extension: "lmu".into(),
             languages: Vec::new(),
+            default_language: Language::default(),
+            has_language_folder: false,
             escape_char: '\\',
             debug_flag: false,
-            screen_width: 320,
-            screen_height: 240,
+            screen_width: SCREEN_SIZE.0,
+            screen_height: SCREEN_SIZE.1,
             active_flags: Default::default(),
             constants: Default::default(),
+            fonts: Rc::default(),
         }
     }
 
@@ -173,6 +205,14 @@ impl Env {
 
     fn has_engine(&self, bits: i32) -> bool {
         self.config.engine & bits == bits
+    }
+
+    /// `menu_offset_x` and `y`: menus and windows are in the middle of a larger screen.
+    pub fn menu_offset(&self) -> (i32, i32) {
+        (
+            ((self.screen_width - SCREEN_SIZE.0) / 2).max(0),
+            ((self.screen_height - SCREEN_SIZE.1) / 2).max(0),
+        )
     }
 
     pub fn is_rpg2k(&self) -> bool {

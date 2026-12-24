@@ -10,7 +10,8 @@ use super::player::{TeleportTarget, TeleportType};
 use super::scene::{self, Continuation, SceneKind, async_next};
 use super::system::{self, Bgm, SystemTransition};
 use super::transition::{self, Type};
-use super::{map, message, parallax, pictures, player, screen, window_message};
+use super::view::spriteset_map;
+use super::{map, message, pictures, player, screen, window_message};
 use crate::lcf::Music;
 
 /// How a teleport goes on (`TeleportParams`)
@@ -42,8 +43,8 @@ type At = Option<MapUpdateAsyncContext>;
 const THIS: SceneKind = SceneKind::Map;
 
 /// With more the maps send the party to each other without end. The original calls itself until
-/// the stack is full.
-const MAX_TELEPORTS_IN_FRAME: u32 = 1000;
+/// the stack is full. Here they are inside of each other too, so not more than fit.
+const MAX_TELEPORTS_IN_FRAME: u32 = 300;
 
 /// `GetRunForegroundEvents`
 fn runs_foreground_events(kind: TeleportType) -> bool {
@@ -61,7 +62,7 @@ fn hidden_teleport(kind: TeleportType) -> TeleportParams {
 }
 
 pub fn start(game: &mut Game) {
-    parallax::create_spriteset(game);
+    spriteset_map::create(game);
     window_message::create(game);
     if game.scenes.map.from_save_id > 0 {
         let music = game.system.data.current_music.clone();
@@ -77,6 +78,7 @@ pub fn start(game: &mut Game) {
 
 pub fn start2(game: &mut Game, mut at: At) {
     map::update(game, &mut at, true);
+    spriteset_map::update(game);
     if at.is_some() {
         on_async_suspend(game, at, true, Continuation::MapStart2);
         return;
@@ -93,7 +95,9 @@ pub fn start2(game: &mut Game, mut at: At) {
 
 pub fn continue_(game: &mut Game, previous: SceneKind) {
     if previous == SceneKind::Battle {
-        todo!("M5: game_map.cpp OnContinueFromBattle");
+        // `Game_Map::OnContinueFromBattle`
+        let music = game.system.data.before_battle_music.clone();
+        system::bgm_play(game, &music);
     }
     if let Some(target) = game.player.teleport_target {
         let tp = TeleportParams {
@@ -101,7 +105,9 @@ pub fn continue_(game: &mut Game, previous: SceneKind) {
             ..hidden_teleport(target.kind)
         };
         finish_pending_teleport(game, tp);
+        return;
     }
+    spriteset_map::update(game);
 }
 
 pub fn transition_in(game: &mut Game, previous: SceneKind) {
@@ -142,7 +148,7 @@ pub fn transition_out(game: &mut Game, next: SceneKind) {
                 Type::None => transition::init_erase(game, Type::CutOut, Some(40)),
                 _ => transition::init_erase(game, kind, None),
             }
-            transition::prepend_flashes(game, 31, 10, 2);
+            transition::prepend_flashes(game, [31; 3], 31, 10, 2);
         }
         SceneKind::Gameover => transition::init_erase(game, Type::FadeOut, None),
         SceneKind::Title => {
@@ -163,6 +169,7 @@ pub fn update(game: &mut Game) {
 
 pub fn update_stage1(game: &mut Game, mut at: At) {
     map::update(game, &mut at, false);
+    spriteset_map::update(game);
     if at.is_some() {
         on_async_suspend(game, at, false, Continuation::MapUpdateStage1);
         return;
@@ -216,8 +223,12 @@ pub fn finish_pending_teleport(game: &mut Game, tp: TeleportParams) {
         game.error(format_args!("Teleports without end between maps."));
         return;
     }
+    let old_map_id = game.map_id();
     player::perform_teleport(game);
     if game.report.error.is_none() {
+        if game.map_id() != old_map_id {
+            spriteset_map::refresh(game);
+        }
         finish_pending_teleport2(game, None, tp);
     }
 }
@@ -225,6 +236,7 @@ pub fn finish_pending_teleport(game: &mut Game, tp: TeleportParams) {
 /// The new map runs its first update while the screen is dark.
 pub fn finish_pending_teleport2(game: &mut Game, mut at: At, mut tp: TeleportParams) {
     map::update(game, &mut at, true);
+    spriteset_map::update(game);
     if at.is_some() {
         on_async_suspend(game, at, true, |at| {
             Continuation::MapFinishPendingTeleport2(at, tp)
@@ -255,7 +267,9 @@ pub fn finish_pending_teleport2(game: &mut Game, mut at: At, mut tp: TeleportPar
 /// The event that teleported goes on as soon as the map is visible.
 pub fn finish_pending_teleport3(game: &mut Game, at: At, mut tp: TeleportParams) {
     if tp.run_foreground_events {
-        if let Some(op) = map::update_foreground_events(game, at.is_some()) {
+        let op = map::update_foreground_events(game, at.is_some());
+        spriteset_map::update(game);
+        if let Some(op) = op {
             let at = SuspendedAt::Foreground;
             let at = Some(MapUpdateAsyncContext { op, at });
             on_async_suspend(game, at, true, |at| {
@@ -336,9 +350,12 @@ fn on_async_suspend(
             name,
         } => {
             map::clone_map_event(game, map_id, source, x, y, target, &name);
+            // M6: only if it worked
+            spriteset_map::refresh(game);
         }
         AsyncOp::DestroyMapEvent { target } => {
             map::destroy_map_event(game, target);
+            spriteset_map::refresh(game);
         }
         AsyncOp::Save { .. } | AsyncOp::Load { .. } => todo!("M6: saving without a menu"),
         AsyncOp::Yield | AsyncOp::YieldRepeat => {}
@@ -352,6 +369,7 @@ fn on_async_suspend(
 pub fn perform_async_teleport(game: &mut Game, original: Option<TeleportTarget>) {
     player::perform_teleport(game);
     game.player.teleport_target = original;
+    spriteset_map::refresh(game);
     go_on(game);
 }
 

@@ -1606,15 +1606,18 @@ def make(options):
 
 
 def read_cases(folder):
-    ends = json.loads(scenarios.ENDS.read_text()).get("random", {}) if scenarios.ENDS.exists() else {}
+    ends = json.loads(scenarios.ENDS.read_text()) if scenarios.ENDS.exists() else {}
     result = []
     for case in json.loads((Path(folder) / "cases.json").read_text()):
-        end = ends.get(case["name"], {"last": case["last"]})["last"]
+        end = ends.get(case.get("set", "random"), {}).get(case["name"], {"last": case["last"]})["last"]
         if end == 0:
             continue
         presses = {int(f): b for f, b in case["presses"].items() if int(f) < end}
         # The engine writes a warning for every command with a missing event or actor, that can be gigabytes
-        result.append({**case, "engine_log": os.devnull, "timeout": 60, "log": scenarios.input_log(presses, end, False)})
+        log = scenarios.input_log(presses, end, False)
+        # "before": presses on the title screen, the frame counter starts again with the game
+        before = "".join(f"F {f},{','.join(b)}\n" for f, b in case.get("before", []))
+        result.append({**case, "engine_log": os.devnull, "timeout": 60, "log": log.replace(scenarios.HEADER, scenarios.HEADER + before, 1)})
     return result
 
 
@@ -1654,7 +1657,8 @@ def main():
     if options.command == "run":
         return scenarios.run_all(read_cases(options.games), options)
     if options.command == "trim":
-        return scenarios.trim_all(read_cases(options.games), "random", options)
+        cases = read_cases(options.games)
+        return scenarios.trim_all(cases, cases[0].get("set", "random"), options)
     return coverage(options)
 
 

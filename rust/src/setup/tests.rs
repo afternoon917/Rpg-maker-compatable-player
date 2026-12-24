@@ -44,6 +44,18 @@ fn database(ldb_id: i32) -> Database {
     db
 }
 
+/// The original finds only some of them, because it searches a list that is not sorted.
+#[test]
+fn folders_that_exist_twice() {
+    let files = vec![("Music/a", vec![]), ("MUSIC/b", vec![])];
+    let setup = load_game("twice", &database(2000), files, &[]).unwrap();
+    let [(_, first), (_, second)] = &setup.messages[..] else {
+        panic!("{:?}", setup.messages);
+    };
+    assert!(first.to_lowercase() == "the folder \"music\" exists twice.");
+    assert!(second.starts_with("This can lead to file not found errors."));
+}
+
 /// `RPG_RT.exe` with logos, a version for the product and further texts of the resources
 fn program(logos: &[&str], version: Option<[u16; 4]>, texts: &str, code_size: u32) -> Vec<u8> {
     const RVA: u32 = 0x1000;
@@ -342,7 +354,9 @@ fn languages_and_saved_games() {
     let load = |files: &[&'static str]| {
         let files = files.iter().map(|&file| (file, Vec::new())).collect();
         let game = load_game("languages", &database(2003), files, &[]).unwrap();
-        (game.env.languages, game.has_savegame)
+        let names = game.env.languages.into_iter();
+        let names: Vec<_> = names.map(|language| language.name).collect();
+        (names, game.has_savegame)
     };
     let meta = "Language/default/Meta.ini";
     let (languages, has_savegame) = load(&["Language/de/x.po", meta, "Save16.lsd"]);
@@ -465,4 +479,22 @@ fn battle_test() {
     let game = play("2");
     let error = "BattleTest: Invalid Monster Party ID 2";
     assert_eq!(game.report.error.as_deref(), Some(error));
+}
+
+#[test]
+fn extra_font_of_a_game() {
+    let width = |files: Files| {
+        let game = load_game("exfont", &database(2000), files, &[]).unwrap();
+        game.env.fonts.exfont().width()
+    };
+    let picture = crate::gfx::image::files::png;
+    assert_eq!(width(vec![]), 156);
+    assert_eq!(width(vec![("ExFont.png", picture(24, 12))]), 24);
+    let both = vec![
+        ("ExFont.png", picture(24, 12)),
+        ("Font/ExFont.png", picture(36, 12)),
+    ];
+    assert_eq!(width(both), 36);
+    // A file that is no picture leaves the built-in one
+    assert_eq!(width(vec![("Font/ExFont.png", b"text".to_vec())]), 156);
 }

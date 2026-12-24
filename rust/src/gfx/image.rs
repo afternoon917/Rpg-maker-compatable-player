@@ -1,236 +1,183 @@
-//! Files of images: `src/image_png.cpp`, `src/image_bmp.cpp` and `src/image_xyz.cpp`.
-//!
-//! So far only the size, and whether the original can read the file. Drawing (M3) adds the
-//! pixels.
+//! Image files: `src/image_bmp.cpp` and `src/image_xyz.cpp`, and what is common to all kinds.
 
-use std::io::{self, Read};
+use flate2::{Decompress, FlushDecompress, Status};
 
-use flate2::Crc;
-use flate2::read::ZlibDecoder;
+use super::png;
 
-/// What an image file says about itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ImageInfo {
+/// The limit for the memory of one image, see [`Bitmap`](super::bitmap::Bitmap).
+pub const MAX_PIXELS: u64 = 1 << 26;
+
+/// A decoded image file.
+pub struct Image {
     pub width: i32,
     pub height: i32,
     /// 4 or 8 for images with a palette or in gray, else 24 or 32
     pub bits_per_pixel: i32,
+    /// 0xAARRGGBB
+    pub pixels: Vec<u32>,
 }
 
-impl ImageInfo {
-    /// The limit of libpng for both sides. The other formats have none in the original.
-    const MAX_SIDE: i64 = 1_000_000;
-    /// The same limit as [`Bitmap`](super::bitmap::Bitmap) has
-    const MAX_PIXELS: i64 = 1 << 26;
-
-    fn new(width: i64, height: i64, bits_per_pixel: i32) -> Option<Self> {
-        let sides = 1..=Self::MAX_SIDE;
-        let is_valid = sides.contains(&width) && sides.contains(&height);
-        (is_valid && width * height <= Self::MAX_PIXELS).then_some(Self {
-            width: width as i32,
-            height: height as i32,
-            bits_per_pixel,
-        })
-    }
-
-    /// `None` if the original cannot read the file.
-    pub fn read(bytes: &[u8]) -> Option<Self> {
+impl Image {
+    /// With `transparent` the first color of a palette is transparent. The error is the
+    /// warning of the original, which uses `name` in it.
+    pub fn read(bytes: &[u8], name: &str, transparent: bool) -> Result<Self, String> {
         match bytes {
-            [b'X', b'Y', b'Z', b'1', ..] => read_xyz(bytes),
-            [b'B', b'M', _, ..] => read_bmp(bytes),
-            [_, b'P', b'N', b'G', ..] => read_png(bytes),
-            _ => None,
+            [b'X', b'Y', b'Z', b'1', ..] => read_xyz(bytes, transparent),
+            [b'B', b'M', _, ..] => read_bmp(bytes, transparent),
+            [_, b'P', b'N', b'G', ..] => {
+                png::read(bytes, transparent).map_err(|error| format!("libpng: {error}"))
+            }
+            _ => {
+                let magic = [0, 1, 2, 3].map(|i| bytes.get(i).copied().unwrap_or(0));
+                let magic = u32::from_le_bytes(magic);
+                Err(format!(
+                    "Unsupported image file {name} (Magic: {magic:02X})"
+                ))
+            }
         }
     }
 }
 
-fn read_xyz(bytes: &[u8]) -> Option<ImageInfo> {
-    let number = |at| Some(i64::from(u16::from_le_bytes(array(bytes, at)?)));
-    let info = ImageInfo::new(number(4)?, number(6)?, 8)?;
-    // It may be shorter than the palette and the pixels, but not longer
-    let max = 768 + i64::from(info.width) * i64::from(info.height);
-    let mut data = ZlibDecoder::new(&bytes[8..]).take(max as u64 + 1);
-    let length = io::copy(&mut data, &mut io::sink()).ok()?;
-    (length <= max as u64).then_some(info)
+fn pixel_count(width: i32, height: i32) -> Option<usize> {
+    let count = u64::try_from(width).ok()? * u64::try_from(height).ok()?;
+    (count <= MAX_PIXELS).then_some(count as usize)
 }
 
-fn read_bmp(bytes: &[u8]) -> Option<ImageInfo> {
+/// Makes the pixel for an index of a palette.
+fn palette_pixel(index: u8, [red, green, blue]: [u8; 3], transparent: bool) -> u32 {
+    let alpha = if transparent && index == 0 { 0 } else { 255 };
+    u32::from_be_bytes([alpha, red, green, blue])
+}
+
+fn read_xyz(bytes: &[u8], transparent: bool) -> Result<Image, String> {
+    const PALETTE: usize = 3 * 256;
+    let size = |at| array(bytes, at).map(u16::from_le_bytes);
+    let (Some(width), Some(height)) = (size(4), size(6)) else {
+        return Err("Not a valid XYZ file.".to_owned());
+    };
+    let count = pixel_count(width.into(), height.into());
+    let count = count.ok_or("Error allocating XYZ pixel buffer.")?;
+    // It may be shorter than the palette and the pixels, but not longer
+    let data = inflate_all(&bytes[8..], PALETTE + count);
+    let mut data = data.ok_or("Error decompressing XYZ file.")?;
+    data.resize(PALETTE + count, 0);
+
+    let (palette, indices) = data.split_at(PALETTE);
+    let mut colors = [0; 256];
+    let palette = (0..=255).zip(palette.as_chunks().0);
+    for (to, (index, color)) in colors.iter_mut().zip(palette) {
+        *to = palette_pixel(index, *color, transparent);
+    }
+    Ok(Image {
+        width: width.into(),
+        height: height.into(),
+        bits_per_pixel: 8,
+        pixels: indices
+            .iter()
+            .map(|index| colors[*index as usize])
+            .collect(),
+    })
+}
+
+/// What is missing in the file is 0. The original reads what comes behind it in the memory.
+fn read_bmp(bytes: &[u8], transparent: bool) -> Result<Image, String> {
     const HEADER: usize = 14;
     if bytes.len() < 64 {
-        return None;
+        return Err("Not a valid BMP file.".to_owned());
     }
-    let short = |at| Some(u16::from_le_bytes(array(bytes, HEADER + at)?));
-    let long = |at| Some(i32::from_le_bytes(array(bytes, HEADER + at)?));
-    let (width, height, planes, depth, compression) = match long(0)? {
-        12 => (short(4)?.into(), short(6)?.into(), short(8)?, short(10)?, 0),
-        _ => (long(4)?, long(8)?, short(12)?, short(14)?, long(16)?),
+    let short = |at| u16::from_le_bytes(array(bytes, at).unwrap_or_default());
+    let long = |at| u32::from_le_bytes(array(bytes, at).unwrap_or_default());
+    let header_size = long(HEADER);
+    let is_old = header_size == 12;
+    let (width, height, planes, depth, compression) = if is_old {
+        (short(18).into(), short(20).into(), short(22), short(24), 0)
+    } else {
+        let (width, height) = (long(18) as i32, long(22) as i32);
+        (width, height, short(26), short(28), long(30))
     };
-    if planes != 1 || !matches!(depth, 4 | 8) || compression != 0 {
-        return None;
+    if planes != 1 {
+        return Err("BMP planes is not 1.".to_owned());
     }
-    // A negative height stands for the other order of the lines. Pixels that are missing at
-    // the end of the file are no error, the original reads on there.
-    ImageInfo::new(width.into(), i64::from(height).abs(), depth.into())
-}
-
-/// The checks of libpng, without the damages that it only warns of.
-fn read_png(bytes: &[u8]) -> Option<ImageInfo> {
-    let mut chunks = Chunks(bytes.strip_prefix(b"\x89PNG\r\n\x1a\n")?);
-    let (b"IHDR", header) = chunks.next()? else {
-        return None;
+    if !matches!(depth, 4 | 8) {
+        return Err(format!("BMP image depth unsupported: {depth} bit."));
+    }
+    if compression != 0 {
+        return Err("BMP image is compressed.".to_owned());
+    }
+    let (is_upwards, height) = (height > 0, height.wrapping_abs());
+    let Some(count) = pixel_count(width, height) else {
+        return Err("Error allocating BMP pixel buffer.".to_owned());
     };
-    let header = PngHeader::read(header)?;
 
-    let mut has_palette = false;
-    let mut data = Vec::new();
-    while data.is_empty() {
-        match chunks.next()? {
-            (b"IDAT", _) if header.color_type == PngHeader::PALETTE && !has_palette => return None,
-            (b"IDAT", content) => data.push(content),
-            (b"PLTE", content) => {
-                let is_valid = (1..=256).contains(&(content.len() / 3)) && content.len() % 3 == 0;
-                if has_palette || (header.color_type == PngHeader::PALETTE && !is_valid) {
-                    return None;
-                }
-                has_palette = true;
-            }
-            (name, _) if name[0].is_ascii_uppercase() => return None,
-            _ => {}
+    let palette = HEADER.saturating_add(header_size as usize);
+    let (color_size, color_count) = match (is_old, long(46)) {
+        (true, _) => (3, 1 << depth),
+        (false, 0) => (4, 1 << depth),
+        (false, count) => (4, count.min(256) as usize),
+    };
+    let color_at = |bytes: &[u8], index: usize| {
+        array::<3>(bytes, palette.saturating_add(index * color_size)).unwrap_or_default()
+    };
+    // Other colors must not look like the transparent one. Sic: this changes the file, so
+    // also the pixels when the palette is not where it should be.
+    let mut bytes = bytes.to_vec();
+    for index in 1..color_count {
+        if color_at(&bytes, index) == color_at(&bytes, 0)
+            && let Some(blue) = bytes.get_mut(palette.saturating_add(index * color_size))
+        {
+            *blue ^= 1;
         }
     }
-    // What comes after the pixels only has to be undamaged
-    let mut is_data = true;
-    loop {
-        match chunks.next()? {
-            (b"IDAT", content) if is_data => data.push(content),
-            (b"IEND", _) => break,
-            (b"IHDR", _) => return None,
-            _ => is_data = false,
-        }
-    }
-    let (width, height) = (header.width.into(), header.height.into());
-    let info = ImageInfo::new(width, height, header.bits_per_pixel())?;
-    header.check_lines(&data.concat())?;
-    Some(info)
-}
+    let colors: Vec<u32> = (0..=255)
+        .map(|index| {
+            let [blue, green, red] = color_at(&bytes, index as usize);
+            palette_pixel(index, [red, green, blue], transparent)
+        })
+        .collect();
 
-struct PngHeader {
-    width: u32,
-    height: u32,
-    bit_depth: u8,
-    color_type: u8,
-    interlaced: bool,
-}
-
-impl PngHeader {
-    const PALETTE: u8 = 3;
-
-    fn read(chunk: &[u8]) -> Option<Self> {
-        let chunk: &[u8; 13] = chunk.try_into().ok()?;
-        let [.., bit_depth, color_type, compression, filter, interlace] = *chunk;
-        let header = Self {
-            width: u32::from_be_bytes(array(chunk, 0)?),
-            height: u32::from_be_bytes(array(chunk, 4)?),
-            bit_depth,
-            color_type,
-            interlaced: interlace == 1,
-        };
-        let is_valid_depth = match color_type {
-            0 => matches!(bit_depth, 1 | 2 | 4 | 8 | 16),
-            Self::PALETTE => matches!(bit_depth, 1 | 2 | 4 | 8),
-            2 | 4 | 6 => matches!(bit_depth, 8 | 16),
-            _ => false,
-        };
-        let is_valid = is_valid_depth && (compression, filter) == (0, 0) && interlace < 2;
-        is_valid.then_some(header)
-    }
-
-    /// As the reader of the original counts them, also for gray with 16 bits
-    fn bits_per_pixel(&self) -> i32 {
-        match self.color_type {
-            2 => 24,
-            6 => 32,
-            _ => 8,
-        }
-    }
-
-    /// Width of the first `height` lines of the file. The original reads no more, also when
-    /// the image is interlaced: then these are lines of the first passes.
-    fn line_widths(&self) -> impl Iterator<Item = u32> {
-        // Start and distance of the columns and lines
-        const PASSES: [[u32; 4]; 7] = [
-            [0, 8, 0, 8],
-            [4, 8, 0, 8],
-            [0, 4, 4, 8],
-            [2, 4, 0, 4],
-            [0, 2, 2, 4],
-            [1, 2, 0, 2],
-            [0, 1, 1, 2],
-        ];
-        let passes = if self.interlaced {
-            &PASSES[..]
+    let (width, height) = (width as usize, height as usize);
+    let line_length = (width * depth as usize).div_ceil(8).next_multiple_of(4);
+    let start = long(10) as usize;
+    let mut pixels = Vec::with_capacity(count);
+    for y in 0..height {
+        let line = if is_upwards { height - 1 - y } else { y };
+        let line = bytes.get(start + line * line_length..).unwrap_or_default();
+        let indices = line.iter().copied().chain(std::iter::repeat(0));
+        let end = pixels.len() + width;
+        if depth == 8 {
+            pixels.extend(indices.take(width).map(|index| colors[index as usize]));
         } else {
-            &[[0, 1, 0, 1]]
-        };
-        let count = |size: u32, start: u32, step: u32| size.saturating_sub(start).div_ceil(step);
-        let lines = passes.iter().map(move |[x, step_x, y, step_y]| {
-            let width = count(self.width, *x, *step_x);
-            let lines = count(self.height, *y, *step_y);
-            (width, if width == 0 { 0 } else { lines })
-        });
-        lines
-            .flat_map(|(width, lines)| std::iter::repeat_n(width, lines as usize))
-            .take(self.height as usize)
-    }
-
-    fn check_lines(&self, data: &[u8]) -> Option<()> {
-        let channels = match self.color_type {
-            2 => 3,
-            4 => 2,
-            6 => 4,
-            _ => 1,
-        };
-        let bits = u64::from(self.bit_depth) * channels;
-        let mut data = ZlibDecoder::new(data);
-        for width in self.line_widths() {
-            let mut filter = [0];
-            data.read_exact(&mut filter).ok()?;
-            let length = (u64::from(width) * bits).div_ceil(8);
-            let line = io::copy(&mut data.by_ref().take(length), &mut io::sink()).ok()?;
-            if filter[0] > 4 || line < length {
-                return None;
-            }
+            let pairs = indices.take(width.div_ceil(2));
+            pixels
+                .extend(pairs.flat_map(|pair| [pair >> 4, pair & 15].map(|i| colors[i as usize])));
         }
-        // The sum at the end is checked together with the last line
-        data.read(&mut [0]).ok().map(|_| ())
+        pixels.truncate(end);
     }
+    Ok(Image {
+        width: width as i32,
+        height: height as i32,
+        bits_per_pixel: depth.into(),
+        pixels,
+    })
 }
 
-/// The chunks of a PNG file. Ends before one that libpng refuses.
-struct Chunks<'a>(&'a [u8]);
-
-impl<'a> Iterator for Chunks<'a> {
-    type Item = (&'a [u8; 4], &'a [u8]);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let length = u32::from_be_bytes(array(self.0, 0)?) as usize;
-        let checked = self.0.get(4..length.checked_add(8)?)?;
-        let sum = u32::from_be_bytes(array(self.0, length + 8)?);
-        self.0 = &self.0[length + 12..];
-
-        let (name, content) = checked.split_first_chunk::<4>()?;
-        if !name.iter().all(u8::is_ascii_alphabetic) {
-            return None;
-        }
-        let mut crc = Crc::new();
-        crc.update(checked);
-        // Damaged chunks that are not necessary are left out
-        (crc.sum() == sum || name[0].is_ascii_lowercase()).then_some((name, content))
+/// Decompresses data of zlib and ignores what comes behind it. `None` if it is damaged or longer
+/// than `max_size`.
+pub fn inflate_all(bytes: &[u8], max_size: usize) -> Option<Vec<u8>> {
+    // One more, because it needs space to find the end
+    let mut output = vec![0; max_size + 1];
+    let mut data = Decompress::new(true);
+    let status = data.decompress(bytes, &mut output, FlushDecompress::Finish);
+    let size = data.total_out() as usize;
+    if !matches!(status, Ok(Status::StreamEnd)) || size > max_size {
+        return None;
     }
+    output.truncate(size);
+    Some(output)
 }
 
 /// `N` bytes at a position, `None` if there are less.
-fn array<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
+pub fn array<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     bytes.get(at..)?.first_chunk().copied()
 }
 
@@ -316,14 +263,12 @@ mod tests {
 
     #[test]
     fn sizes() {
-        let read = |bytes: &[u8]| ImageInfo::read(bytes);
-        let info = |width, height, bits_per_pixel| {
-            Some(ImageInfo {
-                width,
-                height,
-                bits_per_pixel,
-            })
+        let read = |bytes: &[u8]| {
+            let image = Image::read(bytes, "", true).ok()?;
+            assert_eq!(image.pixels.len(), (image.width * image.height) as usize);
+            Some((image.width, image.height, image.bits_per_pixel))
         };
+        let info = |width, height, bits_per_pixel| Some((width, height, bits_per_pixel));
         assert_eq!(read(&files::png(37, 5)), info(37, 5, 8));
         assert_eq!(read(&files::bmp(37, -5, 4)), info(37, 5, 4));
         assert_eq!(read(&files::xyz(37, 5, 768 + 37 * 5)), info(37, 5, 8));

@@ -4,58 +4,96 @@
 //! drawer menu calls the `Java_...` functions on the Android UI thread, so those
 //! only set flags that the main loop picks up.
 //!
-//! No panic may cross into Java or SDL. [`guard`] stops them here.
+//! The game itself is in `easyrpg::app`. No panic may cross into Java or SDL.
 
-mod probe;
+mod keys;
 mod sdl;
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
-/// Requests from the drawer menu.
-pub(crate) struct Requests {
-    pub end_game: AtomicBool,
-    pub reset_game: AtomicBool,
-    pub toggle_fps: AtomicBool,
-    pub open_settings: AtomicBool,
+use easyrpg::app::{App, Request, log, panic};
+use easyrpg::engine::output::{self, Level};
+use sdl::{Event, Screen};
+
+/// What was chosen in the drawer menu since the last picture. Android keeps the process and
+/// its statics alive when an activity ends, so every start has to reset them.
+static REQUESTS: [(Request, AtomicBool); 4] = [
+    (Request::End, AtomicBool::new(false)),
+    (Request::Reset, AtomicBool::new(false)),
+    (Request::ToggleFps, AtomicBool::new(false)),
+    (Request::OpenSettings, AtomicBool::new(false)),
+];
+
+fn take_requests() -> impl Iterator<Item = Request> {
+    let is_chosen = |flag: &AtomicBool| flag.swap(false, Ordering::Relaxed);
+    let chosen = REQUESTS.iter().filter(move |(_, flag)| is_chosen(flag));
+    chosen.map(|(request, _)| *request)
 }
 
-pub(crate) static REQUESTS: Requests = Requests {
-    end_game: AtomicBool::new(false),
-    reset_game: AtomicBool::new(false),
-    toggle_fps: AtomicBool::new(false),
-    open_settings: AtomicBool::new(false),
-};
+fn choose(request: Request) {
+    for (_, flag) in REQUESTS.iter().filter(|(other, _)| *other == request) {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
 
-/// How often the game was started in this process. Android keeps the process and
-/// its statics alive when an activity ends, so every start has to reset them.
-static LAUNCHES: AtomicU32 = AtomicU32::new(0);
-
-impl Requests {
-    fn clear(&self) {
-        for flag in [
-            &self.end_game,
-            &self.reset_game,
-            &self.toggle_fps,
-            &self.open_settings,
-        ] {
-            flag.store(false, Ordering::Relaxed);
+/// Plays a game until its end. `args` are those that the Java side has made.
+fn run(args: Vec<String>) -> Result<(), String> {
+    let mut app = App::new(args, sdl::read_file);
+    if let Err(error) = log::open(app.config.log_file.as_deref()) {
+        output::warning(format_args!("The log file cannot be written: {error}"));
+    }
+    let mut screen = Screen::new("EasyRPG Player", &app.config.video)?;
+    let start = Instant::now();
+    loop {
+        let now = start.elapsed();
+        if !handle_events(&mut app, &mut screen, now) {
+            return Ok(());
+        }
+        take_requests().for_each(|request| app.request(request));
+        if !app.next_picture(start.elapsed()) {
+            return Ok(());
+        }
+        screen.show(app.picture(), &app.config.video)?;
+        let limit = app.config.video.fps_limit;
+        if !screen.is_synchronized && limit > 0 {
+            let next = now + Duration::from_secs(1) / limit;
+            thread::sleep(next.saturating_sub(start.elapsed()));
         }
     }
 }
 
-/// Runs `f` and turns a panic into its message.
-pub(crate) fn guard<T>(f: impl FnOnce() -> T) -> Result<T, String> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
-        if let Some(text) = payload.downcast_ref::<&str>() {
-            (*text).to_owned()
-        } else if let Some(text) = payload.downcast_ref::<String>() {
-            text.clone()
-        } else {
-            "unknown panic".to_owned()
+/// False if the program has to end.
+fn handle_events(app: &mut App, screen: &mut Screen, now: Duration) -> bool {
+    while let Some(event) = screen.poll(&mut app.devices, now) {
+        match event {
+            Event::Quit => return false,
+            Event::ToggleFullscreen => app.config.video.fullscreen ^= true,
+            Event::EnterForeground => app.resume(),
+            Event::FocusLost if app.config.video.pause_when_focus_lost => {
+                loop {
+                    match screen.wait() {
+                        Event::Quit => return false,
+                        Event::FocusGained => break,
+                        _ => {}
+                    }
+                }
+                app.resume();
+            }
+            Event::FocusLost | Event::FocusGained | Event::Other => {}
         }
-    })
+    }
+    true
+}
+
+/// To the log file and, if it is important, to that of the system
+fn on_message(level: Level, message: &str) {
+    log::write(level, message);
+    if matches!(level, Level::Error | Level::Warning) {
+        sdl::log(&format!("{}: {message}", level.name()));
+    }
 }
 
 /// Entry point that `SDLActivity` looks up by name.
@@ -64,27 +102,22 @@ pub(crate) fn guard<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// `argv` must point to `argc` C strings that stay valid during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn SDL_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
-    REQUESTS.clear();
-    let launch = LAUNCHES.fetch_add(1, Ordering::Relaxed) + 1;
-    let args: Vec<String> = (0..usize::try_from(argc).unwrap_or(0))
-        .map(|i| {
-            // SAFETY: `i < argc`, so the pointer is one of the caller's C strings.
-            let arg = unsafe { CStr::from_ptr(*argv.add(i)) };
-            arg.to_string_lossy().into_owned()
-        })
-        .collect();
+    // The first one is the name of the program
+    let args = (1..usize::try_from(argc).unwrap_or(0)).map(|index| {
+        // SAFETY: `index < argc`, so the pointer is one of the caller's C strings.
+        let arg = unsafe { CStr::from_ptr(*argv.add(index)) };
+        arg.to_string_lossy().into_owned()
+    });
+    let args = args.collect();
+    output::set_callback(on_message);
+    take_requests().for_each(drop);
 
-    match guard(|| probe::run(&args, launch)) {
-        Ok(Ok(())) => 0,
-        Ok(Err(error)) => {
-            sdl::log(&format!("stopped: {error}"));
-            1
-        }
-        Err(panic) => {
-            sdl::log(&format!("panic: {panic}"));
-            1
-        }
+    let result = panic::catch(|| run(args));
+    if let Err(error) = &result {
+        on_message(Level::Error, error);
     }
+    let _ = log::open(None);
+    c_int::from(result.is_err())
 }
 
 type JniEnv = *mut c_void;
@@ -95,7 +128,7 @@ pub extern "system" fn Java_org_easyrpg_player_player_EasyRpgPlayerActivity_endG
     _env: JniEnv,
     _class: JClass,
 ) {
-    REQUESTS.end_game.store(true, Ordering::Relaxed);
+    choose(Request::End);
 }
 
 #[unsafe(no_mangle)]
@@ -103,7 +136,7 @@ pub extern "system" fn Java_org_easyrpg_player_player_EasyRpgPlayerActivity_rese
     _env: JniEnv,
     _class: JClass,
 ) {
-    REQUESTS.reset_game.store(true, Ordering::Relaxed);
+    choose(Request::Reset);
 }
 
 #[unsafe(no_mangle)]
@@ -111,7 +144,7 @@ pub extern "system" fn Java_org_easyrpg_player_player_EasyRpgPlayerActivity_togg
     _env: JniEnv,
     _class: JClass,
 ) {
-    REQUESTS.toggle_fps.store(true, Ordering::Relaxed);
+    choose(Request::ToggleFps);
 }
 
 #[unsafe(no_mangle)]
@@ -119,5 +152,5 @@ pub extern "system" fn Java_org_easyrpg_player_player_EasyRpgPlayerActivity_open
     _env: JniEnv,
     _class: JClass,
 ) {
-    REQUESTS.open_settings.store(true, Ordering::Relaxed);
+    choose(Request::OpenSettings);
 }

@@ -5,6 +5,7 @@
 //!
 //! [`Game::error`]: super::game::Game::error
 
+use std::cell::RefCell;
 use std::fmt;
 use std::sync::OnceLock;
 
@@ -34,8 +35,28 @@ pub fn set_callback(callback: fn(Level, &str)) {
     let _ = CALLBACK.set(callback);
 }
 
+thread_local! {
+    /// Warnings and infos for `view::message_overlay`. The game runs in one thread.
+    static FOR_SCREEN: RefCell<Vec<(Level, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Only the last few fit on the screen. Without a game nobody takes them.
+const MAX_FOR_SCREEN: usize = 1000;
+
+/// Warnings and infos since the last call, which the player sees on the screen.
+pub fn take_messages() -> Vec<(Level, String)> {
+    FOR_SCREEN.take()
+}
+
 /// Writes a message to the log.
 pub fn log(level: Level, message: fmt::Arguments) {
+    if matches!(level, Level::Warning | Level::Info) {
+        let mut messages = FOR_SCREEN.take();
+        if messages.len() < MAX_FOR_SCREEN {
+            messages.push((level, message.to_string()));
+        }
+        FOR_SCREEN.set(messages);
+    }
     match CALLBACK.get() {
         Some(callback) => callback(level, &message.to_string()),
         None => eprintln!("{}: {message}", level.name()),

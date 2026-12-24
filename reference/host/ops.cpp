@@ -12,16 +12,21 @@
  */
 #include "host.h"
 #include "bitmap.h"
+#include "filefinder.h"
 #include "game_config.h"
 #include "game_switches.h"
 #include "game_variables.h"
+#include "graphics.h"
+#include "options.h"
 #include "output.h"
 #include "player.h"
 #include "rand.h"
+#include "tone.h"
 
 #include <array>
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -55,6 +60,14 @@ struct Line {
 		return static_cast<int>(value);
 	}
 
+	double Double() {
+		const std::string& word = Word();
+		char* end = nullptr;
+		double value = std::strtod(word.c_str(), &end);
+		if (word.empty() || *end) throw Usage();
+		return value;
+	}
+
 	Rect Rectangle() {
 		int x = Int(), y = Int(), w = Int(), h = Int();
 		return Rect(x, y, w, h);
@@ -63,6 +76,16 @@ struct Line {
 	Opacity Opac() {
 		int top = Int(), bottom = Int(), split = Int();
 		return Opacity(top, bottom, split);
+	}
+
+	Color Colour() {
+		int r = Int(), g = Int(), b = Int(), a = Int();
+		return Color(r, g, b, a);
+	}
+
+	Tone Tint() {
+		int r = Int(), g = Int(), b = Int(), gray = Int();
+		return Tone(r, g, b, gray);
 	}
 
 	bool Done() const { return next >= words.size(); }
@@ -83,6 +106,11 @@ void EachLine(F&& f) {
 
 void PrintLog(LogLevel, std::string const& message, LogCallbackUserData) {
 	std::printf("log %s\n", message.c_str());
+}
+
+// The port leaves out what libpng says about small mistakes in images
+void PrintLogWithoutDebug(LogLevel level, std::string const& message, LogCallbackUserData data) {
+	if (level != LogLevel::Debug) PrintLog(level, message, data);
 }
 
 Game_Variables* hooked_variables = nullptr;
@@ -338,10 +366,125 @@ void Rectangles(Line& line) {
 	}
 }
 
+/** The operations of Blit that need more than a copy of the pixels */
+template <typename F>
+void Transformed(const std::string& name, Bitmap& dst, Line& line, F&& image) {
+	auto source = [&]() -> Bitmap& {
+		Bitmap& src = image();
+		if (&src == &dst) throw Usage();
+		return src;
+	};
+	if (name == "stretch" || name == "double") {
+		Rect dst_rect = line.Rectangle();
+		Bitmap& src = source();
+		Rect rect = line.Rectangle();
+		if (name == "stretch") dst.StretchBlit(dst_rect, src, rect, line.Opac());
+		else dst.Blit2x(dst_rect, src, rect);
+		return;
+	}
+	if (name == "masked" || name == "maskedfill") {
+		Rect dst_rect = line.Rectangle();
+		Bitmap& mask = source();
+		int mx = line.Int(), my = line.Int();
+		if (name == "maskedfill") {
+			dst.MaskedBlit(dst_rect, mask, mx, my, line.Colour());
+		} else {
+			Bitmap& src = source();
+			int sx = line.Int(), sy = line.Int();
+			dst.MaskedBlit(dst_rect, mask, mx, my, src, sx, sy);
+		}
+		return;
+	}
+	int x = line.Int(), y = line.Int();
+	if (name == "zoom" || name == "rotate" || name == "effects") {
+		int ox = line.Int(), oy = line.Int();
+		Bitmap& src = source();
+		Rect rect = line.Rectangle();
+		Opacity opacity = line.Opac();
+		double zoom_x = line.Double(), zoom_y = line.Double();
+		if (name == "zoom") {
+			dst.ZoomOpacityBlit(x, y, ox, oy, src, rect, zoom_x, zoom_y, opacity);
+			return;
+		}
+		double angle = line.Double();
+		if (name == "rotate") {
+			dst.RotateZoomOpacityBlit(x, y, ox, oy, src, rect, angle, zoom_x, zoom_y, opacity);
+			return;
+		}
+		int depth = line.Int();
+		double phase = line.Double();
+		dst.EffectsBlit(x, y, ox, oy, src, rect, opacity, zoom_x, zoom_y, angle, depth, phase);
+		return;
+	}
+	Bitmap& src = source();
+	Rect rect = line.Rectangle();
+	if (name == "hue") {
+		dst.HueChangeBlit(x, y, src, rect, line.Double());
+		return;
+	}
+	Opacity opacity = line.Opac();
+	if (name == "waver") {
+		double zoom_x = line.Double(), zoom_y = line.Double();
+		int depth = line.Int();
+		dst.WaverBlit(x, y, zoom_x, zoom_y, src, rect, depth, line.Double(), opacity);
+	} else if (name == "flipped") {
+		int horizontal = line.Int(), vertical = line.Int();
+		dst.FlipBlit(x, y, src, rect, horizontal, vertical, opacity);
+	} else if (name == "mirrored") {
+		int mirror_x = line.Int(), mirror_y = line.Int();
+		dst.EdgeMirrorBlit(x, y, src, rect, mirror_x, mirror_y, opacity);
+	} else if (name == "tinted") {
+		dst.ToneBlit(x, y, src, rect, line.Tint(), opacity);
+	} else if (name == "blended") {
+		dst.BlendBlit(x, y, src, rect, line.Colour(), opacity);
+	} else {
+		throw Usage();
+	}
+}
+
+void PrintColor(const Color& color) {
+	std::printf("%d %d %d %d ", color.red, color.green, color.blue, color.alpha);
+}
+
+/** What CheckPixels found out */
+void PrintChecked(const Bitmap& bitmap, uint32_t flags) {
+	PrintColor(bitmap.GetBackgroundColor());
+	PrintColor(bitmap.GetShadowColor());
+	std::printf("%d ", static_cast<int>(bitmap.GetImageOpacity()));
+	if (flags & Bitmap::Flag_Chipset) {
+		for (int y = 0; y < bitmap.height() / TILE_SIZE; ++y) {
+			for (int x = 0; x < bitmap.width() / TILE_SIZE; ++x) {
+				std::printf("%d", static_cast<int>(bitmap.GetTileOpacity(x, y)));
+			}
+		}
+	}
+	std::printf("\n");
+}
+
+/** `load SLOT TRANSPARENT FLAGS FILE` */
+BitmapRef Load(Line& line) {
+	bool transparent = line.Int() != 0;
+	uint32_t flags = line.Int();
+	std::string path = line.Word();
+	while (!line.Done()) path += " " + line.Word();
+	auto stream = FileFinder::Root().OpenInputStream(path);
+	if (!stream) throw Usage();
+	auto bitmap = Bitmap::Create(std::move(stream), transparent, flags);
+	if (!bitmap) {
+		std::printf("no image\n");
+		return nullptr;
+	}
+	std::printf("%d %d %d %d ", bitmap->width(), bitmap->height(), bitmap->GetOriginalBpp(), bitmap->GetTransparent());
+	PrintChecked(*bitmap, flags);
+	return bitmap;
+}
+
 void Blit() {
 	// The same as LibretroUi: 0xAARRGGBB
 	Bitmap::SetFormat(Bitmap::ChooseFormat(
 		DynamicFormat(32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000, PF::NoAlpha)));
+	// For the overlay that shows the warnings about damaged images
+	Graphics::Init();
 
 	std::array<BitmapRef, 16> bitmaps;
 	EachLine([&](Line& line) {
@@ -366,7 +509,33 @@ void Blit() {
 			bitmap = Bitmap::Create(width, height, line.Int() != 0);
 			return;
 		}
+		if (name == "load") {
+			auto& bitmap = slot();
+			bitmap = Load(line);
+			if (bitmap) std::printf("%016" PRIx64 "\n", Fnv1a(bitmap->pixels(), bitmap->GetSize()));
+			return;
+		}
+		if (name == "part") {
+			auto& bitmap = slot();
+			Bitmap& src = image();
+			Rect rect = line.Rectangle();
+			bitmap = Bitmap::Create(src, rect, line.Int() != 0);
+			std::printf("%016" PRIx64 "\n", Fnv1a(bitmap->pixels(), bitmap->GetSize()));
+			return;
+		}
 		Bitmap& dst = image();
+		if (name == "color") {
+			int x = line.Int(), y = line.Int();
+			PrintColor(dst.GetColorAt(x, y));
+			std::printf("\n");
+			return;
+		}
+		if (name == "check") {
+			uint32_t flags = line.Int();
+			dst.CheckPixels(flags);
+			PrintChecked(dst, flags);
+			return;
+		}
 		if (name == "opacity") {
 			std::printf("%d\n", static_cast<int>(dst.ComputeImageOpacity()));
 			return;
@@ -389,9 +558,15 @@ void Blit() {
 			dst.ClearRect(line.Rectangle());
 		} else if (name == "fill" || name == "fillrect") {
 			Rect rect = name == "fill" ? Rect() : line.Rectangle();
-			int r = line.Int(), g = line.Int(), b = line.Int(), a = line.Int();
-			if (name == "fill") dst.Fill(Color(r, g, b, a));
-			else dst.FillRect(rect, Color(r, g, b, a));
+			if (name == "fill") dst.Fill(line.Colour());
+			else dst.FillRect(rect, line.Colour());
+		} else if (name == "flip") {
+			int horizontal = line.Int(), vertical = line.Int();
+			dst.Flip(horizontal, vertical);
+		} else if (name == "tone") {
+			dst.ToneBlit(0, 0, dst, dst.GetRect(), line.Tint(), Opacity::Opaque());
+		} else if (name == "blend") {
+			dst.BlendBlit(0, 0, dst, dst.GetRect(), line.Colour(), Opacity::Opaque());
 		} else if (name == "blit" || name == "fast") {
 			int x = line.Int(), y = line.Int();
 			Bitmap& src = image();
@@ -409,7 +584,7 @@ void Blit() {
 			if (&src == &dst) throw Usage();
 			dst.TiledBlit(ox, oy, src_rect, src, dst_rect, opacity);
 		} else {
-			throw Usage();
+			Transformed(name, dst, line, image);
 		}
 		std::printf("%016" PRIx64 "\n", Fnv1a(dst.pixels(), dst.pixels() ? dst.GetSize() : 0));
 	});
@@ -425,7 +600,7 @@ int OpsMain(int argc, char** argv) {
 		return 2;
 	}
 	Player::player_config.log_enabled.Set(false);
-	Output::SetLogCallback(PrintLog);
+	Output::SetLogCallback(run == Blit ? PrintLogWithoutDebug : PrintLog);
 	try {
 		run();
 	} catch (const Usage&) {

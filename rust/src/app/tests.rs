@@ -1,0 +1,436 @@
+//! The program from its arguments to its end, with small games. The time is made up.
+
+use std::time::Duration;
+
+use super::keys::Key;
+use super::{App, Request, Stage};
+use crate::engine::game::Game;
+use crate::engine::save;
+use crate::engine::scene::SceneKind;
+use crate::engine::testing::{self, Case, TestFolder, command, count_in, event, map_with};
+use crate::files::zip_for_tests as zip;
+use crate::lcf::{self, Database, EventCommand, EventPage};
+use crate::probe::play;
+
+/// Somebody who plays
+struct Session {
+    app: App,
+    now: Duration,
+    /// Pictures in a second
+    rate: u32,
+    _folder: TestFolder,
+}
+
+impl Session {
+    /// `options` follow after the path of the game.
+    fn new(case: &Case, options: &[&str]) -> Self {
+        let folder = TestFolder::new(case.name);
+        testing::write_game(&folder.0, case);
+        let mut args = vec!["--project-path".into(), folder.0.display().to_string()];
+        args.extend(options.iter().map(|&option| option.into()));
+        Self {
+            app: App::new(args, |_| None),
+            now: Duration::from_secs(100),
+            rate: 60,
+            _folder: folder,
+        }
+    }
+
+    /// Without the title
+    fn with_events(name: &str, database: &Database, commands: Vec<EventCommand>) -> Self {
+        let trigger = EventPage::TRIGGER_AUTO_START;
+        let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+        Self::new(&Case::new(name, database, vec![map]), &["--new-game"])
+    }
+
+    /// One picture. False at the end
+    fn picture(&mut self) -> bool {
+        self.now += Duration::from_secs(1) / self.rate;
+        self.app.next_picture(self.now)
+    }
+
+    fn pictures(&mut self, count: u32) {
+        for number in 0..count {
+            assert!(self.picture(), "ended in picture {number}");
+        }
+    }
+
+    /// Whether the program ends by itself soon
+    fn ends(&mut self) -> bool {
+        (0..300).any(|_| !self.picture())
+    }
+
+    fn hold(&mut self, key: Key, pictures: u32) {
+        self.app.devices.keys.set(key, true);
+        self.pictures(pictures);
+        self.app.devices.keys.set(key, false);
+        self.pictures(1);
+    }
+
+    fn game(&self) -> &Game {
+        match &self.app.stage {
+            Stage::Playing(game) => game,
+            _ => panic!("no game"),
+        }
+    }
+
+    fn until(&mut self, scene: SceneKind) {
+        let is_there = |game: &Game| {
+            let scenes = [game.scenes.shown, game.scenes.current()];
+            scenes == [scene; 2] && !game.transition.is_active()
+        };
+        for _ in 0..900 {
+            self.pictures(1);
+            if is_there(self.game()) {
+                return;
+            }
+        }
+        panic!("{scene:?} never came");
+    }
+
+    fn has_failed(&self) -> bool {
+        matches!(self.app.stage, Stage::Failed)
+    }
+}
+
+/// A recorded input: the frame of the game and the names of the buttons
+fn recording(frames: &[(i32, &str)]) -> String {
+    let mut log = String::from("H EasyRPG Player Recording\nV 2 test\n");
+    log.extend(
+        frames
+            .iter()
+            .map(|(frame, keys)| format!("F {frame}{keys}\n")),
+    );
+    log
+}
+
+fn database_with_troop() -> Database {
+    let mut database = testing::database();
+    database.troops = vec![lcf::Troop {
+        id: 1,
+        ..Default::default()
+    }];
+    database
+}
+
+fn erase_event() -> EventCommand {
+    command(EventCommand::ERASE_EVENT, &[])
+}
+
+#[test]
+fn title_map_and_back() {
+    let database = testing::database();
+    let case = Case::new("app-title", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &[]);
+    session.until(SceneKind::Title);
+    session.hold(Key::SPACE, 2);
+    session.until(SceneKind::Map);
+
+    // 4 frames for a tile with a normal speed: 16 pixels, 2 in each frame
+    session.hold(Key::RIGHT, 30);
+    session.hold(Key::KP2, 30);
+    let player = &session.game().player.data.base;
+    assert!(player.position_x >= 3 && player.position_y >= 3);
+
+    session.app.request(Request::Reset);
+    session.until(SceneKind::Title);
+    session.app.request(Request::End);
+    assert!(session.ends());
+}
+
+#[test]
+fn frames_of_the_game_do_not_depend_on_the_display() {
+    let database = testing::database();
+    let case = Case::new("app-frames", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &["--new-game", "--game-resolution", "widescreen"]);
+    session.until(SceneKind::Map);
+    assert_eq!(session.app.picture().width(), 416);
+    for (rate, key, expected) in [
+        (60, None, 120),
+        (30, None, 120),
+        (144, None, 120),
+        (60, Some(Key::F), 360),
+        (60, Some(Key::G), 1200),
+    ] {
+        session.rate = rate;
+        if let Some(key) = key {
+            session.app.devices.keys.set(key, true);
+            // The speed is known from the next picture on
+            session.pictures(2);
+        }
+        let before = session.game().frames;
+        session.pictures(2 * rate);
+        let frames = session.game().frames - before;
+        assert!((frames - expected).abs() <= 2, "{rate} {key:?}: {frames}");
+        session.app.devices.keys = Default::default();
+        session.pictures(2);
+    }
+
+    // The program was in the background with a key down
+    session.app.devices.keys.set(Key::RIGHT, true);
+    session.pictures(3);
+    session.now += Duration::from_secs(60);
+    session.app.resume();
+    let before = session.game().frames;
+    session.pictures(4);
+    assert!(session.game().frames - before <= 4);
+    assert_eq!(session.game().input.dir4, 0);
+}
+
+#[test]
+fn an_error_is_shown_until_a_key_is_pressed() {
+    let database = testing::database();
+    // Map 9 has no file
+    let teleport = command(EventCommand::TELEPORT, &[9, 5, 5]);
+    let mut session = Session::with_events("app-error", &database, vec![teleport]);
+    while !session.has_failed() {
+        session.pictures(1);
+    }
+    let picture = session.app.picture();
+    let count = |color| {
+        let pixels = picture.pixels().iter();
+        pixels.filter(|pixel| **pixel & 0xFF_FFFF == color).count()
+    };
+    assert!(count(0x7F_0000) > picture.pixels().len() / 2);
+    assert!(count(0xFF_FFFF) > 300, "a text");
+    session.pictures(300);
+    session.app.devices.finger_down(1, session.now);
+    session.pictures(3);
+    session.app.devices.finger_up(1, session.now);
+    assert!(!session.picture());
+
+    // No game at all
+    let folder = TestFolder::new("app-nothing");
+    let path = folder.0.display().to_string();
+    let mut app = App::new(vec!["--project-path".into(), path], |_| None);
+    let now = Duration::from_secs(1);
+    assert!(app.next_picture(now) && matches!(app.stage, Stage::Failed));
+    app.devices.keys.set(Key::RETURN, true);
+    assert!(!app.next_picture(now));
+    let mut app = App::new(vec!["--project-path".into(), "apk://a".into()], |_| None);
+    assert!(app.next_picture(now) && matches!(app.stage, Stage::Failed));
+    app.request(Request::End);
+    assert!(!app.next_picture(now));
+
+    // A mistake in the program itself
+    let mut app = App::new(
+        vec!["--project-path".into(), "apk://a".into()],
+        |_| panic!(),
+    );
+    for _ in 0..100 {
+        assert!(app.next_picture(now) && matches!(app.stage, Stage::Failed));
+    }
+    app.devices.keys.set(Key::JOY_A, true);
+    assert!(!app.next_picture(now));
+}
+
+#[test]
+fn scenes_that_are_missing_are_left_at_once() {
+    let mut database = database_with_troop();
+    database.actors = vec![lcf::Actor {
+        id: 1,
+        name: "Name".into(),
+        ..Default::default()
+    }];
+    let battle = &[0, 1, 0, 0, 1, 1, 0, 0, 0, 0];
+    let branches = |first, all: &[i32], end| {
+        let mut commands = vec![first];
+        for (number, code) in (1..).zip(all) {
+            commands.push(command(*code, &[]));
+            commands.push(count_in(1, number));
+        }
+        commands.push(command(end, &[]));
+        commands
+    };
+    let results = [
+        EventCommand::VICTORY_HANDLER,
+        EventCommand::ESCAPE_HANDLER,
+        EventCommand::DEFEAT_HANDLER,
+    ];
+    let trades = [EventCommand::TRANSACTION, EventCommand::NO_TRANSACTION];
+    // The commands, and the variable of the branch that runs
+    let cases = [
+        (
+            branches(
+                command(EventCommand::ENEMY_ENCOUNTER, battle),
+                &results,
+                EventCommand::END_BATTLE,
+            ),
+            1,
+        ),
+        (
+            branches(
+                command(EventCommand::OPEN_SHOP, &[0, 0, 0, 0, 1]),
+                &trades,
+                EventCommand::END_SHOP,
+            ),
+            2,
+        ),
+        (vec![command(EventCommand::ENTER_HERO_NAME, &[1, 0, 1])], 0),
+        (vec![command(EventCommand::OPEN_SAVE_MENU, &[])], 0),
+        (vec![command(EventCommand::OPEN_MAIN_MENU, &[])], 0),
+    ];
+    for (number, (mut commands, branch)) in cases.into_iter().enumerate() {
+        // Also from a dark screen
+        if number % 2 == 1 {
+            commands.insert(0, command(EventCommand::ERASE_SCREEN, &[0]));
+            commands.push(command(EventCommand::SHOW_SCREEN, &[0]));
+        }
+        commands.extend([testing::count(9), erase_event()]);
+        let name = format!("app-missing-{number}");
+        let mut session = Session::with_events(&name, &database, commands);
+        for _ in 0..600 {
+            session.pictures(1);
+        }
+        let game = session.game();
+        assert_eq!(game.scenes.current(), SceneKind::Map, "{number}");
+        assert_eq!(game.variables.get(9), 1, "{number}");
+        for variable in 1..=3 {
+            let expected = i32::from(variable == branch);
+            assert_eq!(game.variables.get(variable), expected, "{number}");
+        }
+        assert_eq!(game.party.data.victories, i32::from(number == 0));
+        assert!(!game.transition.is_active() && !game.transition.is_erased_not_active());
+    }
+}
+
+#[test]
+fn encounters_on_the_way_are_won() {
+    let database = database_with_troop();
+    let mut case = Case::new("app-encounter", &database, vec![map_with(vec![])]);
+    case.tree.maps[1].encounter_steps = 2;
+    case.tree.maps[1].encounters = vec![lcf::Encounter { id: 1, troop_id: 1 }];
+    let mut session = Session::new(&case, &["--new-game"]);
+    session.until(SceneKind::Map);
+    for _ in 0..20 {
+        session.hold(Key::RIGHT, 60);
+        session.hold(Key::LEFT, 60);
+    }
+    session.until(SceneKind::Map);
+    let party = &session.game().party.data;
+    assert!(party.battles > 3 && party.battles == party.victories);
+    assert!(party.steps > 20);
+}
+
+#[test]
+fn keys_for_scenes_that_are_missing() {
+    let database = testing::database();
+    let options = &["--new-game", "--test-play"];
+    let case = Case::new("app-keys", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, options);
+    session.until(SceneKind::Map);
+    // Menu, settings, debug menu, save
+    for key in [Key::ESCAPE, Key::F1, Key::F9, Key::F11] {
+        session.hold(key, 2);
+        assert_ne!(session.game().scenes.current(), SceneKind::Map, "{key:?}");
+        session.until(SceneKind::Map);
+    }
+    session.app.request(Request::OpenSettings);
+    session.until(SceneKind::Settings);
+    session.until(SceneKind::Map);
+}
+
+#[test]
+fn game_over_goes_to_the_title() {
+    let database = testing::database();
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    let commands = vec![command(EventCommand::GAME_OVER, &[])];
+    let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+    let mut session = Session::new(&Case::new("app-game-over", &database, vec![map]), &[]);
+    for _ in 0..2 {
+        session.until(SceneKind::Title);
+        session.hold(Key::RETURN, 2);
+        session.until(SceneKind::Gameover);
+    }
+    session.until(SceneKind::Title);
+}
+
+#[test]
+fn battle_tests_and_saved_games() {
+    let database = database_with_troop();
+    let maps = vec![map_with(vec![])];
+    let mut case = Case::new("app-battle-test", &database, maps);
+    let mut session = Session::new(&case, &["--battle-test", "1"]);
+    assert!(session.ends());
+
+    case.name = "app-load";
+    let mut session = Session::new(&case, &["--load-game-id", "1"]);
+    session.until(SceneKind::Title);
+    // The list of saved games
+    session.hold(Key::DOWN, 2);
+    session.hold(Key::LSHIFT, 2);
+    session.until(SceneKind::Load);
+    session.until(SceneKind::Title);
+}
+
+#[test]
+fn recorded_keys_play_as_without_the_app() {
+    let database = testing::database();
+    let random = event(1, 8, 3, EventPage::TRIGGER_ACTION, vec![]);
+    let mut map = map_with(vec![random]);
+    map.events[0].pages[0].move_type = EventPage::MOVE_TYPE_RANDOM;
+    map.events[0].pages[0].move_frequency = 8;
+    let case = Case::new("app-replay", &database, vec![map]);
+    let mut keys: Vec<_> = (1..60).map(|frame| (frame, ",RIGHT")).collect();
+    keys.extend((60..200).map(|frame| (frame, if frame % 3 == 0 { ",DOWN" } else { ",LEFT" })));
+    keys.push((400, ""));
+    let keys = recording(&[vec![(0, "")], keys].concat());
+    let folder = TestFolder::new("app-replay-keys");
+    let path = folder.0.join("keys");
+    std::fs::write(&path, keys).unwrap();
+    let options = ["--new-game", "--seed", "5", "--replay-input"];
+    let options = [&options[..], &[path.to_str().unwrap()]].concat();
+
+    let mut session = Session::new(&case, &options);
+    // Some pictures are for two frames
+    session.rate = 50;
+    // The first picture only loads the game
+    session.pictures(1);
+    let mut states = Vec::new();
+    while session.picture() {
+        states.push(save::trace_state(session.game(), true));
+    }
+    assert!(states.len() > 300);
+
+    let game = play::load(&session.app.args);
+    let mut game = game.unwrap_or_else(|(_, error)| panic!("{error}"));
+    let mut expected = Vec::new();
+    play::play(&mut game, 5000, Default::default(), |game, _, _, _| {
+        expected.push(save::trace_state(game, true));
+    });
+    let mut expected = expected.into_iter();
+    for (picture, state) in states.iter().enumerate() {
+        assert!(expected.any(|other| other == *state), "picture {picture}");
+    }
+}
+
+#[test]
+fn a_game_that_is_packed_into_the_app() {
+    let database = testing::database();
+    let case = Case::new("app-packed", &database, vec![map_with(vec![])]);
+    let folder = TestFolder::new(case.name);
+    testing::write_game(&folder.0, &case);
+    let files = ["RPG_RT.ldb", "RPG_RT.lmt", "RPG_RT.ini", "Map0001.lmu"];
+    let files = files.map(|name| {
+        let bytes = std::fs::read(folder.0.join(name)).unwrap();
+        (format!("My game/{name}"), bytes)
+    });
+    let files: Vec<_> = { files.iter() }
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let path = folder.0.join("game.zip");
+    std::fs::write(&path, zip(&files)).unwrap();
+
+    let save = folder.0.to_str().unwrap();
+    let game = format!("apk://{}", path.display());
+    let args = ["--project-path", &game, "--save-path", save, "--new-game"];
+    let args = args.map(String::from).to_vec();
+    let mut app = App::new(args, |path| std::fs::read(path).ok());
+    for picture in 1..200 {
+        assert!(app.next_picture(Duration::from_millis(17 * picture)));
+    }
+    let Stage::Playing(game) = &app.stage else {
+        panic!("no game");
+    };
+    assert_eq!(game.scenes.current(), SceneKind::Map);
+}

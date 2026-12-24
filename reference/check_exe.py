@@ -103,6 +103,23 @@ def logos(names, content=b"XYZ1 and the picture"):
     return ("XYZ", [(name, [(0, content + bytes([index]))]) for index, name in enumerate(names)])
 
 
+def exfont(rng):
+    """The extra font as the resources have it: a BMP without the header of the file."""
+    header = rng.choice([40, 40, 40, 12, 108, 0, 41])
+    depth = rng.choice([8, 8, 8, 4, 1, 24])
+    colors = rng.choice([0, 1, 16, 256, 257, 0xFFFFFFFF])
+    if header == 12:
+        data = struct.pack("<IHHHH", header, 156, 48, 1, depth)
+    else:
+        data = struct.pack("<IiiHHIIiiII", header, 156, 48, 1, depth, 0, 0, 0, 0, colors, 0)
+    data += bytes(rng.randrange(256) for _ in range(rng.choice([0, 3, 40, 2000])))
+    data = data[:rng.choice([len(data)] * 8 + [0, 3, 14, 33])]
+    name = rng.choice(["EXFONT"] * 8 + ["EXFONT2", "exfont", "OTHER"])
+    value = rng.choice([[(1033, data)], [(1033, data)], data])
+    others = rng.choice([[], [(1, b"first")], [("A", b"first")]])
+    return 2, [*others, (name, value)]
+
+
 def random_program(rng):
     names = rng.choice([[], ["LOGO"], ["LOGO1"], ["LOGO2"], ["LOGO1", "LOGO2", "LOGO3"], ["LOGO1", "LOGO3"], ["LOGO", "LOGO2", "LOGO3"],
                         [f"LOGO{number}" for number in range(1, 13)], ["logo1"], ["LOGO1", "OTHER"]])
@@ -117,6 +134,8 @@ def random_program(rng):
         if rng.random() < 0.05:
             version = version.replace(b"\xBD\x04", b"\0\0")
         resources += [(3, [(1, b"icon")]), (16, [(rng.choice([1, 1, 1, 1, 2]), rng.choice([version, [(1033, version)], [(1033, version)]]))])]
+    if rng.random() < 0.4:
+        resources.append(exfont(rng))
     code_size, code = rng.choice(CODE_SIZES), b""
     marks = [(offset, mark) for size, offset, mark in MARKS if size == code_size and rng.random() < 0.7]
     if marks:

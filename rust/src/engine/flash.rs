@@ -1,4 +1,15 @@
-//! One step of a flash: `src/flash.h`.
+//! Flashes of the screen and of characters: `src/flash.h`.
+
+use crate::gfx::color::Color;
+
+/// `MakeColor`: red, green, blue and `level` are from 0 to 31.
+pub fn color(parts: [i32; 3], level: f64) -> Color {
+    if level <= 0.0 {
+        return Color::default();
+    }
+    let [red, green, blue] = parts.map(|part| part.wrapping_mul(8) as u8);
+    Color::new(red, green, blue, (level * 8.0) as i32 as u8)
+}
 
 /// Fades `level` out during the rest of `time_left` frames.
 pub fn update(level: &mut f64, time_left: &mut i32) {

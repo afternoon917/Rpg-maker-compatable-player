@@ -1,9 +1,15 @@
-//! Fading the screen in and out: `src/transition.cpp` without the drawing. It takes time and
-//! random numbers.
+//! Fading the screen in and out: `src/transition.cpp`. It takes time and random numbers. The
+//! drawing is in `view::transition`.
 
-use super::game::Game;
-use super::{flash, screen};
+use super::character;
+use super::flash;
+use super::game::{CharId, Game};
+use super::rand::Rand;
+use super::scene::SceneKind;
+use super::view::transition::{BLOCK, Blocks, TransitionImages};
+use super::view::{self, spriteset_map};
 use crate::gfx::bitmap::Bitmap;
+use crate::gfx::color::Color;
 
 /// `Transition::Type`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,12 +62,14 @@ pub struct Transition {
     pub from_erase: bool,
     /// The screen is black after the transition.
     pub to_erase: bool,
+    /// Red, green and blue, up to 31
+    pub flash_color: [i32; 3],
     pub flash_power: i32,
     pub flash_level: f64,
     pub flash_iterations: i32,
     pub flash_duration: i32,
     pub flash_time_left: i32,
-    /// `screen2` exists: the first frame was done.
+    /// The first frame was done: the transition is visible.
     pub started: bool,
 }
 
@@ -73,6 +81,7 @@ impl Default for Transition {
             total_frames: 0,
             from_erase: false,
             to_erase: false,
+            flash_color: [0; 3],
             flash_power: 0,
             flash_level: 0.0,
             flash_iterations: 0,
@@ -192,56 +201,119 @@ fn init(game: &mut Game, kind: Type, duration: Option<i32>, erase: bool) {
         return;
     }
     transition.total_frames = duration.unwrap_or(default);
+    game.view.transition = TransitionImages {
+        // What the player sees now
+        screen1: (!erase).then(|| game.view.screen().cloned()).flatten(),
+        ..Default::default()
+    };
     // Only waits
     if kind == Type::None {
         return;
     }
     transition.to_erase = erase;
-    draw_random_numbers(game);
+    set_attributes(game);
 }
 
-/// `SetAttributesTransitions`. M3 keeps what is made with the numbers here.
-fn draw_random_numbers(game: &mut Game) {
-    /// Size of a block in pixels
-    const BLOCK: i32 = 4;
-    let pixels = (game.env.screen_width).saturating_mul(game.env.screen_height);
-    let width = game.env.screen_width / BLOCK;
-    let height = game.env.screen_height / BLOCK;
-    // `PortableShuffle` takes the number for each position but the first. The range does not
-    // matter for how many are taken.
-    let mut shuffle = |count: i32| {
-        for _ in 1..count {
-            game.rand.next_u32();
-        }
-    };
+/// `SetAttributesTransitions`: what a kind needs, with its random numbers
+fn set_attributes(game: &mut Game) {
+    let (width, height) = (game.env.screen_width, game.env.screen_height);
     match game.transition.kind {
-        // A rest of the width counts too
-        Type::RandomBlocks => shuffle(pixels / (BLOCK * BLOCK)),
-        Type::RandomBlocksDown | Type::RandomBlocksUp => {
-            const LENGTH: i32 = 10;
-            for row in 0..height - 1 {
-                let end = if row < LENGTH {
-                    2 * row + 1
-                } else if row <= height - LENGTH {
-                    row + LENGTH
-                } else {
-                    (row + height) / 2
-                };
-                shuffle((end - row) * width);
-            }
+        kind @ (Type::RandomBlocks | Type::RandomBlocksDown | Type::RandomBlocksUp) => {
+            let order = random_blocks(&mut game.rand, kind, width, height);
+            game.view.transition.blocks = Blocks::new(width, height, order);
+        }
+        Type::ZoomIn | Type::ZoomOut => {
+            let map = game.view.map.as_ref();
+            let map = map.filter(|_| game.scenes.shown == SceneKind::Map);
+            game.view.transition.zoom_position = match map {
+                Some(map) => {
+                    let (map_x, map_y) = map.render_offset();
+                    let x = character::screen_x(game, CharId::Player).wrapping_add(map_x);
+                    let y = character::screen_y(game, CharId::Player, true).wrapping_add(map_y);
+                    (x.min(width).max(0), (y - 8).min(height).max(0))
+                }
+                None => (width / 2, height / 2),
+            };
         }
         Type::MosaicIn | Type::MosaicOut => {
-            for frame in 0..game.transition.total_frames {
-                game.rand.number(0, frame);
-            }
+            let frames = 0..game.transition.total_frames;
+            let offsets = frames.map(|frame| game.rand.number(0, frame));
+            game.view.transition.mosaic_offsets = offsets.collect();
         }
         _ => {}
     }
 }
 
-/// `PrependFlashes`: the start of a battle. The colour is for the drawing (M3).
-pub fn prepend_flashes(game: &mut Game, power: i32, duration: i32, iterations: i32) {
+/// The order in which the blocks of the screen appear
+fn random_blocks(rand: &mut Rand, kind: Type, width: i32, height: i32) -> Vec<u32> {
+    let count = width.saturating_mul(height) / (BLOCK * BLOCK);
+    let mut blocks: Vec<u32> = (0..count.max(0) as u32).collect();
+    if kind == Type::RandomBlocks {
+        shuffle(rand, &mut blocks);
+        return blocks;
+    }
+    /// How many rows are mixed with each other
+    const LENGTH: i32 = 10;
+    let (columns, rows) = ((width / BLOCK) as usize, height / BLOCK);
+    for row in 0..rows - 1 {
+        let end = if row < LENGTH {
+            2 * row + 1
+        } else if row <= rows - LENGTH {
+            row + LENGTH
+        } else {
+            (row + rows) / 2
+        };
+        // Only a screen of a few rows is too short for that
+        let end = (end as usize * columns).min(blocks.len());
+        let blocks = &mut blocks[row as usize * columns..end.max(row as usize * columns)];
+        shuffle(rand, blocks);
+        let start = if row % 2 == 0 { 0 } else { 2 };
+        let first = if row > rows * 2 / 3 { 4 } else { 1 };
+        if let Some(blocks) = blocks.get_mut(start..) {
+            partial_sort(blocks, first);
+        }
+    }
+    if kind == Type::RandomBlocksUp {
+        // The original does the same with the list and the order turned around
+        for block in &mut blocks {
+            *block = count as u32 - 1 - *block;
+        }
+    }
+    blocks
+}
+
+/// `PortableShuffle`
+fn shuffle(rand: &mut Rand, list: &mut [u32]) {
+    for index in (1..list.len()).rev() {
+        list.swap(index, rand.next_u32() as usize % (index + 1));
+    }
+}
+
+/// `std::partial_sort`: puts the smallest `count` numbers to the start, in order. The standard
+/// does not say how the others are left, but all libraries do it like this.
+fn partial_sort(list: &mut [u32], count: usize) {
+    let (first, others) = list.split_at_mut(count.min(list.len()));
+    first.sort_unstable();
+    for other in others {
+        if let Some(largest) = first.last_mut()
+            && *other < *largest
+        {
+            std::mem::swap(other, largest);
+            first.sort_unstable();
+        }
+    }
+}
+
+/// `PrependFlashes`: the start of a battle.
+pub fn prepend_flashes(
+    game: &mut Game,
+    color: [i32; 3],
+    power: i32,
+    duration: i32,
+    iterations: i32,
+) {
     let transition = &mut game.transition;
+    transition.flash_color = color;
     transition.flash_power = power;
     transition.flash_level = 0.0;
     transition.flash_time_left = 0;
@@ -249,21 +321,34 @@ pub fn prepend_flashes(game: &mut Game, power: i32, duration: i32, iterations: i
     transition.flash_iterations = iterations.max(1);
 }
 
-/// One frame. The first one draws the screen before and after for itself, and with that the
-/// numbers of the weather.
+/// One frame. The first one makes the pictures before and after the transition.
 pub fn update(game: &mut Game) {
     if !game.transition.is_active() {
         return;
     }
-    if game.transition.kind != Type::None && !game.transition.started {
-        game.transition.started = true;
-        // M3 keeps these pictures
+    let is_first = !std::mem::replace(&mut game.transition.started, true);
+    if game.transition.kind != Type::None && is_first {
+        if game.scenes.shown == SceneKind::Map {
+            // `UpdateGraphics` of the scene
+            spriteset_map::update(game);
+        }
         let (width, height) = (game.env.screen_width, game.env.screen_height);
-        if Bitmap::new(width, height, false).is_none() {
+        let scene = view::draw_scene(game);
+        if scene.is_none() {
             game.error(format_args!("Couldn't create {width}x{height} image."));
             return;
         }
-        screen::create_weather_overlay(game);
+        let images = &mut game.view.transition;
+        if game.transition.to_erase {
+            images.screen1 = scene;
+            // Without transparency it is faster
+            images.screen2 = Bitmap::new(width, height, false).map(|mut black| {
+                black.fill(Color::new(0, 0, 0, 255));
+                black
+            });
+        } else {
+            images.screen2 = scene;
+        }
     }
     let transition = &mut game.transition;
     if transition.flash_iterations > 0 {

@@ -151,29 +151,59 @@ drawing library, has other code than for a PC.
 | SwitchFlip | 3.2 | 3.4 | 0.94x |
 | SwitchSetRange | 1340.0 | 7.3 | 182.31x |
 | SwitchFlipRange | 1493.6 | 19.8 | 75.36x |
-| ComputeImageOpacity | 11791.9 | 11202.4 | 1.05x |
-| ComputeImageOpacityChipset | 89204.8 | 36207.5 | 2.46x |
-| Create | 5021.4 | 4982.2 | 1.01x |
-| Blit | 11400.2 | 7024.0 | 1.62x |
-| BlitFast | 6372.2 | 6090.6 | 1.05x |
-| TiledBlit | 134.4 | 130.2 | 1.03x |
-| TiledBlitOffset | 2075.1 | 1375.8 | 1.51x |
-| Fill | 5000.2 | 4963.0 | 1.01x |
-| FillRectOpaque | 21510.5 | 5170.1 | 4.16x |
-| Clear | 4976.6 | 4963.3 | 1.00x |
-| ClearRect | 4992.1 | 5416.3 | 0.92x |
-| BlitMixed | 42320.2 | 45444.4 | 0.93x |
-| BlitMixedHalf | 58976.2 | 73348.1 | 0.80x |
-| BlitMixedSplit | 164598.8 | 46747.8 | 3.52x |
-| BlitSprite | 15168.9 | 9186.6 | 1.65x |
-| BlitSpriteHalf | 31992.3 | 52536.0 | 0.61x |
-| TiledBlitMixed | 57808.9 | 56017.5 | 1.03x |
-| FillRectHalf | 21557.2 | 24974.2 | 0.86x |
+| ComputeImageOpacity | 12087.1 | 12731.4 | 0.95x |
+| ComputeImageOpacityChipset | 86704.6 | 36410.5 | 2.38x |
+| Create | 5054.5 | 5017.1 | 1.01x |
+| Blit | 11754.0 | 7237.6 | 1.62x |
+| BlitFast | 6404.7 | 6067.0 | 1.06x |
+| TiledBlit | 135.7 | 349.9 | 0.39x |
+| TiledBlitOffset | 2050.9 | 2124.0 | 0.97x |
+| StretchBlitRect | 41668.6 | 55301.7 | 0.75x |
+| FlipBlit | 40740.2 | 19520.3 | 2.09x |
+| WaverBlit | 77943.0 | 47307.6 | 1.65x |
+| HueChangeBlit | 418063.2 | 40128.7 | 10.42x |
+| ToneBlit | 53411.7 | 21177.6 | 2.52x |
+| BlendBlit | 168360.0 | 108774.6 | 1.55x |
+| Flip | 38810.6 | 10122.9 | 3.83x |
+| MaskedBlit | 207021.4 | 12018.5 | 17.23x |
+| MaskedColorBlit | 158049.1 | 13679.5 | 11.55x |
+| Blit2x | 26982.5 | 25956.6 | 1.04x |
+| Fill | 5023.3 | 4990.1 | 1.01x |
+| FillRectOpaque | 21644.4 | 5706.2 | 3.79x |
+| Clear | 4995.5 | 4980.9 | 1.00x |
+| ClearRect | 5021.9 | 5115.4 | 0.98x |
+| BlitMixed | 41799.0 | 46269.7 | 0.90x |
+| BlitMixedHalf | 59132.5 | 69210.5 | 0.85x |
+| BlitMixedSplit | 164298.8 | 50191.7 | 3.27x |
+| BlitSprite | 15127.6 | 8720.2 | 1.73x |
+| BlitSpriteHalf | 32371.2 | 27336.7 | 1.18x |
+| TiledBlitMixed | 59317.4 | 57839.5 | 1.03x |
+| BlitTiles | 27644.7 | 18873.5 | 1.46x |
+| BlitFastTiles | 20008.8 | 12705.6 | 1.57x |
+| ZoomMixed | 59560.1 | 73979.9 | 0.81x |
+| ZoomMixedHalf | 71638.0 | 100040.7 | 0.72x |
+| ZoomSprite | 35460.6 | 46496.9 | 0.76x |
+| RotateMixed | 122671.3 | 98219.4 | 1.25x |
+| RotateSpriteHalf | 164124.8 | 114690.3 | 1.43x |
+| WaverMixed | 51403.5 | 69062.4 | 0.74x |
+| FlipMixed | 60748.5 | 57794.9 | 1.05x |
+| ToneMixed | 264951.7 | 175508.7 | 1.51x |
+| ToneMixedGray | 643325.4 | 397026.6 | 1.62x |
+| ToneSprite | 231252.0 | 55886.6 | 4.14x |
+| ToneSpriteOnlyGray | 327145.8 | 246984.5 | 1.32x |
+| ToneScreen | 602427.0 | 350237.9 | 1.72x |
+| BlendMixed | 111369.3 | 146944.0 | 0.76x |
+| HueChangeMixed | 690078.0 | 802511.1 | 0.86x |
+| MaskedGlyphs | 91852.9 | 258393.9 | 0.36x |
+| FillRectHalf | 21567.6 | 25393.1 | 0.85x |
 
 - Ranges of switches: the original stores each switch in one bit and changes them one by
   one, the port in one byte. Games rarely change many switches at once.
-- `BlitSpriteHalf`, `BlitMixedHalf`: the original's library does not calculate the
-  invisible parts of a half transparent picture.
+- The rows from `ComputeImageOpacity` on are from a later run than those above, when all of
+  drawing was ported.
+- The port is slower mainly with single glyphs (`MaskedGlyphs`), one small tile (`TiledBlit`, some
+  hundred nanoseconds) and enlarged pictures (`Zoom...`). Whole texts, maps and frames
+  are faster, see below.
 
 Processor time of the whole `headless` program in milliseconds, median of 9 runs:
 
@@ -189,8 +219,8 @@ Processor time of the whole `headless` program in milliseconds, median of 9 runs
 
 ## Updating a map
 
-Time to update one frame in microseconds, without drawing, because the port does not draw
-yet. Both programs ran the same generated games with the same keys and random numbers
+Time to update one frame in microseconds, without drawing, because the port did not draw
+when this was measured. Both programs ran the same generated games with the same keys and random numbers
 (`headless play --timing`) and gave the same states in every frame. The original is built
 with clang 18 and `-O2` as above. A copy of it was changed for this: it takes the time
 before and after the update, skips the drawing, and leaves out the time in which the
@@ -236,12 +266,26 @@ What the numbers do not say:
 
 - They come from a shared cloud machine (x86-64), not from a phone. They are elapsed time,
   so other work on the machine counts: single runs took almost three times as long.
-- A frame of the original mostly consists of drawing: 50 to 160 microseconds in most of
-  these games, 760 to 1580 with the pictures. A whole frame will become only a little
-  faster until the port draws, and nothing is known yet about how fast it draws.
-- Drawing also fills the cache, so the update after it is slower. The original needs up to
-  twice as long for the pictures then. The port will slow down as well.
-- In a frame that loads a map the port is slower, usually 0.3 to 0.7 milliseconds against
-  0.05 to 0.3. It reads whole image files there to know their size. The original reads
-  them too, in 3 to 6 milliseconds, but that is left out as work on images.
+- This is the update alone, measured before the port could draw. Drawing fills the cache of the
+  processor, so an update after it is slower. Whole frames are below.
 - The games are generated for this test. Real games mix all of these.
+
+## Whole frames
+
+Processor time of a frame in microseconds, update and picture (`headless play --timing`). The
+original is unchanged and built with clang 18 and `-O2`. Both programs played the same recorded
+walks in turn, three times; of each frame the fastest of the three counts. Only frames of the map.
+
+| Walks | frames | original | port | faster | median of the walks |
+|---|---:|---:|---:|---:|---:|
+| 46 of the set `maps` | 38145 | 244.6 | 86.3 | 2.83x | 1.28x |
+| 30 of the random games | 42721 | 652.7 | 403.7 | 1.62x | 1.54x |
+| 96 of the random games for drawing | 85353 | 250.6 | 154.6 | 1.62x | 1.46x |
+
+- The port was faster on average in every walk, by 1.03x at least. The first row is high because of
+  one map whose events never wait: 22.6 milliseconds against 4.6. Look at the median.
+- Single frames can be a little slower: while a map without pictures fades in, 53 against 60.
+- A frame that loads a map takes 1 to 3 milliseconds, about half the time of the original.
+- Most of the time goes to blending rows of pixels: half transparent pictures, the tint of the whole
+  screen, and flashes. An ordinary map takes 35 to 60 microseconds.
+- All of this is from a shared cloud machine (x86-64). The phone was not measured.

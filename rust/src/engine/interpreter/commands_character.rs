@@ -6,6 +6,7 @@ use super::{get_character, original_event_id};
 use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{CharId, Game, InterpreterId};
 use crate::engine::vehicle::VehicleType;
+use crate::engine::view::spriteset_map;
 use crate::engine::{character, map, output, player};
 use crate::lcf::MoveRoute;
 
@@ -168,6 +169,10 @@ pub fn command_trade_event_locations(game: &mut Game, id: InterpreterId, com: &C
             continue;
         }
         character::move_to(game, character, map_id_to, x, y);
+    }
+    if game.map_id() != map_id {
+        // The original keeps the old tiles and draws events that are freed
+        spriteset_map::refresh(game);
     }
     true
 }

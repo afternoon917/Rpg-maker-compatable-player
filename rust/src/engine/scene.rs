@@ -9,7 +9,8 @@ use super::scene_logo::{self, SceneLogo};
 use super::scene_map::{self, SceneMap, TeleportParams};
 use super::scene_title::{self, SceneTitle};
 use super::transition::{self, Type};
-use super::{output, program};
+use super::view::list::{self, List};
+use super::{missing_scene, output, program};
 
 /// `kReturnTitleDelayFrames` and `kStartGameDelayFrames`
 const RETURN_TITLE_DELAY: i32 = 20;
@@ -78,7 +79,7 @@ impl SceneKind {
 
     /// Later stages port the others. [`push`] notes one of them in `report.missing_scene`, and
     /// the program ends after that frame.
-    fn is_ported(self) -> bool {
+    pub fn is_ported(self) -> bool {
         matches!(
             self,
             SceneKind::Null
@@ -132,6 +133,8 @@ pub enum Continuation {
 /// One scene of the stack.
 #[derive(Debug, Default)]
 pub struct SceneEntry {
+    /// What it draws, while another scene is shown
+    pub list: List,
     pub kind: SceneKind,
     /// Tells a logo from the next logo. The original compares pointers.
     pub number: u32,
@@ -160,10 +163,12 @@ pub struct Scenes {
     /// original. For `start`, `continue_` and `transition_in` it is the previous scene, and
     /// what is drawn belongs to it.
     pub shown: SceneKind,
+    /// `SceneEntry::number` of this scene
+    pub shown_number: u32,
     /// `SceneEntry::number` of the next one
     next_number: u32,
     /// Logos after the one of EasyRPG; see `GameSetup`
-    pub extra_logos: usize,
+    pub extra_logos: Vec<Vec<u8>>,
     pub logo: SceneLogo,
     pub title: SceneTitle,
     pub language: SceneLanguage,
@@ -222,7 +227,7 @@ pub fn push(game: &mut Game, kind: SceneKind) {
         ));
         return;
     }
-    if !kind.is_ported() {
+    if !kind.is_ported() && !game.start.skip_missing_scenes {
         game.report.missing_scene.get_or_insert(kind.name());
     }
     let scenes = &mut game.scenes;
@@ -269,17 +274,37 @@ pub fn pop_until(game: &mut Game, kind: SceneKind) {
     game.scenes.push_pop_operation = Some(PushPopOperation::Popped);
 }
 
+/// What the scene has is still drawn until the next scene is shown. `list::change_scene`
+/// removes it then.
 fn remove_top(game: &mut Game) {
-    let removed = game.scenes.stack.pop();
-    if removed.is_some_and(|entry| entry.kind == SceneKind::Map) {
-        // The window belongs to the scene
-        game.message.window = None;
+    game.scenes.stack.pop();
+}
+
+/// `SelectLanguage` for `startup_language`. M6: loads the texts if they are there.
+fn warn_of_missing_language(game: &Game) {
+    let Some(language) = &game.start.language else {
+        return;
+    };
+    let env = &game.env;
+    if !env.has_language_folder {
+        output::warning(format_args!(
+            "Cannot load translation. 'Language' folder does not exist"
+        ));
+    } else if !env
+        .languages
+        .iter()
+        .any(|other| other.folder.eq_ignore_ascii_case(language))
+    {
+        output::warning(format_args!(
+            "Translation for '{language}' does not appear to exist"
+        ));
     }
 }
 
 /// `PushTitleScene(true)`, from the logo.
 pub fn replace_with_title(game: &mut Game) {
-    // `startup_language` and the choice of a language on the first start
+    warn_of_missing_language(game);
+    // The choice of a language on the first start
     if scene_language::is_wanted_at_start(game) {
         replace(game, SceneKind::Language);
     } else {
@@ -383,7 +408,7 @@ fn start(game: &mut Game, kind: SceneKind) {
         SceneKind::Title => scene_title::start(game),
         SceneKind::Language => scene_language::start(game),
         SceneKind::Map => scene_map::start(game),
-        _ => {}
+        _ => missing_scene::start(kind),
     }
 }
 
@@ -400,6 +425,7 @@ pub fn update(game: &mut Game) {
     match game.scenes.current() {
         SceneKind::Logo => scene_logo::update(game),
         SceneKind::Map => scene_map::update(game),
+        kind if !kind.is_ported() => missing_scene::update(game, kind),
         kind => {
             if game.input.is_triggered(Button::SettingsMenu)
                 && !game.scenes.contains(SceneKind::Settings)
@@ -477,7 +503,7 @@ pub fn main_function(game: &mut Game) {
 
 /// The first frame of a scene after it was pushed or came back.
 fn set_up(game: &mut Game, this: SceneKind) {
-    let previous = std::mem::replace(&mut game.scenes.shown, this);
+    let previous = list::change_scene(game);
     let operation = game.scenes.push_pop_operation.take();
     let entry = game.scenes.entry_mut(this);
     let initialized = entry.is_some_and(|entry| std::mem::replace(&mut entry.initialized, true));

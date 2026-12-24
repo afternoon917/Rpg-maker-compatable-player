@@ -1,13 +1,15 @@
 //! From the start of the program to the end of a frame: `src/player.cpp`.
 
 use super::actors::Actors;
-use super::env::FPS;
+use super::env::{FPS, SCREEN_SIZE};
 use super::game::Game;
 use super::input::{self, Button};
 use super::map::Map;
 use super::scene::{self, SceneEntry, SceneKind};
 use super::variables::Op;
-use super::{actors, output, party, player, screen, system, transition};
+use super::view::list;
+use super::view::{self, message_overlay, quit_window};
+use super::{actors, output, party, player, system, transition};
 use crate::lcf::{self, Item};
 use crate::setup::GameSetup;
 
@@ -27,6 +29,9 @@ pub struct StartOptions {
     pub language: Option<String>,
     /// `--battle-test`: a battle in place of the title
     pub battle_test: Option<BattleTest>,
+    /// Scenes that are not ported yet are left at once, see `missing_scene`. Without this the
+    /// program ends there, so that it is noticed.
+    pub skip_missing_scenes: bool,
 }
 
 /// `Game_Battle::battle_test`
@@ -50,7 +55,13 @@ pub fn start(setup: GameSetup, options: StartOptions, seed: i32) -> Game {
     // The one at the bottom does nothing. Coming to it ends the program
     game.scenes.stack.push(SceneEntry::default());
     scene::push(&mut game, SceneKind::Logo);
-    game.scenes.shown = SceneKind::Logo;
+    // The original learns the size of the game when it reads it, after the first frame
+    let env = &mut game.env;
+    game.scenes.logo.game_size = Some((env.screen_width, env.screen_height));
+    (env.screen_width, env.screen_height) = SCREEN_SIZE;
+    view::start(&mut game);
+    message_overlay::start(&mut game, setup.messages);
+    list::change_scene(&mut game);
     game
 }
 
@@ -69,20 +80,30 @@ pub enum Frame {
     Over,
 }
 
-/// One frame (`MainLoop`).
+/// One frame with its picture (`MainLoop`).
 pub fn main_loop(game: &mut Game) -> Frame {
+    let frame = next_frame(game);
+    if frame != Frame::Error {
+        view::draw(game);
+    }
+    frame
+}
+
+/// One frame without its picture. The app draws only the last of several frames.
+pub fn next_frame(game: &mut Game) -> Frame {
+    game.images.next_frame();
     // `UpdateInput`
     if game.objects_ready {
         game.reset_flag |= game.quit_time_left <= 0;
+    }
+    if game.input.is_triggered(Button::ShowLog) {
+        message_overlay::toggle_all(game);
     }
     scene::main_function(game);
     if game.report.error.is_some() {
         return Frame::Error;
     }
-    // `Draw`
-    if !game.transition.is_active() && !game.transition.is_erased_not_active() {
-        screen::create_weather_overlay(game);
-    }
+    message_overlay::update(game);
     if game.report.missing_scene.is_some() {
         return Frame::MissingScene;
     }
@@ -132,8 +153,10 @@ fn update_quit(game: &mut Game) {
         || !game.input.is_pressed(Button::Reset)
     {
         game.quit_time_left = quit_time(game);
+        quit_window::update(game, None);
     } else {
         game.quit_time_left = (game.quit_time_left - 1).max(0);
+        quit_window::update(game, Some(game.quit_time_left));
     }
 }
 
@@ -144,6 +167,19 @@ fn quit_time(game: &Game) -> i32 {
 /// `Player::ResetGameObjects`: everything as before a new game. Limits that came from
 /// `RPG_RT.exe` are lost then, as in the original.
 pub fn reset_game_objects(game: &mut Game) {
+    init_game_objects(game);
+    system::reload_system_graphic(game);
+    // `RuntimePatches::OnResetGameObjects`. The rest of this patch comes in M6
+    if game.env.config.patch_powermode != 0 {
+        game.env.config.new_game = true;
+        const HAS_SAVEGAME: i32 = 1;
+        let has_savegame = i32::from(game.has_savegame);
+        game.variables.op(HAS_SAVEGAME, Op::Set, has_savegame);
+    }
+}
+
+/// The objects themselves, without loading a file
+pub(super) fn init_game_objects(game: &mut Game) {
     game.env.constants = Default::default();
     let env = &game.env;
     game.switches = Default::default();
@@ -157,23 +193,21 @@ pub fn reset_game_objects(game: &mut Game) {
     game.actors = Actors::new(env);
     let parallax = std::mem::take(&mut game.map.parallax);
     game.map = Map::new(env);
-    game.map.parallax = parallax.without_spriteset();
+    game.map.parallax = parallax;
     game.system = Default::default();
     game.targets = Default::default();
     game.party = Default::default();
     game.player = Default::default();
     game.quit_time_left = quit_time(game);
-    // `RuntimePatches::OnResetGameObjects`. The rest of this patch comes in M6
-    if game.env.config.patch_powermode != 0 {
-        game.env.config.new_game = true;
-        const HAS_SAVEGAME: i32 = 1;
-        let has_savegame = i32::from(game.has_savegame);
-        game.variables.op(HAS_SAVEGAME, Op::Set, has_savegame);
-    }
+    view::reset_game_objects(game);
 }
 
 /// The end of `Player::CreateGameObjects`. What comes before it is `setup::load`.
 pub fn create_game_objects(game: &mut Game) {
+    message_overlay::add_messages_of_setup(game);
+    if let Some((width, height)) = game.scenes.logo.game_size.take() {
+        (game.env.screen_width, game.env.screen_height) = (width, height);
+    }
     // The objects are still made with the limits of the engine
     let constants = game.env.constants.clone();
     reset_game_objects(game);

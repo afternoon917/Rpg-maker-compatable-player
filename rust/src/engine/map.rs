@@ -16,6 +16,7 @@ use super::map_data::*;
 use super::parallax::{self, Parallax};
 use super::variables::Op;
 use super::vehicle::{self, Vehicle, VehicleType};
+use super::view::spriteset_map;
 use super::{character, message, output, party, passability, pictures, player, screen, system};
 use crate::lcf::{self, Chipset, EventPage, MapInfo, SaveMapInfo, SavePanorama, TreeMap};
 
@@ -886,20 +887,35 @@ pub fn play_bgm(game: &mut Game) {
     }
 }
 
+/// `GetChipsetName`, empty without a chipset
+pub fn chipset_name(game: &Game) -> &str {
+    chipset(game).map_or("", |chipset| &chipset.chipset_name)
+}
+
 /// Shows another tile in the place of a tile of the lower layer.
 pub fn substitute_down(game: &mut Game, old_id: i32, new_id: i32) {
-    substitute(&mut game.map.info.lower_tiles, old_id, new_id);
+    substitute(game, 0, old_id, new_id);
 }
 
 pub fn substitute_up(game: &mut Game, old_id: i32, new_id: i32) {
-    substitute(&mut game.map.info.upper_tiles, old_id, new_id);
+    substitute(game, 1, old_id, new_id);
 }
 
-fn substitute(tiles: &mut [u8], old_id: i32, new_id: i32) {
+fn substitute(game: &mut Game, layer: usize, old_id: i32, new_id: i32) {
+    let info = &mut game.map.info;
+    let tiles = match layer {
+        0 => &mut info.lower_tiles,
+        _ => &mut info.upper_tiles,
+    };
+    let mut has_changed = false;
     for tile in tiles {
         if i32::from(*tile) == old_id {
             *tile = new_id as u8;
+            has_changed = true;
         }
+    }
+    if has_changed {
+        spriteset_map::on_substitute(game, layer);
     }
 }
 

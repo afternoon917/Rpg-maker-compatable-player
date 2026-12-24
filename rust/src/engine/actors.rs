@@ -676,9 +676,17 @@ impl Actor {
             },
         };
         for learn in skills {
-            if (min_level..=max_level).contains(&learn.level) {
-                self.add_skill(env, learn.skill_id, lines.as_deref_mut());
+            if !(min_level..=max_level).contains(&learn.level) {
+                continue;
             }
+            if lcf::element(&env.db.skills, learn.skill_id).is_none() {
+                output::debug(format_args!(
+                    "Actor {}: Level up (level={}). Ignoring invalid skill {}",
+                    self.data.id, learn.level, learn.skill_id
+                ));
+                continue;
+            }
+            self.add_skill(env, learn.skill_id, lines.as_deref_mut());
         }
     }
 
@@ -900,11 +908,23 @@ impl Actor {
             }
             index += 1;
         }
-        self.data.status.truncate(env.db.states.len());
-        if self.level() < 0 {
-            self.set_level(env, 1);
-        } else if self.level() > self.max_level(env) {
-            self.set_level(env, self.max_level(env));
+        let (count, limit) = (self.data.status.len(), env.db.states.len());
+        if count > limit {
+            output::warning(format_args!(
+                "Actor {}: State array contains invalid states ({count} > {limit})",
+                self.data.id
+            ));
+            self.data.status.truncate(limit);
+        }
+        let (level, limit) = (self.level(), self.max_level(env));
+        // Some games have the level 0 on purpose
+        if level < 0 || level > limit {
+            let valid = if level < 0 { 1 } else { limit };
+            output::warning(format_args!(
+                "Actor {}: Invalid level {level}, changed to {valid}",
+                self.data.id
+            ));
+            self.set_level(env, valid);
         }
         self.reset_equipment_states(env, false);
     }

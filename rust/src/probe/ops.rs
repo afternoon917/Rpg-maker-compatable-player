@@ -6,13 +6,16 @@
 use std::io::Read;
 
 use super::{Failure, Outcome, fnv1a};
-use crate::engine::output;
+use crate::engine::output::{self, Level};
 use crate::engine::rand::Rand;
 use crate::engine::switches::Switches;
 use crate::engine::variables::{Op, Variables};
-use crate::gfx::bitmap::{Bitmap, Color};
+use crate::gfx::bitmap::{Bitmap, Flags};
+use crate::gfx::color::{Color, Tone};
+use crate::gfx::mask::AlphaMask;
 use crate::gfx::opacity::Opacity;
 use crate::gfx::rect::Rect;
+use crate::gfx::transform::Effects;
 
 pub fn run(args: &[String]) -> Outcome {
     let run = match args {
@@ -25,7 +28,16 @@ pub fn run(args: &[String]) -> Outcome {
             return Err(Failure::Usage(usage.to_owned()));
         }
     };
-    output::set_callback(|_, message| println!("log {message}"));
+    output::set_callback(if args[0] == "blit" {
+        // Without what libpng says about small mistakes in images
+        |level, message| {
+            if level != Level::Debug {
+                println!("log {message}");
+            }
+        }
+    } else {
+        |_, message| println!("log {message}")
+    });
     let mut script = String::new();
     std::io::stdin().read_to_string(&mut script)?;
     run(&script)
@@ -49,6 +61,18 @@ impl<'a> Line<'a> {
 
     fn int(&mut self) -> Parsed<i32> {
         self.word()?.parse().map_err(|_| wrong())
+    }
+
+    fn double(&mut self) -> Parsed<f64> {
+        self.word()?.parse().map_err(|_| wrong())
+    }
+
+    fn point(&mut self) -> Parsed<(i32, i32)> {
+        Ok((self.int()?, self.int()?))
+    }
+
+    fn doubles(&mut self) -> Parsed<(f64, f64)> {
+        Ok((self.double()?, self.double()?))
     }
 
     fn flag(&mut self) -> Parsed<bool> {
@@ -79,6 +103,25 @@ impl<'a> Line<'a> {
 
     fn opacity(&mut self) -> Parsed<Opacity> {
         Ok(Opacity::split(self.int()?, self.int()?, self.int()?))
+    }
+
+    fn tone(&mut self) -> Parsed<Tone> {
+        Ok(Tone::new(
+            self.int()?,
+            self.int()?,
+            self.int()?,
+            self.int()?,
+        ))
+    }
+
+    fn flags(&mut self) -> Parsed<Flags> {
+        let flags = self.int()?;
+        Ok(Flags {
+            system: flags & 1 << 1 != 0,
+            chipset: flags & 1 << 2 != 0,
+            keep_system_background: flags & 1 << 3 != 0,
+            read_only: flags & 1 << 16 != 0,
+        })
     }
 
     fn op(&mut self) -> Parsed<Op> {
@@ -344,60 +387,219 @@ fn rectangles(line: &mut Line) -> Outcome {
     Ok(())
 }
 
+fn pixel_hash(bitmap: &Bitmap) -> u64 {
+    let bytes: Vec<u8> = bitmap
+        .pixels()
+        .iter()
+        .flat_map(|p| p.to_le_bytes())
+        .collect();
+    fnv1a(&bytes)
+}
+
+fn color_text(color: Color) -> String {
+    let Color {
+        red,
+        green,
+        blue,
+        alpha,
+    } = color;
+    format!("{red} {green} {blue} {alpha}")
+}
+
+/// What `check_pixels` found out.
+fn checked_text(bitmap: &Bitmap, flags: Flags) -> String {
+    let tiles = |size: i32| {
+        0..if flags.chipset {
+            size / Bitmap::TILE_SIZE
+        } else {
+            0
+        }
+    };
+    let tiles: String = tiles(bitmap.height())
+        .flat_map(|y| tiles(bitmap.width()).map(move |x| (x, y)))
+        .map(|(x, y)| (bitmap.tile_opacity(x, y) as i32).to_string())
+        .collect();
+    format!(
+        "{} {} {} {tiles}",
+        color_text(bitmap.background_color()),
+        color_text(bitmap.shadow_color()),
+        bitmap.image_opacity() as i32
+    )
+}
+
+/// `load SLOT TRANSPARENT FLAGS FILE`
+fn load(line: &mut Line) -> Parsed<Option<Bitmap>> {
+    let (transparent, flags) = (line.flag()?, line.flags()?);
+    let path = line.words.by_ref().collect::<Vec<_>>().join(" ");
+    let bytes = std::fs::read(&path).map_err(|_| wrong())?;
+    let Some(bitmap) = Bitmap::from_file(&bytes, &path, transparent, flags) else {
+        println!("no image");
+        return Ok(None);
+    };
+    println!(
+        "{} {} {} {} {}\n{:016x}",
+        bitmap.width(),
+        bitmap.height(),
+        bitmap.original_bpp(),
+        bitmap.is_transparent() as i32,
+        checked_text(&bitmap, flags),
+        pixel_hash(&bitmap)
+    );
+    Ok(Some(bitmap))
+}
+
+type Slots = [Option<Bitmap>; 16];
+
 fn blit(script: &str) -> Outcome {
-    let mut bitmaps: [Option<Bitmap>; 16] = Default::default();
+    let mut bitmaps: Slots = Default::default();
     each_line(script, |name, line| {
         if name == "rect" {
             return rectangles(line);
         }
-        let slot = |line: &mut Line| {
-            let slot = line.int()? as usize;
-            if slot < 16 { Ok(slot) } else { Err(wrong()) }
-        };
         let dst_slot = slot(line)?;
-        if name == "new" {
-            let bitmap = Bitmap::new(line.int()?, line.int()?, line.flag()?);
-            let refused = || Failure::Refused("headless ops: refused".to_owned());
-            bitmaps[dst_slot] = Some(bitmap.ok_or_else(refused)?);
-            return Ok(());
+        match name {
+            "new" => {
+                let bitmap = Bitmap::new(line.int()?, line.int()?, line.flag()?);
+                let refused = || Failure::Refused("headless ops: refused".to_owned());
+                bitmaps[dst_slot] = Some(bitmap.ok_or_else(refused)?);
+                return Ok(());
+            }
+            "load" => {
+                bitmaps[dst_slot] = load(line)?;
+                return Ok(());
+            }
+            "part" => {
+                let src = source(&bitmaps, line)?;
+                let part = Bitmap::from_part(src, &line.rect()?, line.flag()?).ok_or_else(wrong)?;
+                println!("{:016x}", pixel_hash(&part));
+                bitmaps[dst_slot] = Some(part);
+                return Ok(());
+            }
+            _ => {}
         }
         // Taken out of its slot, because the source can be in another one
         let mut dst = bitmaps[dst_slot].take().ok_or_else(wrong)?;
-        match name {
-            "opacity" => println!("{}", dst.compute_opacity(&dst.rect()) as i32),
-            "rectopacity" => println!("{}", dst.compute_opacity(&line.rect()?) as i32),
+        let result = match name {
+            "opacity" => Some((dst.compute_opacity(&dst.rect()) as i32).to_string()),
+            "rectopacity" => Some((dst.compute_opacity(&line.rect()?) as i32).to_string()),
             "readonly" => {
                 dst.detect_opacity();
-                println!("{}", dst.image_opacity() as i32);
+                Some((dst.image_opacity() as i32).to_string())
             }
-            "random" => random_pixels(&mut dst, line.word()?, line.int()?)?,
-            "clear" => dst.clear(),
-            "clearrect" => dst.clear_rect(&line.rect()?),
-            "fill" => dst.fill(line.color()?),
-            "fillrect" => dst.fill_rect(&line.rect()?, line.color()?),
-            "blit" | "fast" => {
-                let (x, y) = (line.int()?, line.int()?);
-                let src = bitmaps[slot(line)?].as_ref().ok_or_else(wrong)?;
-                let (rect, opacity) = (line.rect()?, line.opacity()?);
-                if name == "blit" {
-                    dst.blit(x, y, src, &rect, opacity);
-                } else {
-                    dst.blit_fast(x, y, src, &rect, opacity);
-                }
+            "color" => Some(color_text(dst.color_at(line.int()?, line.int()?)) + " "),
+            "check" => {
+                let flags = line.flags()?;
+                dst.check_pixels(flags);
+                Some(checked_text(&dst, flags))
             }
-            "tiled" => {
-                let origin = (line.int()?, line.int()?);
-                let src = bitmaps[slot(line)?].as_ref().ok_or_else(wrong)?;
-                let (src_rect, dst_rect) = (line.rect()?, line.rect()?);
-                dst.tiled_blit(origin, &src_rect, src, &dst_rect, line.opacity()?);
+            _ => {
+                change(name, &mut dst, line, &bitmaps)?;
+                None
             }
-            _ => return Err(wrong()),
-        }
-        if !["opacity", "rectopacity", "readonly"].contains(&name) {
-            let bytes: Vec<u8> = dst.pixels().iter().flat_map(|p| p.to_le_bytes()).collect();
-            println!("{:016x}", fnv1a(&bytes));
-        }
+        };
+        println!(
+            "{}",
+            result.unwrap_or_else(|| format!("{:016x}", pixel_hash(&dst)))
+        );
         bitmaps[dst_slot] = Some(dst);
         Ok(())
     })
+}
+
+fn slot(line: &mut Line) -> Parsed<usize> {
+    let slot = line.int()? as usize;
+    if slot < 16 { Ok(slot) } else { Err(wrong()) }
+}
+
+fn source<'a>(bitmaps: &'a Slots, line: &mut Line) -> Parsed<&'a Bitmap> {
+    bitmaps[slot(line)?].as_ref().ok_or_else(wrong)
+}
+
+/// The operations that change an image.
+fn change(name: &str, dst: &mut Bitmap, line: &mut Line, bitmaps: &Slots) -> Outcome {
+    match name {
+        "random" => random_pixels(dst, line.word()?, line.int()?)?,
+        "clear" => dst.clear(),
+        "clearrect" => dst.clear_rect(&line.rect()?),
+        "fill" => dst.fill(line.color()?),
+        "fillrect" => dst.fill_rect(&line.rect()?, line.color()?),
+        "flip" => dst.flip(line.flag()?, line.flag()?),
+        "tone" => dst.tone(line.tone()?),
+        "blend" => dst.blend(line.color()?),
+        "tiled" => {
+            let origin = line.point()?;
+            let src = source(bitmaps, line)?;
+            let (src_rect, dst_rect) = (line.rect()?, line.rect()?);
+            dst.tiled_blit(origin, &src_rect, src, &dst_rect, line.opacity()?);
+        }
+        "stretch" | "double" => {
+            let dst_rect = line.rect()?;
+            let (src, rect) = (source(bitmaps, line)?, line.rect()?);
+            if name == "stretch" {
+                dst.stretch_blit(&dst_rect, src, &rect, line.opacity()?);
+            } else {
+                dst.blit_2x(&dst_rect, src, &rect);
+            }
+        }
+        "masked" | "maskedfill" => {
+            let dst_rect = line.rect()?;
+            let mask = AlphaMask::from_bitmap(source(bitmaps, line)?);
+            let mask_pos = line.point()?;
+            if name == "maskedfill" {
+                dst.masked_fill(&dst_rect, &mask, mask_pos, line.color()?);
+            } else {
+                let src = source(bitmaps, line)?;
+                dst.masked_blit(&dst_rect, &mask, mask_pos, src, line.point()?);
+            }
+        }
+        "zoom" | "rotate" | "effects" => {
+            let (pos, origin) = (line.point()?, line.point()?);
+            let (src, rect) = (source(bitmaps, line)?, line.rect()?);
+            let (opacity, zoom) = (line.opacity()?, line.doubles()?);
+            if name == "zoom" {
+                dst.zoom_opacity_blit(pos, origin, src, &rect, zoom, opacity);
+                return Ok(());
+            }
+            let angle = line.double()?;
+            if name == "rotate" {
+                dst.rotate_zoom_opacity_blit(pos, origin, src, &rect, angle, zoom, opacity);
+                return Ok(());
+            }
+            let effects = Effects {
+                zoom_x: zoom.0,
+                zoom_y: zoom.1,
+                angle,
+                waver_depth: line.int()?,
+                waver_phase: line.double()?,
+            };
+            dst.effects_blit(pos, origin, src, &rect, opacity, &effects);
+        }
+        _ => {
+            let (x, y) = line.point()?;
+            let (src, rect) = (source(bitmaps, line)?, line.rect()?);
+            if name == "hue" {
+                dst.hue_change_blit(x, y, src, &rect, line.double()?);
+                return Ok(());
+            }
+            let opacity = line.opacity()?;
+            match name {
+                "blit" => dst.blit(x, y, src, &rect, opacity),
+                "fast" => dst.blit_fast(x, y, src, &rect, opacity),
+                "waver" => {
+                    let (zoom, depth) = (line.doubles()?, line.int()?);
+                    dst.waver_blit((x, y), zoom, src, &rect, depth, line.double()?, opacity);
+                }
+                "flipped" => {
+                    dst.flip_blit(x, y, src, &rect, line.flag()?, line.flag()?, opacity);
+                }
+                "mirrored" => {
+                    dst.edge_mirror_blit(x, y, src, &rect, line.flag()?, line.flag()?, opacity);
+                }
+                "tinted" => dst.tone_blit(x, y, src, &rect, line.tone()?, opacity),
+                "blended" => dst.blend_blit(x, y, src, &rect, line.color()?, opacity),
+                _ => return Err(wrong()),
+            }
+        }
+    }
+    Ok(())
 }

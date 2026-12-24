@@ -15,8 +15,9 @@ EasyRPG Player
   The logo and icons (EasyRPG Logo, Logo2) are licensed under CC-BY-SA 4.0.
 
 Built-in fonts of EasyRPG Player
-  rust/src/engine/font/ has lists of their characters and which of them are wide, made by
-  rust/tools/generate_font_widths.py. The pictures of the characters are not in this repository.
+  rust/src/engine/font/ has their characters and pictures in a compact form, the built-in
+  extra font (exfont.png), the pictures of the first scene (logo.png, logo2.png) and the
+  built-in system graphic (system.png), made by rust/tools/generate_fonts.py.
   Baekmuk (baekmuk.bin): Copyright (c) 1986-2002 Kim Jeong-Hwan, Baekmuk license, text below
   Shinonome (shinonome_gothic.bin, shinonome_mincho.bin, rmg2000.bin): Copyright (c)
   1999-2000 Yasuyuki Furukawa and contributors, public domain, with changes for EasyRPG

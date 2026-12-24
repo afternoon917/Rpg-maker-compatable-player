@@ -6,7 +6,7 @@ use super::*;
 
 /// `Show choices` with three options and a branch for cancel. The options add to variable 1,
 /// cancel to variable 2.
-fn choices(cancel_type: i32) -> Vec<EventCommand> {
+pub(super) fn choices(cancel_type: i32) -> Vec<EventCommand> {
     let mut list = vec![command(EventCommand::SHOW_CHOICE, &[cancel_type])];
     for (index, name) in (0..).zip(["Yes", "No way", "Maybe"]) {
         list.push(text_command(
@@ -24,11 +24,11 @@ fn choices(cancel_type: i32) -> Vec<EventCommand> {
     list
 }
 
-fn message(text: &str) -> EventCommand {
+pub(super) fn message(text: &str) -> EventCommand {
     text_command(EventCommand::SHOW_MESSAGE, 0, text, &[])
 }
 
-fn line(text: &str) -> EventCommand {
+pub(super) fn line(text: &str) -> EventCommand {
     text_command(EventCommand::SHOW_MESSAGE_2, 0, text, &[])
 }
 

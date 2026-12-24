@@ -85,7 +85,7 @@ pub fn remove_all(env: &Env, states: &mut [i16], permanent: &PermanentStates) ->
 }
 
 /// `GetSignificantState`: the one that is shown.
-fn significant_state<'a>(env: &'a Env, states: &[i16]) -> Option<&'a lcf::State> {
+pub fn significant_state<'a>(env: &'a Env, states: &[i16]) -> Option<&'a lcf::State> {
     let mut priority = 0;
     let mut significant = None;
     for (state, turns) in env.db.states.iter().zip(states) {

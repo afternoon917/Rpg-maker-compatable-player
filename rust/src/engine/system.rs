@@ -2,7 +2,9 @@
 
 use super::env::Env;
 use super::game::Game;
-use super::{output, transition};
+use super::view::{cache, spriteset_map};
+use super::{audio, output, transition};
+use crate::gfx::color::Color;
 use crate::lcf::{Animation, Music, SaveSystem, Sound};
 
 /// `sys_bgm`
@@ -94,11 +96,29 @@ pub struct System {
     /// `switches`, `variables` and `maniac_strings` are only used while loading and saving.
     /// Empty names and -1 stand for the values of the database.
     pub data: SaveSystem,
+    /// `bg_color`: around the windows of the menus
+    pub background_color: Color,
     /// Frames since the game was loaded (`IsLoadedThisFrame`)
     pub loaded_frame_count: i32,
 }
 
 impl System {
+    /// `GetSystemName`
+    pub fn graphic_name<'a>(&'a self, env: &'a Env) -> &'a str {
+        match self.data.graphics_name.as_str() {
+            "" => &env.db.system.system_name,
+            name => name,
+        }
+    }
+
+    /// `GetMessageStretch`
+    pub fn message_stretch(&self, env: &Env) -> i32 {
+        match self.data.graphics_name.is_empty() {
+            true => env.db.system.message_stretch,
+            false => self.data.message_stretch,
+        }
+    }
+
     pub fn message_continue_events(&self) -> bool {
         self.data.message_continue_events != 0
     }
@@ -326,8 +346,29 @@ pub fn toggle_atb_mode(game: &mut Game) {
     game.system.data.atb_mode = if mode == ACTIVE { WAIT } else { ACTIVE };
 }
 
-/// `SePlay`. Sounds leave no trace in the state; M4 gives them to the audio.
-pub fn se_play(_game: &mut Game, _sound: &Sound, _stop_sounds: bool) {}
+/// `SePlay` and `OnSeReady`. The sound itself comes with M4; the messages are here already.
+pub fn se_play(game: &mut Game, sound: &Sound, _stop_sounds: bool) {
+    let name = &sound.name;
+    // M6: `Game_Ineluki::Execute`
+    let is_script = game.env.is_patch_key_patch() && name.ends_with(".script");
+    if is_stop_name(name) || sound.volume == 0 || game.exit_flag || is_script {
+        return;
+    }
+    if game.audio.sounds.contains(name) {
+        return;
+    }
+    let Ok(file) = game.files.open_sound(name) else {
+        if !is_in_parentheses(name) {
+            output::debug(format_args!("Sound not found: {name}"));
+        }
+        return;
+    };
+    if audio::is_sound(file) {
+        game.audio.sounds.insert(name.clone());
+    } else {
+        output::warning(format_args!("Sound {name}: Format not supported"));
+    }
+}
 
 /// `SePlay(GetSystemSE(which))`
 pub fn se_play_system(game: &mut Game, which: Sfx) {
@@ -345,15 +386,32 @@ pub fn se_play_animation(game: &mut Game, animation: &Animation) {
 }
 
 pub fn set_system_graphic(game: &mut Game, name: &str, stretch: i32, font: i32) {
+    let has_changed = game.system.graphic_name(&game.env) != name;
     let data = &mut game.system.data;
     data.graphics_name = name.to_owned();
     data.message_stretch = stretch;
     data.font_id = font;
+    if has_changed {
+        reload_system_graphic(game);
+    }
 }
 
 /// `ResetSystemGraphic`: the one of the database.
 pub fn reset_system_graphic(game: &mut Game) {
-    set_system_graphic(game, "", 0, 0);
+    let data = &mut game.system.data;
+    data.graphics_name.clear();
+    data.message_stretch = 0;
+    data.font_id = 0;
+    reload_system_graphic(game);
+}
+
+/// `ReloadSystemGraphic` and `OnChangeSystemGraphicReady`. Windows take the new one in their
+/// next update.
+pub fn reload_system_graphic(game: &mut Game) {
+    let name = game.system.graphic_name(&game.env).to_owned();
+    game.images.set_system_name(name);
+    game.system.background_color = cache::system_or_black(game, false).background_color();
+    spriteset_map::system_graphic_updated(game);
 }
 
 pub fn clear_message_face(game: &mut Game) {

@@ -3,6 +3,7 @@
 //! The port follows the original closely, so that both can be compared step by
 //! step. `probe` holds the commands of the `headless` program used for that.
 
+pub mod app;
 pub mod engine;
 pub mod files;
 pub mod gfx;

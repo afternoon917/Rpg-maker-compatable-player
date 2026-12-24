@@ -37,13 +37,16 @@ pub struct Location {
 }
 
 impl Zip {
-    /// Reads the list of files, `None` if this is not a ZIP archive.
     pub fn open(folder: &View, name: &str, encoding: Option<Encoding>) -> Option<Self> {
         // A ZIP archive in a TAR archive must not be taken for the whole.
         if name.ends_with(".tar") {
             return None;
         }
-        let mut stream = folder.open_exact(name).ok()?;
+        Self::new(folder.open_exact(name).ok()?, encoding)
+    }
+
+    /// Reads the list of files, `None` if this is not a ZIP archive.
+    pub fn new(mut stream: Stream, encoding: Option<Encoding>) -> Option<Self> {
         let offset = find_directory(&mut stream).ok()??;
         let mut zip = Zip {
             stream: RefCell::new(stream),

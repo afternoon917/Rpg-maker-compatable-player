@@ -30,6 +30,8 @@ use super::targets::Targets;
 use super::transition::Transition;
 use super::variables::Variables;
 use super::vehicle::{Vehicle, VehicleType};
+use super::view::View;
+use super::view::cache::Cache;
 use super::windows::Windows;
 use crate::files::GameFiles;
 use crate::lcf::SaveMapEventBase;
@@ -62,6 +64,8 @@ pub struct Game {
     pub rand: Rand,
     pub input: Input,
     pub audio: Audio,
+    /// Asked by `view::cache`
+    pub images: Cache,
 
     // `Player` and the scenes
     pub start: StartOptions,
@@ -73,6 +77,8 @@ pub struct Game {
     pub reset_flag: bool,
     pub scenes: Scenes,
     pub transition: Transition,
+    /// What is on the screen
+    pub view: View,
     /// `Main_Data` was filled: false only while the logo waits for its first update.
     pub objects_ready: bool,
     /// Frames for which RESET must still be held (`Game_Quit::time_left`)
@@ -118,6 +124,7 @@ impl Game {
             rand: Rand::default(),
             input: Input::default(),
             audio: Audio::default(),
+            images: Cache::default(),
             start: StartOptions::default(),
             has_savegame: false,
             frames: 0,
@@ -125,6 +132,7 @@ impl Game {
             reset_flag: false,
             scenes: Scenes::default(),
             transition: Transition::default(),
+            view: View::default(),
             objects_ready: false,
             quit_time_left: 0,
             switches: Switches::default(),
@@ -143,7 +151,7 @@ impl Game {
             report: Report::default(),
             env,
         };
-        super::program::reset_game_objects(&mut game);
+        super::program::init_game_objects(&mut game);
         game.objects_ready = false;
         game
     }
@@ -158,7 +166,8 @@ impl Game {
     /// Called by commands that belong to a later stage and are skipped in this one.
     pub fn command_missing(&mut self, code: i32) {
         if self.report.missing_commands.insert(code) {
-            output::warning(format_args!("Command {code} is not ported yet"));
+            // Not a warning: the original shows those on the screen
+            output::debug(format_args!("Command {code} is not ported yet"));
         }
     }
 

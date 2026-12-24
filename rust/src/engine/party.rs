@@ -98,6 +98,17 @@ impl Party {
         self.timer_frames(which) / FPS
     }
 
+    /// `GetTimerVisible`: a timer can be only for maps.
+    pub fn is_timer_visible(&self, which: usize, in_battle: bool) -> bool {
+        let data = &self.data;
+        let (visible, battle) = match which {
+            0 => (data.timer1_visible, data.timer1_battle),
+            1 => (data.timer2_visible, data.timer2_battle),
+            _ => return false,
+        };
+        visible && (battle || !in_battle)
+    }
+
     /// The map has to be refreshed after this.
     fn set_timer_frames(&mut self, which: usize, seconds: i32) -> bool {
         let frames = seconds.wrapping_mul(FPS).wrapping_add(FPS - 1);

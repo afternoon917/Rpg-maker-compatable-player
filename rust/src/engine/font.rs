@@ -1,20 +1,118 @@
-//! Widths of the characters in the built-in fonts, from `src/font.cpp`. A message waits
-//! longer for wide ones. M3 adds the drawing.
+//! Fonts and the drawing of single glyphs: `src/font.cpp` without FreeType. Strings are
+//! drawn by [`text_draw`](super::text_draw).
 //!
-//! The tables in `font/` come from `tools/generate_font_widths.py`.
+//! The built-in fonts are bitmap fonts of 12 pixels, narrow glyphs are 6 wide and wide ones
+//! 12. The tables in `font/` come from `tools/generate_fonts.py`.
+//!
+//! M6 adds the fonts from the folder of a game (`Font::CreateFtFont`): they belong into
+//! [`Font`], which asks them first and the built-in ones for what they lack. M6 also adds
+//! the styles (`Font::ApplyStyle`: without shadow or gradient, letter spacing), which only
+//! text pictures of patches use.
+
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
 use super::env::Env;
+use super::output;
+use crate::gfx::bitmap::{Bitmap, Flags};
+use crate::gfx::color::Color;
+use crate::gfx::mask::AlphaMask;
+use crate::gfx::opacity::Opacity;
+use crate::gfx::rect::Rect;
 use crate::lcf::SaveSystem;
 use crate::text::Encoding;
 
 /// `lcf::rpg::System::Font_mincho`
 const MINCHO: i32 = 1;
 
+/// Height of every built-in font and of the extra font
+pub const HEIGHT: i32 = 12;
+const FULL_WIDTH: i32 = 12;
+const HALF_WIDTH: i32 = 6;
+
 /// Every symbol of the extra font (`$A` in texts)
 pub const EXFONT_WIDTH: i32 = 12;
 
-/// The glyphs of one source. Each range is the first code point and the number of further
-/// ones, with the highest bit for wide glyphs.
+/// The built-in extra font, 13 by 4 symbols of 12 by 12 pixels
+pub static EXFONT_PNG: &[u8] = include_bytes!("font/exfont.png");
+/// The pictures of the first scene (`generated/logo.h` and `logo2.h`), for `scene_logo`
+pub static LOGO_PNG: &[u8] = include_bytes!("font/logo.png");
+pub static LOGO2_PNG: &[u8] = include_bytes!("font/logo2.png");
+
+/// Colors of the system graphic with a meaning (`Font::SystemColor`)
+pub mod system_color {
+    pub const SHADOW: i32 = -1;
+    pub const DEFAULT: i32 = 0;
+    pub const DISABLED: i32 = 3;
+    pub const CRITICAL: i32 = 4;
+    pub const KNOCKOUT: i32 = 5;
+    pub const HEAL: i32 = 9;
+}
+
+/// What the fonts of a game share.
+pub struct FontAssets {
+    /// The file `ExFont` of the game or the one in its `RPG_RT.exe`; empty for none
+    custom_exfont: Vec<u8>,
+    sheet: OnceCell<Sheet>,
+    /// Where a glyph of a built-in font is put before it is drawn
+    mask: RefCell<AlphaMask>,
+}
+
+/// The picture of the extra font and its alpha channel
+struct Sheet {
+    image: Bitmap,
+    mask: AlphaMask,
+}
+
+impl Default for FontAssets {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl FontAssets {
+    pub fn new(custom_exfont: Vec<u8>) -> Self {
+        Self {
+            custom_exfont,
+            sheet: OnceCell::new(),
+            mask: RefCell::new(AlphaMask::new(FULL_WIDTH, HEIGHT)),
+        }
+    }
+
+    /// `Cache::Exfont`: the sheet of the extra font, read at its first use.
+    pub fn exfont(&self) -> &Bitmap {
+        &self.sheet().image
+    }
+
+    fn sheet(&self) -> &Sheet {
+        self.sheet.get_or_init(|| {
+            let read = |bytes| Bitmap::from_file(bytes, "", true, Flags::default());
+            // A damaged file of the game leaves the built-in one
+            let custom = &self.custom_exfont;
+            let custom = (!custom.is_empty() && is_picture(custom)).then(|| read(custom));
+            let image = custom.flatten().or_else(|| read(EXFONT_PNG));
+            let image = image.unwrap_or_else(|| Bitmap::new(0, 0, true).expect("no pixels"));
+            let mask = AlphaMask::from_bitmap(&image);
+            Sheet { image, mask }
+        })
+    }
+}
+
+/// Whether `bytes` begin like a picture. The original has another warning for files of
+/// the game that do not than for pictures in memory such as this one.
+pub(super) fn is_picture(bytes: &[u8]) -> bool {
+    let is_picture = matches!(
+        bytes,
+        [b'X', b'Y', b'Z', b'1', _, ..] | [b'B', b'M', _, ..] | [_, b'P', b'N', b'G', _, ..]
+    );
+    if !is_picture {
+        let magic = bytes.first_chunk().copied().map_or(0, u32::from_le_bytes);
+        output::warning(format_args!("Unsupported image (Magic: {magic:02X})"));
+    }
+    is_picture
+}
+
+/// The glyphs of one source, in the form that `tools/generate_fonts.py` describes.
 #[derive(Clone, Copy)]
 struct GlyphSet(&'static [u8]);
 
@@ -25,36 +123,117 @@ const SHINONOME_MINCHO: GlyphSet = GlyphSet(include_bytes!("font/shinonome_minch
 const WQY: GlyphSet = GlyphSet(include_bytes!("font/wqy.bin"));
 const BAEKMUK: GlyphSet = GlyphSet(include_bytes!("font/baekmuk.bin"));
 
-impl GlyphSet {
-    /// Whether the glyph of `code` is wide, `None` if the set has none.
-    fn find(self, code: u32) -> Option<bool> {
-        let ranges = self.0.as_chunks::<4>().0;
-        let first = |&[a, b, _, _]: &[u8; 4]| u32::from(u16::from_le_bytes([a, b]));
-        let at = ranges.partition_point(|range| first(range) <= code);
-        let range = ranges.get(at.checked_sub(1)?)?;
-        let length = u16::from_le_bytes([range[2], range[3]]);
-        (code - first(range) <= u32::from(length & 0x7fff)).then_some(length & 0x8000 != 0)
+/// Bytes of the picture of a glyph: 12 rows of 12 bits
+const PICTURE: usize = 18;
+
+#[derive(Clone, Copy)]
+struct Glyph {
+    wide: bool,
+    picture: &'static [u8; PICTURE],
+}
+
+/// `BITMAPFONT_REPLACEMENT_GLYPH`, for what no font has
+const REPLACEMENT: Glyph = Glyph {
+    wide: true,
+    picture: &pack([
+        96, 240, 504, 924, 1902, 3967, 4031, 1982, 1020, 440, 240, 96,
+    ]),
+};
+
+const fn pack(rows: [u16; 12]) -> [u8; PICTURE] {
+    let mut picture = [0; PICTURE];
+    let mut i = 0;
+    while i < 6 {
+        let pair = rows[2 * i] as u32 | (rows[2 * i + 1] as u32) << 12;
+        picture[3 * i] = pair as u8;
+        picture[3 * i + 1] = (pair >> 8) as u8;
+        picture[3 * i + 2] = (pair >> 16) as u8;
+        i += 1;
+    }
+    picture
+}
+
+impl Glyph {
+    /// The rows from top to bottom, the lowest bit on the left
+    fn rows(self) -> [u16; 12] {
+        let mut rows = [0; 12];
+        for (rows, bytes) in rows
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(self.picture.as_chunks::<3>().0)
+        {
+            let pair = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]);
+            *rows = [(pair & 0xfff) as u16, (pair >> 12) as u16];
+        }
+        rows
+    }
+
+    fn width(self) -> i32 {
+        if self.wide { FULL_WIDTH } else { HALF_WIDTH }
     }
 }
 
+impl GlyphSet {
+    /// `find_glyph`
+    fn find(self, code: u32) -> Option<Glyph> {
+        let (count, data) = self.0.split_first_chunk::<2>()?;
+        let count = usize::from(u16::from_le_bytes(*count));
+        let (ranges, pictures) = data.split_at_checked(count * 6)?;
+        let ranges = ranges.as_chunks::<6>().0;
+        let number =
+            |range: &[u8; 6], at| u32::from(u16::from_le_bytes([range[at], range[at + 1]]));
+        let at = ranges.partition_point(|range| number(range, 0) <= code);
+        let range = ranges.get(at.checked_sub(1)?)?;
+        let offset = code - number(range, 0);
+        let length = number(range, 2);
+        if offset > length & 0x7fff {
+            return None;
+        }
+        let index = (number(range, 4) + offset) as usize;
+        let picture = pictures.get(index * PICTURE..)?.first_chunk()?;
+        Some(Glyph {
+            wide: length & 0x8000 != 0,
+            picture,
+        })
+    }
+}
+
+/// `Utils::IsControlCharacter`
+fn is_control_character(code: u32) -> bool {
+    matches!(code, 0..=0x1f | 0x7f)
+}
+
 /// One of the four built-in fonts: which sets it asks for a glyph, and in which order.
-#[derive(Clone, Copy, Debug, Default)]
+/// Cheap to clone.
+#[derive(Clone, Default)]
 pub struct Font {
     cjk: bool,
     cp936: bool,
     mincho: bool,
+    assets: Rc<FontAssets>,
 }
 
 impl Font {
-    /// `DefaultBitmapFont`. The original compares the names of the encoding, this the code
-    /// page that they stand for.
+    /// `DefaultBitmapFont`, with the built-in extra font. The original compares the names
+    /// of the encoding, this the code page that they stand for.
     pub fn new(encoding: Encoding, mincho: bool) -> Self {
+        Self::select(encoding, mincho, Rc::default())
+    }
+
+    fn select(encoding: Encoding, mincho: bool, assets: Rc<FontAssets>) -> Self {
         let page = encoding.code_page();
         Self {
             cjk: matches!(page, Some(932 | 936 | 949 | 950)),
             cp936: page == Some(936),
             mincho,
+            assets,
         }
+    }
+
+    /// The same font with the extra font of a game.
+    pub fn with_assets(self, assets: Rc<FontAssets>) -> Self {
+        Self { assets, ..self }
     }
 
     /// `Font::Default`: the font that the system graphic of the game asks for.
@@ -65,19 +244,111 @@ impl Font {
         } else {
             system.font_id
         };
-        Self::new(env.encoding, font_id == MINCHO)
+        Self::select(env.encoding, font_id == MINCHO, env.fonts.clone())
     }
 
     /// Pixels that `code` takes: 6 or 12, and 0 for control characters.
-    pub fn width(self, code: u32) -> i32 {
-        match code {
-            0..=0x1f | 0x7f => 0,
-            _ if self.is_wide(code) => 12,
-            _ => 6,
+    pub fn width(&self, code: u32) -> i32 {
+        if is_control_character(code) {
+            0
+        } else {
+            self.glyph(code).width()
         }
     }
 
-    fn is_wide(self, code: u32) -> bool {
+    /// `Font::GetSize`: a line break has a height only.
+    pub fn size(&self, code: u32) -> Rect {
+        match code {
+            0x0a => Rect::new(0, 0, 0, HEIGHT),
+            _ if is_control_character(code) => Rect::default(),
+            _ => Rect::new(0, 0, self.glyph(code).width(), HEIGHT),
+        }
+    }
+
+    /// `Font::Render` with a system graphic: draws the glyph with a shadow in a color of
+    /// the graphic. Returns how far the next glyph is to the right.
+    pub fn render(
+        &self,
+        dest: &mut Bitmap,
+        x: i32,
+        y: i32,
+        system: &Bitmap,
+        color: i32,
+        code: u32,
+    ) -> i32 {
+        if is_control_character(code) {
+            return 0;
+        }
+        self.with_mask(code, |mask| {
+            blend(dest, x, y, system, color, mask, (0, 0));
+        })
+    }
+
+    /// `Font::Render` with a color: no shadow.
+    pub fn render_color(&self, dest: &mut Bitmap, x: i32, y: i32, color: Color, code: u32) -> i32 {
+        if is_control_character(code) {
+            return 0;
+        }
+        self.with_mask(code, |mask| {
+            dest.masked_fill(&Rect::new(x, y, FULL_WIDTH, HEIGHT), mask, (0, 0), color);
+        })
+    }
+
+    /// Hands the mask of a glyph of the built-in fonts to `draw`. Returns its width.
+    fn with_mask(&self, code: u32, draw: impl FnOnce(&AlphaMask)) -> i32 {
+        let glyph = self.glyph(code);
+        let mut mask = self.assets.mask.borrow_mut();
+        let pixels = mask.alpha_mut().as_chunks_mut::<12>().0;
+        for (pixels, row) in pixels.iter_mut().zip(glyph.rows()) {
+            for (x, pixel) in pixels.iter_mut().enumerate() {
+                *pixel = if row >> x & 1 != 0 { 255 } else { 0 };
+            }
+        }
+        draw(&mask);
+        glyph.width()
+    }
+
+    /// `Font::exfont->Render`. `code` is from [`exfont_glyph`](super::text_draw::exfont_glyph).
+    pub(super) fn render_exfont(
+        &self,
+        dest: &mut Bitmap,
+        x: i32,
+        y: i32,
+        system: &Bitmap,
+        color: i32,
+        code: u32,
+    ) -> i32 {
+        let sheet = self.assets.sheet();
+        let Some(symbol) = symbol_in(&sheet.image, code) else {
+            return EXFONT_WIDTH;
+        };
+        if has_color(&sheet.image, &symbol) {
+            // Its own colors and no shadow, an extension of the original
+            dest.blit(x, y, &sheet.image, &symbol, Opacity::OPAQUE);
+        } else {
+            let at = (symbol.x, symbol.y);
+            blend(dest, x, y, system, color, &sheet.mask, at);
+        }
+        EXFONT_WIDTH
+    }
+
+    pub(super) fn render_exfont_color(
+        &self,
+        dest: &mut Bitmap,
+        x: i32,
+        y: i32,
+        color: Color,
+        code: u32,
+    ) -> i32 {
+        let sheet = self.assets.sheet();
+        if let Some(symbol) = symbol_in(&sheet.image, code) {
+            let rect = Rect::new(x, y, EXFONT_WIDTH, HEIGHT);
+            dest.masked_fill(&rect, &sheet.mask, (symbol.x, symbol.y), color);
+        }
+        EXFONT_WIDTH
+    }
+
+    fn glyph(&self, code: u32) -> Glyph {
         // Japanese games get the Shinonome fonts, others begin with narrow ones.
         let found = match (self.cjk, self.mincho) {
             (true, false) => return self.gothic(code),
@@ -95,26 +366,71 @@ impl Font {
     }
 
     /// `find_mincho_glyph`
-    fn mincho(self, code: u32) -> bool {
+    fn mincho(&self, code: u32) -> Glyph {
         self.preferred(code)
             .or_else(|| SHINONOME_MINCHO.find(code))
             .unwrap_or_else(|| self.gothic(code))
     }
 
     /// `find_gothic_glyph`, `find_baekmuk_glyph` and `find_fallback_glyph`
-    fn gothic(self, code: u32) -> bool {
+    fn gothic(&self, code: u32) -> Glyph {
         self.preferred(code)
             .or_else(|| SHINONOME_GOTHIC.find(code))
             .or_else(|| BAEKMUK.find(code))
             .or_else(|| WQY.find(code))
-            // The replacement glyph is wide.
-            .unwrap_or(true)
+            .unwrap_or(REPLACEMENT)
     }
 
     /// Simplified Chinese takes WQY before the Japanese fonts.
-    fn preferred(self, code: u32) -> Option<bool> {
+    fn preferred(&self, code: u32) -> Option<Glyph> {
         if self.cp936 { WQY.find(code) } else { None }
     }
+}
+
+/// `Font::RenderImpl` for glyphs of at most 12 pixels: the shadow one pixel to the right
+/// and below, then the glyph in the color of the system graphic.
+fn blend(
+    dest: &mut Bitmap,
+    x: i32,
+    y: i32,
+    system: &Bitmap,
+    color: i32,
+    mask: &AlphaMask,
+    mask_pos: (i32, i32),
+) {
+    const SHADOW: (i32, i32) = (16, 32);
+    let color_pos = if color == system_color::SHADOW {
+        SHADOW
+    } else {
+        let shadow = Rect::new(x.wrapping_add(1), y.wrapping_add(1), FULL_WIDTH, HEIGHT);
+        dest.masked_blit(&shadow, mask, mask_pos, system, SHADOW);
+        // Colors are squares of 16 pixels, ten in a row, from y = 48. The glyph takes the
+        // lower part of its square.
+        let column = (color % 10) * 16 + 2;
+        let row = (color / 10).wrapping_mul(16).wrapping_add(48 + 16 - HEIGHT);
+        (column, row)
+    };
+    let rect = Rect::new(x, y, FULL_WIDTH, HEIGHT);
+    dest.masked_blit(&rect, mask, mask_pos, system, color_pos);
+}
+
+/// Where the symbol of `code` is in the sheet, `None` if the sheet is too small for it.
+fn symbol_in(sheet: &Bitmap, code: u32) -> Option<Rect> {
+    let column = (code & 0xff) as i32;
+    let row = (code >> 8 & 0xff) as i32;
+    let rect = Rect::new(column * EXFONT_WIDTH, row * HEIGHT, EXFONT_WIDTH, HEIGHT);
+    (rect.right() <= sheet.width() && rect.bottom() <= sheet.height()).then_some(rect)
+}
+
+/// Whether a symbol is not only black and white. As the original this only looks at the
+/// lowest byte of the pixels, the blue one.
+fn has_color(sheet: &Bitmap, symbol: &Rect) -> bool {
+    let width = sheet.width() as usize;
+    let rows = sheet.pixels().chunks_exact(width.max(1));
+    rows.skip(symbol.y as usize)
+        .take(symbol.height as usize)
+        .flat_map(|row| &row[symbol.x as usize..symbol.right() as usize])
+        .any(|&pixel| !matches!(pixel & 0xff, 0 | 0xff))
 }
 
 #[cfg(test)]

@@ -323,6 +323,6 @@ pub fn command_erase_picture(game: &mut Game, _id: InterpreterId, com: &Command)
         ));
         return false;
     }
-    game.pictures.erase_range(first, last);
+    pictures::erase_range(game, first, last);
     true
 }

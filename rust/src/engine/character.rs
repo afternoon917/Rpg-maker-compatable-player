@@ -16,6 +16,7 @@ use super::game::{CharId, Game, InterpreterId};
 use super::map::{self, SCREEN_TILE_SIZE, TILE_SIZE};
 use super::vehicle::VehicleType;
 use super::{event, move_route, passability, player, vehicle};
+use crate::gfx::color::Color;
 use crate::lcf::{EventPage, MoveRoute, SaveMapEventBase};
 
 pub use directions::*;
@@ -160,6 +161,17 @@ impl SaveMapEventBase {
     pub fn set_animation_type(&mut self, animation_type: i32) {
         self.animation_type = animation_type;
         self.set_facing_locked(is_direction_fixed_animation_type(animation_type));
+    }
+
+    /// 255 is opaque.
+    pub fn opacity(&self) -> i32 {
+        let opaque_parts = 8i32.wrapping_sub(self.transparency);
+        (opaque_parts.wrapping_mul(32).wrapping_sub(1)).clamp(0, 255)
+    }
+
+    pub fn flash_color(&self) -> Color {
+        let color = [self.flash_red, self.flash_green, self.flash_blue];
+        flash::color(color, self.flash_current_level)
     }
 
     pub fn set_transparency(&mut self, value: i32) {
@@ -650,6 +662,17 @@ pub fn base_move_to(character: &mut SaveMapEventBase, map_id: i32, x: i32, y: i3
     character.position_x = x;
     character.position_y = y;
     character.remaining_step = 0;
+}
+
+/// `virtual IsVisible`
+pub fn is_visible(game: &Game, id: CharId) -> bool {
+    let character = game.character(id);
+    let is_there = match id {
+        CharId::Player => !game.player.data.aboard,
+        CharId::Vehicle(_) => character.map_id == game.map_id(),
+        CharId::Event(index) => game.event(index).page.is_some(),
+    };
+    is_there && character.active && !character.sprite_hidden && character.opacity() > 0
 }
 
 /// `virtual IsInPosition`: a vehicle also has to be on this map.

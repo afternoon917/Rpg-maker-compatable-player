@@ -12,6 +12,7 @@
 #include <benchmark/benchmark.h>
 #include "bitmap.h"
 #include "game_switches.h"
+#include "tone.h"
 
 namespace {
 template <typename F>
@@ -58,6 +59,108 @@ void BM_TiledBlitMixed(benchmark::State& state) {
 	});
 }
 
+/** An operation with a picture of 320 x 240 pixels that is drawn often */
+template <typename F>
+void Draw(benchmark::State& state, uint32_t (*pixel)(uint32_t), F&& draw) {
+	auto src = Picture(pixel);
+	src->CheckPixels(Bitmap::Flag_ReadOnly);
+	Run(state, [&](Bitmap& dst) { draw(dst, *src, src->GetRect()); });
+}
+
+// A map has 21 x 16 tiles
+void BM_BlitTiles(benchmark::State& state) {
+	Draw(state, Sprite, [](Bitmap& dst, Bitmap& src, Rect) {
+		for (int y = 0; y < 240; y += 16) {
+			for (int x = 0; x < 320; x += 16) dst.Blit(x, y, src, Rect(x, y, 16, 16), Opacity::Opaque());
+		}
+	});
+}
+
+void BM_BlitFastTiles(benchmark::State& state) {
+	Draw(state, Sprite, [](Bitmap& dst, Bitmap& src, Rect) {
+		for (int y = 0; y < 240; y += 16) {
+			for (int x = 0; x < 320; x += 16) dst.BlitFast(x, y, src, Rect(x, y, 16, 16), Opacity::Opaque());
+		}
+	});
+}
+
+void BM_ZoomMixed(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.ZoomOpacityBlit(160, 120, 160, 120, src, rect, 1.5, 1.5, Opacity::Opaque());
+	});
+}
+
+void BM_ZoomMixedHalf(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.ZoomOpacityBlit(160, 120, 160, 120, src, rect, 1.5, 1.5, Opacity(128));
+	});
+}
+
+void BM_ZoomSprite(benchmark::State& state) {
+	Draw(state, Sprite, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.ZoomOpacityBlit(160, 120, 160, 120, src, rect, 0.8, 0.8, Opacity::Opaque());
+	});
+}
+
+void BM_RotateMixed(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.RotateZoomOpacityBlit(160, 120, 160, 120, src, rect, 0.5, 1.0, 1.0, Opacity::Opaque());
+	});
+}
+
+void BM_RotateSpriteHalf(benchmark::State& state) {
+	Draw(state, Sprite, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.RotateZoomOpacityBlit(160, 120, 160, 120, src, rect, 0.5, 1.5, 1.5, Opacity(128));
+	});
+}
+
+void BM_WaverMixed(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.WaverBlit(0, 0, 1.0, 1.0, src, rect, 5, 1.0, Opacity::Opaque());
+	});
+}
+
+void BM_FlipMixed(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.FlipBlit(0, 0, src, rect, true, false, Opacity::Opaque());
+	});
+}
+
+void Tint(benchmark::State& state, uint32_t (*pixel)(uint32_t), Tone tone) {
+	Draw(state, pixel, [&](Bitmap& dst, Bitmap& src, Rect rect) { dst.ToneBlit(0, 0, src, rect, tone, Opacity::Opaque()); });
+}
+
+void BM_ToneMixed(benchmark::State& state) { Tint(state, Mixed, Tone(100, 150, 200, 128)); }
+void BM_ToneMixedGray(benchmark::State& state) { Tint(state, Mixed, Tone(100, 150, 200, 50)); }
+void BM_ToneSprite(benchmark::State& state) { Tint(state, Sprite, Tone(100, 150, 200, 128)); }
+void BM_ToneSpriteOnlyGray(benchmark::State& state) { Tint(state, Sprite, Tone(128, 128, 128, 50)); }
+
+void BM_ToneScreen(benchmark::State& state) {
+	Run(state, [](Bitmap& dst) {
+		dst.ToneBlit(0, 0, dst, dst.GetRect(), Tone(100, 150, 200, 100), Opacity::Opaque());
+	});
+}
+
+void BM_BlendMixed(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) {
+		dst.BlendBlit(0, 0, src, rect, Color(200, 100, 50, 128), Opacity::Opaque());
+	});
+}
+
+void BM_HueChangeMixed(benchmark::State& state) {
+	Draw(state, Mixed, [](Bitmap& dst, Bitmap& src, Rect rect) { dst.HueChangeBlit(0, 0, src, rect, 100.0); });
+}
+
+// Like a glyph: only a part of the mask is not empty
+void BM_MaskedGlyphs(benchmark::State& state) {
+	auto mask = Picture([](uint32_t i) { return i * 7919 % 64 < 20 ? 0xff000000 : 0; });
+	Draw(state, Mixed, [&](Bitmap& dst, Bitmap& src, Rect rect) {
+		for (int y = 0; y < 240; y += 12) {
+			for (int x = 0; x < 320; x += 12) dst.MaskedBlit(Rect(x, y, 12, 12), *mask, x, y, src, x, y);
+		}
+	});
+}
+
 void BM_FillRectOpaque(benchmark::State& state) {
 	Run(state, [](Bitmap& dst) { dst.FillRect(dst.GetRect(), Color(255, 255, 255, 255)); });
 }
@@ -85,6 +188,23 @@ BENCHMARK(BM_BlitMixedSplit);
 BENCHMARK(BM_BlitSprite);
 BENCHMARK(BM_BlitSpriteHalf);
 BENCHMARK(BM_TiledBlitMixed);
+BENCHMARK(BM_BlitTiles);
+BENCHMARK(BM_BlitFastTiles);
+BENCHMARK(BM_ZoomMixed);
+BENCHMARK(BM_ZoomMixedHalf);
+BENCHMARK(BM_ZoomSprite);
+BENCHMARK(BM_RotateMixed);
+BENCHMARK(BM_RotateSpriteHalf);
+BENCHMARK(BM_WaverMixed);
+BENCHMARK(BM_FlipMixed);
+BENCHMARK(BM_ToneMixed);
+BENCHMARK(BM_ToneMixedGray);
+BENCHMARK(BM_ToneSprite);
+BENCHMARK(BM_ToneSpriteOnlyGray);
+BENCHMARK(BM_ToneScreen);
+BENCHMARK(BM_BlendMixed);
+BENCHMARK(BM_HueChangeMixed);
+BENCHMARK(BM_MaskedGlyphs);
 BENCHMARK(BM_FillRectOpaque);
 BENCHMARK(BM_FillRectHalf);
 BENCHMARK(BM_SwitchGetUsed);

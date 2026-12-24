@@ -13,9 +13,9 @@ use crate::engine::game::Game;
 use crate::engine::input_source::LogSource;
 use crate::engine::output::{self, Level};
 use crate::engine::program::{self, Frame};
-use crate::engine::rand::Rand;
 use crate::engine::save;
-use crate::setup::{self, Folders, command_line};
+use crate::gfx::bitmap::Bitmap;
+use crate::setup::{self, Folders, GameSetup, command_line};
 
 /// What the original has when no seed is given: `time()` is always 2020-01-01 in its driver.
 const DEFAULT_SEED: i32 = 1_577_836_800;
@@ -24,9 +24,10 @@ const DEFAULT_SEED: i32 = 1_577_836_800;
 #[derive(Debug, PartialEq)]
 pub struct Options {
     pub trace: PathBuf,
-    pub state_every: i32,
+    pub layers: Layers,
     pub max_frames: i32,
-    /// Frames whose state is written as `<trace>.<frame>.xml`
+    /// Frames whose state is written as `<trace>.<frame>.xml` and whose picture as
+    /// `<trace>.<frame>.ppm`
     pub dump_frames: BTreeSet<i32>,
     pub coverage: Option<PathBuf>,
     /// The time of every frame in microseconds. The original's driver writes the time of the
@@ -34,6 +35,26 @@ pub struct Options {
     pub timing: Option<PathBuf>,
     pub log: Option<PathBuf>,
     pub player_args: Vec<String>,
+}
+
+/// What a line of the trace has
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layers {
+    pub state: bool,
+    /// Size and hash of the picture, at the end of the line
+    pub pixels: bool,
+    /// The hashes of the saved game only in each n-th frame
+    pub state_every: i32,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            state: true,
+            pixels: false,
+            state_every: 1,
+        }
+    }
 }
 
 /// How a run ended
@@ -58,7 +79,7 @@ pub enum End {
 pub fn play(
     game: &mut Game,
     max_frames: i32,
-    state_every: i32,
+    layers: Layers,
     mut write: impl FnMut(&Game, i32, &str, Duration),
 ) -> End {
     let mut frame = 0;
@@ -85,12 +106,44 @@ pub fn play(
             Frame::Done | Frame::MissingScene => {}
         }
         frame += 1;
-        let state = save::trace_state(game, frame % state_every == 0);
-        write(game, frame, &format!("F {frame}{state}"), used);
+        write(game, frame, &line(game, frame, layers), used);
         if kind == Frame::MissingScene {
             return End::MissingScene(game.report.missing_scene.unwrap_or_default());
         }
     }
+}
+
+/// The line of a frame
+fn line(game: &Game, frame: i32, layers: Layers) -> String {
+    let mut line = format!("F {frame}");
+    if layers.state {
+        line += &save::trace_state(game, frame % layers.state_every == 0);
+    }
+    if layers.pixels
+        && let Some(screen) = game.view.screen()
+    {
+        let (width, height) = (screen.width(), screen.height());
+        let hash = hash_of_pixels(screen);
+        line += &format!(" px={width}x{height}:{hash:x}");
+    }
+    line
+}
+
+/// FNV-1a over whole pixels without their alpha
+fn hash_of_pixels(screen: &Bitmap) -> u64 {
+    let pixels = screen.pixels().iter();
+    pixels.fold(0xCBF2_9CE4_8422_2325, |hash, pixel| {
+        (hash ^ u64::from(pixel & 0xFF_FFFF)).wrapping_mul(0x100_0000_01B3)
+    })
+}
+
+/// A picture as a file that other programs can show
+pub fn ppm(screen: &Bitmap) -> Vec<u8> {
+    let (width, height) = (screen.width(), screen.height());
+    let mut bytes = format!("P6\n{width} {height}\n255\n").into_bytes();
+    let colors = screen.pixels().iter();
+    bytes.extend(colors.flat_map(|pixel| [(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8]));
+    bytes
 }
 
 pub fn run(args: &[String]) -> Outcome {
@@ -130,8 +183,8 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     let mut game = match load(&options.player_args) {
         Ok(game) => game,
         Err((first_frame, error)) => {
-            if let Some(line) = first_frame {
-                writeln!(trace, "{line}")?;
+            if let Some(game) = first_frame {
+                writeln!(trace, "{}", line(&game, 1, options.layers))?;
             }
             output::log(Level::Error, format_args!("{error}"));
             writeln!(trace, "ERROR {error}")?;
@@ -146,7 +199,7 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     let end = play(
         &mut game,
         options.max_frames,
-        options.state_every,
+        options.layers,
         |game, frame, line, used| {
             let mut write = || {
                 writeln!(trace, "{line}")?;
@@ -158,10 +211,16 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
                     writeln!(timing, "{frame} {} {used:.2}", game.scenes.current().name())?;
                 }
                 if options.dump_frames.contains(&frame) {
+                    let path = |extension: &str| {
+                        let mut path = options.trace.clone().into_os_string();
+                        path.push(format!(".{frame}.{extension}"));
+                        path
+                    };
                     let xml = save::fill_save(game).to_xml(game.env.lcf_engine());
-                    let mut path = options.trace.clone().into_os_string();
-                    path.push(format!(".{frame}.xml"));
-                    std::fs::write(path, xml)?;
+                    std::fs::write(path("xml"), xml)?;
+                    if let Some(screen) = game.view.screen() {
+                        std::fs::write(path("ppm"), ppm(screen))?;
+                    }
                 }
                 Ok(())
             };
@@ -184,9 +243,9 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     Ok(end)
 }
 
-/// `Player::Init` and `Run`. `Err` has the text of the error of the original, and the line of
-/// the frame before it: the original shows its logo before it reads the game.
-pub fn load(args: &[String]) -> Result<Game, (Option<String>, String)> {
+/// `Player::Init` and `Run`. `Err` has the text of the error of the original, and what it was
+/// after the frame before: the original shows its logo before it reads the game.
+pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
     let mut command_line = command_line::parse(args);
     // The front end of the original driver switches it off
     command_line.test_play = false;
@@ -204,12 +263,9 @@ pub fn load(args: &[String]) -> Result<Game, (Option<String>, String)> {
     };
     let seed = command_line.seed.unwrap_or(DEFAULT_SEED);
     let setup = setup::load(folders, &command_line).map_err(|error| {
-        let mut rand = Rand::default();
-        rand.seed(seed);
-        // For the choice between two logos
-        rand.chance_of(1, 32);
-        let line = format!("F 1 scene=Logo rng={:x}", rand.next_u32());
-        (Some(line), error)
+        let mut game = program::start(GameSetup::empty(), command_line.start.clone(), seed);
+        program::main_loop(&mut game);
+        (Some(Box::new(game)), error)
     })?;
     let mut game = program::start(setup, command_line.start, seed);
     game.input.source = source;
@@ -220,7 +276,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
     let mut trace = None;
     let mut options = Options {
         trace: PathBuf::new(),
-        state_every: 1,
+        layers: Layers::default(),
         max_frames: 20000,
         dump_frames: BTreeSet::new(),
         coverage: None,
@@ -257,16 +313,14 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             "--coverage" => options.coverage = path(),
             "--timing" => options.timing = path(),
             "--log" => options.log = path(),
-            "--state-every" => options.state_every = number()?.max(1),
+            "--state-every" => options.layers.state_every = number()?.max(1),
             "--max-frames" => options.max_frames = number()?,
             "--dump-frame" => {
                 options.dump_frames.insert(number()?);
             }
-            "--layers" if value == "state" => {}
             _ => {
-                return Err(Failure::Usage(format!(
-                    "{arg} {value}: pixels are not ported yet"
-                )));
+                options.layers.state = value.contains("state");
+                options.layers.pixels = value.contains("pixels");
             }
         }
     }
@@ -288,6 +342,8 @@ mod tests {
             "9",
             "--seed",
             "3",
+            "--layers",
+            "state,pixels",
         ];
         let args = args.map(str::to_owned);
         let Ok(options) = parse(&args) else {
@@ -295,6 +351,7 @@ mod tests {
         };
         assert_eq!(options.trace, PathBuf::from("t"));
         assert_eq!(options.max_frames, 9);
+        assert!(options.layers.state && options.layers.pixels);
         assert_eq!(options.player_args, ["--new-game", "--seed", "3"]);
         assert!(parse(&args[..1]).is_err());
         assert!(parse(&args[2..]).is_err(), "no trace");

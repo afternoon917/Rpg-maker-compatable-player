@@ -1,14 +1,18 @@
-//! The scene `Title`: `src/scene_title.cpp` without the drawing.
+//! The scene `Title`: `src/scene_title.cpp`.
 
 use super::game::Game;
 use super::input::Button;
 use super::scene::{self, SceneKind};
 use super::system::{self, Sfx};
 use super::transition::{self, Type};
-use super::window_selectable::Selectable;
+use super::view::list::Id;
+use super::view::window::Window;
+use super::view::window_command::WindowCommand;
+use super::view::{self, message_overlay, title};
 use super::{output, program};
+use crate::lcf::BattleCommands;
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct SceneTitle {
     /// `restart_title_cache`: a game was started or the language was changed, so everything
     /// begins anew when the title comes back.
@@ -17,9 +21,8 @@ pub struct SceneTitle {
 }
 
 /// The commands
-#[derive(Debug)]
 pub struct TitleWindow {
-    pub list: Selectable,
+    pub command: WindowCommand,
     pub items: Vec<TitleItem>,
 }
 
@@ -43,7 +46,9 @@ fn is_shown(game: &Game) -> bool {
 
 pub fn start(game: &mut Game) {
     system::reset_system_graphic(game);
+    change_resolution(game);
     if is_shown(game) && !game.start.hide_title {
+        title::create(game);
         system::bgm_stop(game);
         let db = game.env.db.clone();
         system::bgm_play(game, &db.system.title_music);
@@ -53,19 +58,78 @@ pub fn start(game: &mut Game) {
     if !game.env.languages.is_empty() {
         items.insert(2, TitleItem::Language);
     }
-    let mut list = Selectable::new(items.len() as i32, items.len() as i32);
+    let terms = &game.env.db.terms;
+    let names = items.iter().map(|item| match item {
+        TitleItem::NewGame => terms.new_game.clone(),
+        TitleItem::Load => terms.load_game.clone(),
+        TitleItem::Language => "Translate".into(),
+        TitleItem::Exit => terms.exit_game.clone(),
+    });
+    let mut command = WindowCommand::new(game, names.collect(), None, None);
+    place_window(game, &mut command.window);
     if game.has_savegame {
-        list.set_index(1);
+        command.list.set_index(&mut command.window, 1);
+    } else {
+        command.set_enabled(game, 1, false);
     }
-    game.scenes.title.window = Some(TitleWindow { list, items });
+    if !game.start.hide_title {
+        command.window.open(OPENING_FRAMES);
+    }
+    set_transparency(game, &mut command.window);
+    game.scenes.title.window = Some(TitleWindow { command, items });
+    game.view.list.add(Id::TitleWindow);
 }
 
-pub fn continue_(game: &mut Game, _previous: SceneKind) {
+const OPENING_FRAMES: i32 = 8;
+
+/// `RepositionWindow`: below the middle, or in the middle without the picture of the title.
+pub(super) fn place_window(game: &Game, window: &mut Window) {
+    let (width, height) = (game.env.screen_width, game.env.screen_height);
+    window.x = width / 2 - window.width / 2;
+    window.y = match game.start.hide_title {
+        false => height * 53 / 60 - window.height,
+        true => height / 2 - window.height / 2,
+    };
+}
+
+/// Windows of the English RPG Maker 2003 can be transparent.
+pub(super) fn set_transparency(game: &Game, window: &mut Window) {
+    let transparency = game.env.db.battlecommands.transparency;
+    if game.env.is_rpg2k3_e() && transparency == BattleCommands::TRANSPARENCY_TRANSPARENT {
+        window.back_opacity = 160;
+        window.keep_background = true;
+    }
+}
+
+/// `Player::ChangeResolution`: the logo still has the size of a normal game.
+fn change_resolution(game: &mut Game) {
+    let (width, height) = (game.env.screen_width, game.env.screen_height);
+    if view::resize_screen(game) {
+        message_overlay::on_resolution_change(game);
+        output::debug(format_args!("Resolution changed to {width}x{height}"));
+    } else {
+        output::warning(format_args!(
+            "ChangeDisplaySurfaceResolution: {width}x{height} is too large"
+        ));
+        output::warning(format_args!("Resolution change to {width}x{height} failed"));
+    }
+}
+
+pub fn continue_(game: &mut Game, previous: SceneKind) {
     system::reset_system_graphic(game);
     if game.scenes.title.game_was_started {
+        game.images.clear_all();
         program::reset_game_objects(game);
         start(game);
         game.scenes.title.game_was_started = false;
+    } else if is_shown(game) && !game.start.hide_title {
+        title::create(game);
+    }
+    if previous != SceneKind::Load
+        && !game.start.hide_title
+        && let Some(title) = &mut game.scenes.title.window
+    {
+        title.command.window.open(OPENING_FRAMES);
     }
 }
 
@@ -93,11 +157,12 @@ pub fn update(game: &mut Game) {
         }
         return;
     }
-    let Some(window) = &mut game.scenes.title.window else {
+    let Some(mut window) = game.scenes.title.window.take() else {
         return;
     };
-    let moved = window.list.update(&game.input);
-    let item = window.items[window.list.index as usize];
+    let moved = window.command.update(game);
+    let item = window.items[window.command.list.index as usize];
+    game.scenes.title.window = Some(window);
     if moved {
         system::se_play_system(game, Sfx::Cursor);
     }

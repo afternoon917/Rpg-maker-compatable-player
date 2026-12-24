@@ -2,8 +2,14 @@
 //! see `reference/host/text.cpp` for their form.
 
 use std::io::{self, BufWriter, Read, Write};
+use std::rc::Rc;
 
 use super::{Failure, Outcome};
+use crate::engine::font::{Font, FontAssets};
+use crate::engine::text_draw::{self, Align};
+use crate::gfx::bitmap::Bitmap;
+use crate::gfx::color::Color;
+use crate::gfx::rect::Rect;
 use crate::lcf::Database;
 use crate::text::{self, Encoding, Ini, detect};
 
@@ -21,6 +27,8 @@ pub fn run(args: &[String]) -> Outcome {
         ["normalize"] => {
             each_line(|line, out| write_hex(out, text::normalize(&text_from_hex(line)?).as_bytes()))
         }
+        ["draw"] => draw_texts(Vec::new()),
+        ["draw", file] => draw_texts(std::fs::read(file)?),
         ["characters"] => each_line(|line, out| {
             let mut text = text::read_utf8(&from_hex(line)?);
             text.retain(|character| character != '\0');
@@ -69,9 +77,210 @@ pub fn run(args: &[String]) -> Outcome {
             "usage: headless text decode|encode ENC\n       \
              headless text normalize|characters|lines|placeholders\n       \
              headless text detect|detect-database\n       \
-             headless text ini|encoding FILE"
+             headless text ini|encoding FILE\n       \
+             headless text draw [EXFONT]"
                 .to_owned(),
         )),
+    }
+}
+
+/// The pictures and the font that `draw` works with
+#[derive(Default)]
+struct Canvas {
+    assets: Rc<FontAssets>,
+    dest: Option<Bitmap>,
+    system: Option<Bitmap>,
+    font: Option<Font>,
+}
+
+fn draw_texts(exfont: Vec<u8>) -> Outcome {
+    let mut canvas = Canvas {
+        assets: Rc::new(FontAssets::new(exfont)),
+        ..Canvas::default()
+    };
+    each_line(move |line, out| canvas.command(line, out))
+}
+
+/// Pixels that both programs make from the same numbers
+fn picture(width: i32, height: i32, transparent: bool, seed: u32) -> Option<Bitmap> {
+    let mut bitmap = Bitmap::new(width, height, transparent)?;
+    let mut pixels = bitmap.pixels_mut().iter_mut();
+    for y in 0..height as u32 {
+        for x in 0..width as u32 {
+            let mut h = seed.wrapping_mul(2_654_435_761)
+                ^ x.wrapping_mul(73_856_093)
+                ^ y.wrapping_mul(19_349_663);
+            h ^= h >> 13;
+            h = h.wrapping_mul(0x5bd1_e995);
+            h ^= h >> 15;
+            let alpha = match (h >> 24) % 8 {
+                0 => 0,
+                1 => 128,
+                _ => 255,
+            };
+            let part = |shift: u32| (h >> shift & 255).min(alpha);
+            *pixels.next()? = alpha << 24 | part(0) << 16 | part(8) << 8 | part(16);
+        }
+    }
+    Some(bitmap)
+}
+
+/// FNV-1a, going on from `hash`
+fn add_to_hash(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+fn hash_pixels(hash: u64, bitmap: &Bitmap) -> u64 {
+    let pixels = bitmap.pixels().iter();
+    pixels.fold(hash, |hash, pixel| add_to_hash(hash, &pixel.to_le_bytes()))
+}
+
+const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+impl Canvas {
+    fn command(&mut self, line: &str, out: &mut dyn Write) -> Result<(), Failure> {
+        let mut words = line.split(' ');
+        let command = words.next().unwrap_or_default();
+        let bad = || refused("bad line");
+        let mut word = || words.next().ok_or_else(bad);
+        macro_rules! number {
+            () => {
+                word()?.parse::<i32>().map_err(|_| bad())?
+            };
+        }
+        macro_rules! color {
+            () => {
+                Color::new(
+                    number!() as u8,
+                    number!() as u8,
+                    number!() as u8,
+                    number!() as u8,
+                )
+            };
+        }
+        macro_rules! text {
+            () => {
+                match word()? {
+                    "-" => String::new(),
+                    hex => text_from_hex(hex)?,
+                }
+            };
+        }
+        match command {
+            "dest" | "system" => {
+                let (width, height) = (number!(), number!());
+                let (transparent, seed) = (number!() != 0, number!() as u32);
+                let bitmap = picture(width, height, transparent, seed).ok_or_else(bad)?;
+                if command == "dest" {
+                    self.dest = Some(bitmap);
+                } else {
+                    self.system = Some(bitmap);
+                }
+                return Ok(());
+            }
+            "font" => {
+                let encoding = encoding(word()?)?;
+                let font = Font::new(encoding, number!() != 0);
+                self.font = Some(font.with_assets(self.assets.clone()));
+                return Ok(());
+            }
+            _ => {}
+        }
+        let (Some(dest), Some(system), Some(font)) = (&mut self.dest, &self.system, &self.font)
+        else {
+            return Err(bad());
+        };
+        let (width, height) = match command {
+            "glyph" => {
+                let (x, y, color) = (number!(), number!(), number!());
+                let (glyph, is_exfont) = (number!() as u32, number!() != 0);
+                let advance =
+                    text_draw::draw_glyph(dest, x, y, font, system, color, glyph, is_exfont);
+                (advance, 0)
+            }
+            "glyphc" => {
+                let (x, y, color) = (number!(), number!(), color!());
+                let (glyph, is_exfont) = (number!() as u32, number!() != 0);
+                let advance =
+                    text_draw::draw_glyph_color(dest, x, y, font, color, glyph, is_exfont);
+                (advance, 0)
+            }
+            "text" => {
+                let (x, y, color) = (number!(), number!(), number!());
+                let align = align(number!());
+                text_draw::draw(dest, x, y, font, system, color, &text!(), align)
+            }
+            "bench" => {
+                let (count, x, y, color) = (number!(), number!(), number!(), number!());
+                let text = text!();
+                let mut size = (0, 0);
+                for _ in 0..count {
+                    size = text_draw::draw(dest, x, y, font, system, color, &text, Align::Left);
+                }
+                size
+            }
+            "textc" => {
+                let (x, y, color) = (number!(), number!(), color!());
+                text_draw::draw_color(dest, x, y, font, color, &text!())
+            }
+            "rectc" => {
+                let rect = Rect::new(number!(), number!(), number!(), number!());
+                let (color, align) = (color!(), align(number!()));
+                text_draw::draw_color_in(dest, &rect, font, color, &text!(), align)
+            }
+            "size" => {
+                let size = text_draw::size(font, &text!());
+                return Ok(writeln!(out, "{} {}", size.width, size.height)?);
+            }
+            "glyphsize" => {
+                let size = text_draw::glyph_size(font, number!() as u32, number!() != 0);
+                return Ok(writeln!(out, "{} {}", size.width, size.height)?);
+            }
+            "wrap" => {
+                let limit = number!();
+                let mut parts = Vec::new();
+                let count = text_draw::word_wrap(font, &text!(), limit, |part| {
+                    part.bytes().for_each(|byte| {
+                        parts.extend(format!("{byte:02x}").into_bytes());
+                    });
+                    parts.push(b';');
+                });
+                out.write_all(&parts)?;
+                return Ok(writeln!(out, "{count}")?);
+            }
+            "chars" => {
+                let (first, count, color) = (number!(), number!(), number!());
+                let is_exfont = number!() != 0;
+                let before = dest.pixels().to_vec();
+                let mut hash = HASH_START;
+                for index in 0..count {
+                    dest.pixels_mut().copy_from_slice(&before);
+                    let code = (first + index) as u32;
+                    let code = if is_exfont { 0xff_0000 | code } else { code };
+                    let advance =
+                        text_draw::draw_glyph(dest, 1, 1, font, system, color, code, is_exfont);
+                    let size = text_draw::glyph_size(font, code, is_exfont);
+                    hash = add_to_hash(hash, &advance.to_le_bytes());
+                    hash = add_to_hash(hash, &size.width.to_le_bytes());
+                    hash = hash_pixels(hash, dest);
+                }
+                dest.pixels_mut().copy_from_slice(&before);
+                return Ok(writeln!(out, "{hash:016x}")?);
+            }
+            _ => return Err(bad()),
+        };
+        let hash = hash_pixels(HASH_START, dest);
+        Ok(writeln!(out, "{width} {height} {hash:016x}")?)
+    }
+}
+
+fn align(number: i32) -> Align {
+    match number {
+        1 => Align::Center,
+        2 => Align::Right,
+        _ => Align::Left,
     }
 }
 

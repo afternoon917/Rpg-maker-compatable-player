@@ -38,8 +38,16 @@ impl BattleAnimation {
     }
 
     /// Frame of the database, from 0
-    fn real_frame(&self) -> i32 {
+    pub fn real_frame(&self) -> i32 {
         self.frame / 2
+    }
+
+    /// `None` if the target does not exist any more.
+    pub fn target(&self, game: &Game) -> Option<CharId> {
+        match self.target {
+            CharId::Event(index) if index >= game.map.events.len() => None,
+            target => Some(target),
+        }
     }
 
     /// Goes to a frame in the middle, after loading a game.
@@ -72,13 +80,9 @@ impl BattleAnimation {
         let (color, power) = self.flash(self.screen_flash.map(|index| &data.timings[index]));
         game.screen.flash_once(color, power, 0);
         let (color, power) = self.flash(self.target_flash.map(|index| &data.timings[index]));
-        let is_there = match self.target {
-            CharId::Event(index) => index < game.map.events.len(),
-            _ => true,
-        };
-        if is_there {
+        if let Some(target) = self.target(game) {
             let [red, green, blue] = color;
-            (game.character_mut(self.target)).flash(red, green, blue, power, 0);
+            game.character_mut(target).flash(red, green, blue, power, 0);
         }
         self.frame += 1;
     }

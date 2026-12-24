@@ -31,5 +31,8 @@ pub fn run(args: &[String]) -> Outcome {
     for logo in exe.logos() {
         println!("logo {} {:016x}", logo.len(), fnv1a(logo));
     }
+    if let Some(exfont) = exe.exfont() {
+        println!("exfont {} {:016x}", exfont.len(), fnv1a(&exfont));
+    }
     Ok(())
 }

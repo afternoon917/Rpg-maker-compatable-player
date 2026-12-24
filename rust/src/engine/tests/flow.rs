@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::engine::game::Game;
-use crate::probe::play;
+use crate::probe::play::{self, Layers};
 
 /// Plays a game that crashes the original.
 fn play_only_here(case: &Case, frames: i32) -> Game {
@@ -10,8 +10,8 @@ fn play_only_here(case: &Case, frames: i32) -> Game {
     write_game(&folder.0, case);
     let path = folder.0.to_str().unwrap();
     let arguments = ["--project-path", path, "--new-game"].map(String::from);
-    let mut game = play::load(&arguments).unwrap();
-    play::play(&mut game, frames, 1, |_, _, _, _| {});
+    let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
+    play::play(&mut game, frames, Layers::default(), |_, _, _, _| {});
     game
 }
 

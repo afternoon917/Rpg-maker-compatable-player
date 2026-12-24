@@ -125,7 +125,10 @@ fn bgm_ticks(game: &Game) -> i32 {
     game.audio.bgm_ticks(game.frames) / FREQUENCY
 }
 
-/// M5. Without a battle the original gives 0.
-pub fn enemy(_game: &Game, _op: i32, _enemy_index: i32) -> i32 {
+/// M5. Without a battle there is no enemy.
+pub fn enemy(_game: &Game, _op: i32, enemy_index: i32) -> i32 {
+    output::warning(format_args!(
+        "ControlVariables::Enemy: Bad enemy_idx {enemy_index}"
+    ));
     0
 }

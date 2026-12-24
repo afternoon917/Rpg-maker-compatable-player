@@ -5,12 +5,14 @@ use super::env::{Env, GameConfig, engine_type};
 use super::game::Game;
 use super::input::Button;
 use super::map_data::{BLOCK_E, BLOCK_E_INDEX, BLOCK_F};
+use super::scene::SceneKind;
 use super::{map, save};
 use crate::files::{GameFiles, View};
+use crate::gfx::image::files;
 use crate::lcf::{
     self, Chipset, Database, EventCommand, EventPage, MapInfo, MoveCommand, Terrain, TreeMap,
 };
-use crate::probe::play;
+use crate::probe::play::{self, Layers};
 use crate::text::Encoding;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -240,7 +242,10 @@ pub struct Case<'a> {
     pub chunks: &'a [u32],
     /// Of all texts, as `RPG_RT.ini` names it
     pub encoding: &'a str,
-    /// More files: path in the folder of the game, content
+    /// Also compares the picture of each frame, from this frame counter on. The map fades in
+    /// while the counter is 1. With `title` it begins in the logo.
+    pub pixels: Option<i32>,
+    /// More files: path in the folder of the game, content. [`Image`] makes small images.
     pub files: Vec<(&'a str, Vec<u8>)>,
     /// Options of the command line, for another engine or a patch:
     /// `&["--engine", "rpg2k3e"]`
@@ -264,6 +269,7 @@ impl<'a> Case<'a> {
             title: false,
             chunks: &ALL_CHUNKS,
             encoding: "1252",
+            pixels: None,
             files: Vec::new(),
             options: &[],
         }
@@ -310,6 +316,8 @@ impl Drop for TestFolder {
 /// Without it this only plays here.
 ///
 /// A scene that is not ported ends the comparison, `game.report.missing_scene` tells which.
+///
+/// With `EASYRPG_KEEP_PICTURES=folder` the pictures of a frame that differs are kept there.
 pub fn compare_with_original(case: &Case) -> Game {
     let folder = TestFolder::new(case.name);
     write_game(&folder.0, case);
@@ -330,7 +338,15 @@ pub fn compare_with_original(case: &Case) -> Game {
         program: program.into(),
         folder: &folder.0,
         arguments: &arguments,
+        layers: match case.pixels {
+            Some(_) => "state,pixels",
+            None => "state",
+        },
     });
+    let layers = Layers {
+        pixels: case.pixels.is_some(),
+        ..Default::default()
+    };
     let trace = original
         .as_ref()
         .map(|original| original.play(max_frames, None));
@@ -340,7 +356,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         .map(|trace| trace.split_inclusive('\n').peekable());
 
     let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
-    let end = play::play(&mut game, max_frames, 1, |game, frame, line, _| {
+    let end = play::play(&mut game, max_frames, layers, |game, frame, line, _| {
         let (Some(original), Some(lines)) = (&original, &mut lines) else {
             return;
         };
@@ -348,7 +364,14 @@ pub fn compare_with_original(case: &Case) -> Game {
         if theirs.starts_with("ERROR") {
             theirs.extend(lines.by_ref());
         }
+        let counter = game.system.data.frame_count;
+        // Without a title the logo comes first, where the counter runs too
+        let has_begun = case.title || game.scenes.contains(SceneKind::Map);
+        let with_pixels = has_begun && case.pixels.is_some_and(|from| counter >= from);
         let is_wanted = |word: &&str| {
+            if word.starts_with("px=") {
+                return with_pixels;
+            }
             let number = word
                 .split_once('=')
                 .map(|(id, _)| u32::from_str_radix(id, 16));
@@ -386,8 +409,15 @@ pub fn compare_with_original(case: &Case) -> Game {
         println!("{:?}", game.transition);
         // Again, for the values
         original.play(frame, Some(frame));
-        let dump = folder.0.join(format!("trace.{frame}.xml"));
-        if let Ok(theirs) = std::fs::read_to_string(dump) {
+        let dump = |extension| folder.0.join(format!("trace.{frame}.{extension}"));
+        if let (true, Ok(theirs), Some(ours)) =
+            (with_pixels, std::fs::read(dump("ppm")), game.view.screen())
+        {
+            let ours = play::ppm(ours);
+            print_pixel_differences(&theirs, &ours);
+            keep_pictures(&format!("{}.{frame}", case.name), &theirs, &ours);
+        }
+        if let Ok(theirs) = std::fs::read_to_string(dump("xml")) {
             let ours = save::fill_save(game).to_xml(game.env.lcf_engine());
             print_differences(&theirs, &ours);
         }
@@ -452,19 +482,128 @@ fn print_differences(original: &str, here: &str) {
     }
 }
 
+/// Width, height and the pixels of what `play::ppm` has written
+fn read_ppm(file: &[u8]) -> (usize, usize, Vec<&[u8]>) {
+    let mut lines = file.splitn(4, |byte| *byte == b'\n');
+    let size = std::str::from_utf8(lines.nth(1).unwrap()).unwrap();
+    let (width, height) = size.split_once(' ').unwrap();
+    let pixels = lines.nth(1).unwrap().chunks(3).collect();
+    (width.parse().unwrap(), height.parse().unwrap(), pixels)
+}
+
+/// Where the pictures differ, and in how many pixels.
+fn print_pixel_differences(original: &[u8], here: &[u8]) {
+    let (width, height, original) = read_ppm(original);
+    let (our_width, our_height, here) = read_ppm(here);
+    if (width, height) != (our_width, our_height) {
+        println!("size {width}x{height} in the original, {our_width}x{our_height} here");
+        return;
+    }
+    let different = (0..original.len()).filter(|&at| original[at] != here[at]);
+    let different: Vec<_> = different.map(|at| (at % width, at / width)).collect();
+    let Some(&(x, y)) = different.first() else {
+        return;
+    };
+    let columns = different.iter().map(|(x, _)| *x);
+    let (left, right) = (columns.clone().min().unwrap(), columns.max().unwrap());
+    let bottom = different.last().unwrap().1;
+    println!(
+        "{} pixels differ, all in x {left} to {right}, y {y} to {bottom}. The first at {x}, {y}: \
+         {:?} in the original, {:?} here",
+        different.len(),
+        original[y * width + x],
+        here[y * width + x],
+    );
+}
+
+fn keep_pictures(name: &str, original: &[u8], here: &[u8]) {
+    let Some(folder) = std::env::var_os("EASYRPG_KEEP_PICTURES").map(PathBuf::from) else {
+        println!("EASYRPG_KEEP_PICTURES=folder keeps both pictures");
+        return;
+    };
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(format!("{name}.original.ppm")), original).unwrap();
+    std::fs::write(folder.join(format!("{name}.here.ppm")), here).unwrap();
+}
+
+/// An image with a palette, for the files of a [`Case`]
+pub struct Image {
+    pub width: usize,
+    pub height: usize,
+    /// Red, green and blue. The first one is transparent in most images.
+    pub palette: Vec<[u8; 3]>,
+    /// Numbers in the palette, row by row
+    pub pixels: Vec<u8>,
+}
+
+impl Image {
+    /// Asks `pixel` for the number of the color at x, y.
+    pub fn new(
+        width: usize,
+        height: usize,
+        palette: &[[u8; 3]],
+        pixel: impl Fn(usize, usize) -> usize,
+    ) -> Self {
+        let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        Self {
+            width,
+            height,
+            palette: palette.to_vec(),
+            pixels: places.map(|(x, y)| pixel(x, y) as u8).collect(),
+        }
+    }
+
+    pub fn png(&self) -> Vec<u8> {
+        let lines = self.pixels.chunks(self.width);
+        // 0: the line is not filtered
+        let lines: Vec<u8> = lines.flat_map(|line| [&[0], line].concat()).collect();
+        let header = files::png_header(self.width as u32, self.height as u32, 8, 3);
+        files::png_of(&[
+            (b"IHDR", &header),
+            (b"PLTE", self.palette.as_flattened()),
+            (b"IDAT", &files::deflate(&lines)),
+            (b"IEND", &[]),
+        ])
+    }
+
+    pub fn bmp(&self) -> Vec<u8> {
+        let mut file = files::bmp(self.width as i32, self.height as i32, 8);
+        for (at, [red, green, blue]) in self.palette.iter().enumerate() {
+            file[54 + at * 4..][..3].copy_from_slice(&[*blue, *green, *red]);
+        }
+        // The last row comes first, each with a multiple of 4 bytes
+        let stride = self.width.next_multiple_of(4);
+        let rows = self.pixels.chunks(self.width).rev();
+        for (at, row) in rows.enumerate() {
+            file[54 + 4 * 256 + at * stride..][..self.width].copy_from_slice(row);
+        }
+        file
+    }
+
+    pub fn xyz(&self) -> Vec<u8> {
+        let mut palette = self.palette.clone();
+        palette.resize(256, [0; 3]);
+        let content = [palette.as_flattened(), &self.pixels].concat();
+        let size = [self.width as u16, self.height as u16].map(u16::to_le_bytes);
+        [b"XYZ1", size.as_flattened(), &files::deflate(&content)].concat()
+    }
+}
+
 /// The program of the original with a game for it.
 struct Original<'a> {
     program: PathBuf,
     folder: &'a Path,
     arguments: &'a [String],
+    layers: &'a str,
 }
 
 impl Original<'_> {
-    /// The trace. The state after the frame `dump` goes to `trace.<frame>.xml`.
+    /// The trace. The state after the frame `dump` goes to `trace.<frame>.xml`, its picture to
+    /// `trace.<frame>.ppm`.
     fn play(&self, max_frames: i32, dump: Option<i32>) -> String {
         let trace = self.folder.join("trace");
         let mut command = Command::new(&self.program);
-        command.args(["play", "--layers", "state", "--trace"]);
+        command.args(["play", "--layers", self.layers, "--trace"]);
         command.arg(&trace).args(self.arguments);
         command.args(["--max-frames", &max_frames.to_string()]);
         if let Some(frame) = dump {

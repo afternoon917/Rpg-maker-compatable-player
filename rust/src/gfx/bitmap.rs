@@ -3,39 +3,14 @@
 //! The original draws with pixman. The functions here give the same pixels,
 //! including the ones that pixman leaves out because of its own limits.
 
+use crate::engine::output;
+
+use super::area::{Area, Mask};
 use super::blend::{self, ALPHA};
+use super::color::Color;
+use super::image::Image;
 use super::opacity::{ImageOpacity, Opacity};
 use super::rect::Rect;
-
-/// A color without premultiplied alpha.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Color {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
-    pub alpha: u8,
-}
-
-impl Color {
-    pub const fn new(red: u8, green: u8, blue: u8, alpha: u8) -> Self {
-        Self {
-            red,
-            green,
-            blue,
-            alpha,
-        }
-    }
-
-    /// The pixel for this color. Sic: the product is divided by 256, so that
-    /// opaque white becomes 254 in all colors.
-    fn pixel(self) -> u32 {
-        let multiply = |color: u8| (color as u32 * self.alpha as u32) >> 8;
-        (self.alpha as u32) << 24
-            | multiply(self.red) << 16
-            | multiply(self.green) << 8
-            | multiply(self.blue)
-    }
-}
 
 /// An image. Pixels are `0xAARRGGBB` with alpha multiplied into the colors.
 ///
@@ -48,9 +23,30 @@ pub struct Bitmap {
     pixels: Vec<u32>,
     transparent: bool,
     image_opacity: ImageOpacity,
+    /// Opacity of the tiles of a chipset, [`Bitmap::TILE_SIZE`] pixels wide and high
+    tile_opacity: Vec<ImageOpacity>,
+    background_color: Color,
+    shadow_color: Color,
+    id: String,
+    original_bpp: i32,
+}
+
+/// What an image is used for (`Bitmap::Flags`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Flags {
+    /// A system graphic: has a background and a shadow color
+    pub system: bool,
+    /// A chipset: has an opacity for every tile
+    pub chipset: bool,
+    /// Keeps the colors of transparent pixels in the background of windows
+    pub keep_system_background: bool,
+    /// Does not change any more, which makes drawing it faster
+    pub read_only: bool,
 }
 
 impl Bitmap {
+    pub const TILE_SIZE: i32 = 16;
+
     /// Limit for the memory of one image, 256 MiB. The original has none.
     const MAX_PIXELS: usize = 1 << 26;
 
@@ -64,13 +60,143 @@ impl Bitmap {
                 .ok()?
                 .checked_mul(usize::try_from(height).ok()?)?
         };
-        (count <= Self::MAX_PIXELS).then(|| Self {
+        (count <= Self::MAX_PIXELS)
+            .then(|| Self::with_pixels(width, height, vec![0; count], transparent))
+    }
+
+    /// Without checks, for sizes that are known to be good.
+    fn with_pixels(width: i32, height: i32, pixels: Vec<u32>, transparent: bool) -> Self {
+        Self {
             width,
             height,
-            pixels: vec![0; count],
+            pixels,
             transparent,
             image_opacity: ImageOpacity::Alpha8Bit,
-        })
+            tile_opacity: Vec::new(),
+            background_color: Color::default(),
+            shadow_color: Color::default(),
+            id: String::new(),
+            original_bpp: 0,
+        }
+    }
+
+    /// Creates an image that is filled with a color.
+    pub fn with_color(width: i32, height: i32, color: Color) -> Option<Self> {
+        let mut bitmap = Self::new(width, height, true)?;
+        bitmap.fill(color);
+        Some(bitmap)
+    }
+
+    /// Creates an image from the part `src_rect` of another one.
+    pub fn from_part(src: &Bitmap, src_rect: &Rect, transparent: bool) -> Option<Self> {
+        let mut bitmap = Self::new(src_rect.width, src_rect.height, transparent)?;
+        bitmap.blit(0, 0, src, src_rect, Opacity::OPAQUE);
+        Some(bitmap)
+    }
+
+    /// Creates an image from the bytes of a PNG, BMP or XYZ file. `None` if it is damaged or
+    /// something else, with a warning. `name` is for that and becomes the ID.
+    ///
+    /// Without `transparent` all pixels are opaque, else those of the first color of the
+    /// palette are transparent.
+    pub fn from_file(bytes: &[u8], name: &str, transparent: bool, flags: Flags) -> Option<Self> {
+        let image = Image::read(bytes, name, transparent)
+            .map_err(|message| output::warning(format_args!("{message}")))
+            .ok()?;
+        let mut pixels = image.pixels;
+        if pixels.is_empty() {
+            return None;
+        }
+        for (y, row) in pixels.chunks_exact_mut(image.width as usize).enumerate() {
+            let keep = if flags.keep_system_background && y < 32 {
+                32
+            } else {
+                0
+            };
+            for pixel in row.iter_mut().skip(keep) {
+                *pixel = multiply_alpha(*pixel);
+            }
+        }
+        if !transparent {
+            pixels.iter_mut().for_each(|pixel| *pixel |= ALPHA);
+        }
+        let mut bitmap = Self::with_pixels(image.width, image.height, pixels, transparent);
+        if bitmap.is_too_large() {
+            // The original draws the image from the file on an empty one
+            bitmap.pixels.fill(0);
+        }
+        bitmap.check_pixels(flags);
+        bitmap.original_bpp = image.bits_per_pixel;
+        bitmap.id = name.to_owned();
+        Some(bitmap)
+    }
+
+    /// Collects what the flags ask for. Only for images that do not change any more.
+    pub fn check_pixels(&mut self, flags: Flags) {
+        if flags.system {
+            let color = |x, y| match self.rect().is_out_of_bounds(&Rect::new(x, y, 1, 1)) {
+                true => Color::default(),
+                false => Color::from_argb(self.row(y as usize)[x as usize] | self.unused_alpha()),
+            };
+            (self.background_color, self.shadow_color) = (color(0, 32), color(16, 32));
+        }
+        if flags.chipset {
+            let (columns, rows) = (self.width / Self::TILE_SIZE, self.height / Self::TILE_SIZE);
+            self.tile_opacity = (0..rows * columns)
+                .map(|i| {
+                    let (x, y) = (i % columns * Self::TILE_SIZE, i / columns * Self::TILE_SIZE);
+                    self.compute_opacity(&Rect::new(x, y, Self::TILE_SIZE, Self::TILE_SIZE))
+                })
+                .collect();
+        }
+        if flags.read_only {
+            self.detect_opacity();
+        }
+    }
+
+    /// A name that is different for images with different contents, or empty.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+
+    /// Bits per pixel in the file: 4 or 8 for a palette and for gray, else 24 or 32.
+    pub fn original_bpp(&self) -> i32 {
+        self.original_bpp
+    }
+
+    /// The color behind everything, from a system graphic.
+    pub fn background_color(&self) -> Color {
+        self.background_color
+    }
+
+    /// The color of the shadow of texts, from a system graphic.
+    pub fn shadow_color(&self) -> Color {
+        self.shadow_color
+    }
+
+    /// What is known about a tile of a chipset, counted in tiles.
+    pub fn tile_opacity(&self, x: i32, y: i32) -> ImageOpacity {
+        let columns = self.width / Self::TILE_SIZE;
+        if !(0..columns).contains(&x) || y < 0 {
+            return ImageOpacity::Alpha8Bit;
+        }
+        let index = y as usize * columns as usize + x as usize;
+        let opacity = self.tile_opacity.get(index).copied();
+        opacity.unwrap_or(ImageOpacity::Alpha8Bit)
+    }
+
+    /// The color of a pixel as it is stored, with alpha multiplied into it.
+    pub fn color_at(&self, x: i32, y: i32) -> Color {
+        if !(0..self.width).contains(&x) || !(0..self.height).contains(&y) {
+            return Color::default();
+        }
+        // Sic: 3 bytes per pixel without alpha channel, see `part_of_memory`
+        let part = self.part_of_memory(&Rect::new(x, y, 1, 1));
+        part.map_or(Color::default(), |part| Color::from_argb(part.pixels[0]))
     }
 
     pub fn width(&self) -> i32 {
@@ -188,21 +314,22 @@ impl Bitmap {
         let Some(mut area) = Area::new(self, &Rect { x, y, ..*src_rect }) else {
             return;
         };
-        let Some(mask) = area.mask(src_rect, opacity) else {
-            return;
-        };
-        if !area.fits_pixman(src_rect.x, src_rect.y) || src.is_too_large() {
+        let pos = (src_rect.x, src_rect.y);
+        let mask = Mask::new(src_rect, opacity, None);
+        if !area.fits_pixman(pos.0, pos.1) || src.is_too_large() || !mask.fits_pixman(&area, (0, 0))
+        {
             return;
         }
-        area.width = mask.columns(&area);
-        area.cut(src, src_rect);
-        for row in 0..area.height {
-            let from = area.source_row(src, src_rect, row);
-            src.draw_row(
-                area.row_mut(self, row),
-                from,
-                mask.opacity(area.skip_y + row),
-            );
+        area.cut(pos, (src.width, src.height));
+        let rows = area.rows(self, src, pos);
+        if let Mask::Uniform(opacity) = mask {
+            return rows.for_each(|(to, from)| src.draw_row(to, from, opacity));
+        }
+        for (row, (to, from)) in rows.enumerate() {
+            let (x, y) = (area.skip_x as i32, (area.skip_y + row) as i32);
+            for (columns, opacity) in mask.parts(x, y, area.width) {
+                src.draw_row(&mut to[columns.clone()], &from[columns], opacity);
+            }
         }
     }
 
@@ -213,6 +340,34 @@ impl Bitmap {
     pub fn blit_fast(&mut self, x: i32, y: i32, src: &Bitmap, src_rect: &Rect, opacity: Opacity) {
         if !opacity.is_transparent() {
             self.replace(x, y, src, src_rect);
+        }
+    }
+
+    /// Like [`Bitmap::blit`], but what goes over the right or the lower edge comes in again at
+    /// the other side.
+    #[expect(clippy::too_many_arguments, reason = "the same as in the original")]
+    pub fn edge_mirror_blit(
+        &mut self,
+        x: i32,
+        y: i32,
+        src: &Bitmap,
+        src_rect: &Rect,
+        mirror_x: bool,
+        mirror_y: bool,
+        opacity: Opacity,
+    ) {
+        let mirror_x = mirror_x && x.wrapping_add(src_rect.width) > self.width;
+        let mirror_y = mirror_y && y.wrapping_add(src_rect.height) > self.height;
+        let (left, top) = (x.wrapping_sub(self.width), y.wrapping_sub(self.height));
+        self.blit(x, y, src, src_rect, opacity);
+        if mirror_x {
+            self.blit(left, y, src, src_rect, opacity);
+        }
+        if mirror_y {
+            self.blit(x, top, src, src_rect, opacity);
+        }
+        if mirror_x && mirror_y {
+            self.blit(left, top, src, src_rect, opacity);
         }
     }
 
@@ -252,21 +407,20 @@ impl Bitmap {
             return;
         }
         if src_rect.x > 0 && !src.transparent {
-            let pattern = src.misread_part(src_rect);
-            return self.tiled_blit((ox, oy), &pattern.rect(), &pattern, dst_rect, opacity);
+            if let Some(pattern) = src.part_of_memory(src_rect) {
+                self.tiled_blit((ox, oy), &pattern.rect(), &pattern, dst_rect, opacity);
+            }
+            return;
         }
 
-        let Some(mut area) = Area::new(self, dst_rect) else {
+        let Some(area) = Area::new(self, dst_rect) else {
             return;
         };
         let replace = opacity.is_opaque() && src.is_opaque();
-        let Some(mask) = area.mask(src_rect, opacity) else {
-            return;
-        };
-        if !area.fits_pixman(ox, oy) {
+        let mask = Mask::new(src_rect, opacity, None);
+        if !area.fits_pixman(ox, oy) || !mask.fits_pixman(&area, (0, 0)) {
             return;
         }
-        area.width = mask.columns(&area);
         // Sic: without alpha channel on both sides the unused byte is copied as
         // it is, except for patterns of a single pixel
         let single = src_rect.width == 1 && src_rect.height == 1;
@@ -289,66 +443,77 @@ impl Bitmap {
                 }
                 from = repeated;
             }
-            let opacity = mask.opacity(area.skip_y + row);
-            let mut to = area.row_mut(self, row);
-            let mut start = (ox as usize + area.skip_x) % from.len();
-            while !to.is_empty() {
-                let from = &from[start..];
-                let count = from.len().min(to.len());
-                let (part, rest) = to.split_at_mut(count);
-                if replace {
-                    blend::copy(part, &from[..count], set);
-                } else {
-                    src.draw_row(part, &from[..count], opacity);
+            let (x, y) = (area.skip_x as i32, (area.skip_y + row) as i32);
+            for (columns, opacity) in mask.parts(x, y, area.width) {
+                let mut start = (ox as usize + area.skip_x + columns.start) % from.len();
+                let mut to = &mut area.row_mut(self, row)[columns];
+                while !to.is_empty() {
+                    let from = &from[start..];
+                    let count = from.len().min(to.len());
+                    let (part, rest) = to.split_at_mut(count);
+                    if replace {
+                        blend::copy(part, &from[..count], set);
+                    } else {
+                        src.draw_row(part, &from[..count], opacity);
+                    }
+                    to = rest;
+                    start = 0;
                 }
-                to = rest;
-                start = 0;
             }
         }
     }
 
-    /// The part `rect` of an image without alpha channel, which begins at the
-    /// wrong place: the original (`Bitmap::bpp`) skips 3 instead of 4 bytes for
-    /// every pixel at the left of it.
-    fn misread_part(&self, rect: &Rect) -> Bitmap {
-        let (width, bytes) = (rect.width as usize, 3 * rect.x as usize);
-        let mut pixels = Vec::with_capacity(width * rect.height as usize);
-        for y in rect.y..rect.bottom() {
-            let row = &self.row(y as usize)[bytes / 4..];
-            pixels.extend((0..width).map(|x| {
-                let next = row.get(x + 1).copied().unwrap_or(0);
-                ((next as u64) << 32 | row[x] as u64).wrapping_shr(bytes as u32 % 4 * 8) as u32
-            }));
+    /// The memory that the original takes for the part `rect` of an image (`GetSubimage`). Sic:
+    /// without alpha channel it skips 3 instead of 4 bytes for every pixel at the left of
+    /// `rect`. Behind the end of a row the next one follows. What is outside of the memory is 0
+    /// here. `None` for sizes that are not possible.
+    pub(super) fn part_of_memory(&self, rect: &Rect) -> Option<Bitmap> {
+        let mut part = Bitmap::new(rect.width, rect.height, self.transparent)?;
+        if part.pixels.is_empty() {
+            return Some(part);
         }
-        Bitmap {
-            width: rect.width,
-            height: rect.height,
-            pixels,
-            ..*self
+        let skipped = rect.x as i64 * if self.transparent { 4 } else { 3 };
+        let pixel = |index: i64| {
+            let pixel = usize::try_from(index).ok().and_then(|i| self.pixels.get(i));
+            pixel.copied().unwrap_or(0) as u64
+        };
+        let shift = skipped.rem_euclid(4) * 8;
+        let rows = part.pixels.chunks_exact_mut(rect.width as usize);
+        for (y, row) in (rect.y as i64..).zip(rows) {
+            let first = y * self.width as i64 + skipped.div_euclid(4);
+            for (index, to) in (first..).zip(row) {
+                *to = ((pixel(index + 1) << 32 | pixel(index)) >> shift) as u32;
+            }
         }
+        Some(part)
     }
 
     /// Images from this width or height on cannot be drawn: pixman stops at
     /// numbers of 16 bits.
-    const PIXMAN_MAX_SIZE: i32 = 0x7fff;
+    pub(super) const PIXMAN_MAX_SIZE: i32 = 0x7fff;
 
-    fn is_too_large(&self) -> bool {
+    pub(super) fn is_too_large(&self) -> bool {
         self.width >= Self::PIXMAN_MAX_SIZE || self.height >= Self::PIXMAN_MAX_SIZE
     }
 
     /// Whether drawing with full opacity can overwrite the old pixels.
-    fn is_opaque(&self) -> bool {
+    pub(super) fn is_opaque(&self) -> bool {
         !self.transparent || self.image_opacity == ImageOpacity::Opaque
     }
 
     /// What has to be set in every pixel so that alpha is right.
-    fn unused_alpha(&self) -> u32 {
+    pub(super) fn unused_alpha(&self) -> u32 {
         if self.transparent { 0 } else { ALPHA }
     }
 
-    fn row(&self, y: usize) -> &[u32] {
+    pub(super) fn row(&self, y: usize) -> &[u32] {
         let width = self.width as usize;
         &self.pixels[y * width..][..width]
+    }
+
+    pub(super) fn row_mut(&mut self, y: usize) -> &mut [u32] {
+        let width = self.width as usize;
+        &mut self.pixels[y * width..][..width]
     }
 
     /// Draws pixels of this image over a part of a row of another one.
@@ -357,7 +522,7 @@ impl Bitmap {
         match (opacity, self.transparent) {
             (0, _) => {}
             (255, true) => blend::over(to, from),
-            _ => blend::over_with_opacity(to, from, self.unused_alpha(), opacity),
+            _ => blend::over_with_opacity(to, from, !self.transparent, opacity),
         }
     }
 
@@ -365,11 +530,12 @@ impl Bitmap {
         let Some(area) = Area::new(self, &Rect { x, y, ..*src_rect }) else {
             return;
         };
-        if !area.fits_pixman(src_rect.x, src_rect.y) || src.is_too_large() {
+        let pos = (src_rect.x, src_rect.y);
+        if !area.fits_pixman(pos.0, pos.1) || src.is_too_large() {
             return;
         }
         let mut inner = area;
-        inner.cut(src, src_rect);
+        inner.cut(pos, (src.width, src.height));
         let complete = inner == area;
         if !complete {
             area.clear(self);
@@ -381,10 +547,8 @@ impl Bitmap {
         } else {
             0
         };
-        for row in 0..inner.height {
-            let from = inner.source_row(src, src_rect, row);
-            blend::copy(inner.row_mut(self, row), from, set);
-        }
+        let rows = inner.rows(self, src, pos);
+        rows.for_each(|(to, from)| blend::copy(to, from, set));
     }
 }
 
@@ -415,186 +579,24 @@ impl Alphas {
     }
 }
 
-/// The part of a drawing operation inside of the image that is drawn on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Area {
-    x: usize,
-    y: usize,
-    width: usize,
-    height: usize,
-    /// Number of columns and rows that were cut off at the left and at the top
-    skip_x: usize,
-    skip_y: usize,
-}
-
-impl Area {
-    /// `None` when nothing of `rect` is inside of `dst`.
-    fn new(dst: &Bitmap, rect: &Rect) -> Option<Self> {
-        let (x, y) = (rect.x.max(0), rect.y.max(0));
-        let width = rect.right().min(dst.width).checked_sub(x)?;
-        let height = rect.bottom().min(dst.height).checked_sub(y)?;
-        (width > 0 && height > 0).then_some(Self {
-            x: x as usize,
-            y: y as usize,
-            width: width as usize,
-            height: height as usize,
-            skip_x: x.wrapping_sub(rect.x) as u32 as usize,
-            skip_y: y.wrapping_sub(rect.y) as u32 as usize,
-        })
-    }
-
-    /// pixman draws nothing at all when the part of the source, which begins at
-    /// `x`, `y`, needs coordinates of more than 16 bits, with one pixel more at
-    /// every side.
-    fn fits_pixman(&self, x: i32, y: i32) -> bool {
-        let fits = |start: i32, skip: usize, size: usize| {
-            let start = start.wrapping_add(skip as i32) as i64;
-            start > i16::MIN as i64 && start + (size as i64) < i16::MAX as i64
-        };
-        fits(x, self.skip_x, self.width) && fits(y, self.skip_y, self.height)
-    }
-
-    /// Removes the rows and columns that are outside of the source.
-    fn cut(&mut self, src: &Bitmap, src_rect: &Rect) {
-        let cut = |start: &mut usize, skip: &mut usize, size: &mut usize, from: i32, end: i32| {
-            // The numbers are small after `fits_pixman`
-            let first = from.wrapping_add(*skip as i32);
-            let before = ((-first).max(0) as usize).min(*size);
-            let after = (first + *size as i32 - end).max(0) as usize;
-            *start += before;
-            *skip += before;
-            *size = (*size - before).saturating_sub(after);
-        };
-        cut(
-            &mut self.x,
-            &mut self.skip_x,
-            &mut self.width,
-            src_rect.x,
-            src.width,
-        );
-        cut(
-            &mut self.y,
-            &mut self.skip_y,
-            &mut self.height,
-            src_rect.y,
-            src.height,
-        );
-        if self.width == 0 {
-            self.height = 0;
+/// Rounds down.
+fn multiply_alpha(pixel: u32) -> u32 {
+    let alpha = pixel >> 24;
+    match alpha {
+        0 => 0,
+        255 => pixel,
+        _ => {
+            let part = |shift: u32| ((pixel >> shift & 0xff) * alpha / 255) << shift;
+            alpha << 24 | part(16) | part(8) | part(0)
         }
-    }
-
-    /// The pixels of the source for a row of the area. Only after [`Area::cut`].
-    fn source_row<'a>(&self, src: &'a Bitmap, src_rect: &Rect, row: usize) -> &'a [u32] {
-        let x = src_rect.x.wrapping_add(self.skip_x as i32) as usize;
-        let y = src_rect.y.wrapping_add((self.skip_y + row) as i32) as usize;
-        &src.row(y)[x..x + self.width]
-    }
-
-    fn row_mut<'a>(&self, dst: &'a mut Bitmap, row: usize) -> &'a mut [u32] {
-        let start = (self.y + row) * dst.width as usize + self.x;
-        &mut dst.pixels[start..start + self.width]
-    }
-
-    fn clear(&self, dst: &mut Bitmap) {
-        for row in 0..self.height {
-            self.row_mut(dst, row).fill(0);
-        }
-    }
-
-    /// `None` when pixman draws nothing with this opacity.
-    fn mask(&self, src_rect: &Rect, opacity: Opacity) -> Option<Mask> {
-        if opacity.is_opaque() {
-            return Some(Mask::Uniform(255));
-        }
-        if !self.fits_pixman(0, 0) {
-            return None;
-        }
-        if !opacity.is_split() {
-            return Some(Mask::Uniform(opacity.top as u8));
-        }
-        Some(Mask::Split(SplitMask::new(src_rect, opacity)))
-    }
-}
-
-/// Opacity for every row of a drawing operation.
-enum Mask {
-    Uniform(u8),
-    Split(SplitMask),
-}
-
-impl Mask {
-    /// `row` counts from the beginning of the operation, also when that is cut off.
-    fn opacity(&self, row: usize) -> u8 {
-        match self {
-            Mask::Uniform(opacity) => *opacity,
-            Mask::Split(mask) => match (mask.y(row as i32) - 1) >> 16 {
-                0 => mask.top,
-                1 => mask.bottom,
-                _ => 0,
-            },
-        }
-    }
-
-    /// Number of columns of the area that are drawn.
-    fn columns(&self, area: &Area) -> usize {
-        match self {
-            Mask::Uniform(_) => area.width,
-            Mask::Split(mask) => {
-                let inside = |column: &usize| (mask.x(*column as i32) - 1) >> 16 == 0;
-                (area.skip_x..area.skip_x + area.width)
-                    .take_while(inside)
-                    .count()
-            }
-        }
-    }
-}
-
-/// The original stretches an image of one column and two rows over the source
-/// and moves it by the split. All numbers have 16 bits after the binary point.
-/// Their rounding decides which row has which opacity for tall images. pixman has
-/// a limit for them too, but no pixel is visible where it is reached.
-struct SplitMask {
-    top: u8,
-    bottom: u8,
-    scale_x: i32,
-    scale_y: i32,
-    offset_y: i32,
-}
-
-impl SplitMask {
-    fn new(src_rect: &Rect, opacity: Opacity) -> Self {
-        let fixed = |size: i32| (1.0 / size as f64 * 65536.0) as i32;
-        let scale_y = fixed(src_rect.height);
-        Self {
-            // Sic: only the lowest byte counts
-            top: opacity.top as u8,
-            bottom: opacity.bottom as u8,
-            scale_x: fixed(src_rect.width),
-            scale_y,
-            // Sic: only 16 bits of the split count, large ones become negative
-            offset_y: scale_y * opacity.split as i16 as i32,
-        }
-    }
-
-    /// Position in the small image for the center of a column.
-    fn x(&self, column: i32) -> i64 {
-        Self::scale(self.scale_x, column)
-    }
-
-    /// Position in the small image for the center of a row.
-    fn y(&self, row: i32) -> i64 {
-        Self::scale(self.scale_y, row) + self.offset_y as i64
-    }
-
-    fn scale(scale: i32, position: i32) -> i64 {
-        let scale = scale as i64;
-        scale * position as i64 + ((scale * 0x8000 + 0x8000) >> 16)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::color::Tone;
+    use super::super::image::files;
+    use super::super::mask::AlphaMask;
     use super::*;
     use crate::engine::rand::Rand;
 
@@ -694,11 +696,27 @@ mod tests {
             i32::MAX - 1,
             i32::MAX,
         ];
+        const FACTORS: [f64; 13] = [
+            f64::NEG_INFINITY,
+            -1e300,
+            -40_000.0,
+            -1.0,
+            0.0,
+            1e-300,
+            1e-5,
+            0.3,
+            1.0,
+            2.0,
+            1e9,
+            f64::INFINITY,
+            f64::NAN,
+        ];
         let mut rand = Rand::default();
         for (width, height) in [(0, 0), (0, 5), (1, 1), (9, 3), (33, 17)] {
             for transparent in [false, true] {
                 let mut dst = filled(20, 10, transparent, 0x8040_2010);
                 let src = filled(width, height, !transparent, 0x8040_2010);
+                let mask = AlphaMask::from_bitmap(&src);
                 for _ in 0..2_000 {
                     let mut value = || VALUES[rand.number(0, VALUES.len() as i32 - 1) as usize];
                     let mut rect = || Rect::new(value(), value(), value(), value());
@@ -711,10 +729,127 @@ mod tests {
                     if a.width < 256 && a.height < 256 {
                         dst.tiled_blit((x, y), &a, &src, &b, opacity);
                     }
+                    dst.edge_mirror_blit(x, y, &src, &a, true, true, opacity);
                     dst.clear_rect(&a);
-                    dst.fill_rect(&a, Color::new(9, 99, 200, x as u8));
+                    let color = Color::new(9, 99, 200, x as u8);
+                    dst.fill_rect(&a, color);
                     dst.compute_opacity(&a);
+                    dst.color_at(x, y);
+
+                    dst.flip_blit(x, y, &src, &a, x > 0, y > 0, opacity);
+                    dst.blit_2x(&a, &src, &b);
+                    dst.stretch_blit(&a, &src, &b, opacity);
+                    let mut factor = || FACTORS[rand.number(0, FACTORS.len() as i32 - 1) as usize];
+                    let zoom = (factor(), factor());
+                    let (origin, angle) = ((b.x, b.y), factor());
+                    dst.zoom_opacity_blit((x, y), origin, &src, &a, zoom, opacity);
+                    dst.waver_blit((x, y), zoom, &src, &a, b.x, angle, opacity);
+                    if a.width < 256 && a.height < 256 {
+                        dst.rotate_zoom_opacity_blit(
+                            (x, y),
+                            origin,
+                            &src,
+                            &a,
+                            angle,
+                            zoom,
+                            opacity,
+                        );
+                    }
+
+                    let tone = Tone {
+                        red: x,
+                        green: y,
+                        blue: b.x,
+                        gray: b.y,
+                    };
+                    dst.tone_blit(x, y, &src, &a, tone, opacity);
+                    dst.tone(tone);
+                    dst.blend_blit(x, y, &src, &a, color, opacity);
+                    dst.blend(color);
+                    dst.hue_change_blit(x, y, &src, &a, angle);
+                    dst.masked_blit(&a, &mask, (x, y), &src, origin);
+                    dst.masked_fill(&a, &mask, (x, y), color);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn images_from_files() {
+        let read = |bytes: &[u8], transparent, flags| {
+            Bitmap::from_file(bytes, "Picture/a", transparent, flags)
+        };
+        let palette = [255, 128, 0, 10, 20, 30];
+        let file = |lines: &[u8], width, height, chunks: &[(&[u8; 4], &[u8])]| {
+            let (header, lines) = (
+                files::png_header(width, height, 8, 3),
+                files::deflate(lines),
+            );
+            let mut all: Vec<(&[u8; 4], &[u8])> = vec![(b"IHDR", &header), (b"PLTE", &palette)];
+            all.extend(chunks);
+            all.extend([(b"IDAT", &lines[..]), (b"IEND", &[])]);
+            files::png_of(&all)
+        };
+        let flags = Flags {
+            read_only: true,
+            ..Flags::default()
+        };
+
+        let small = file(&[0, 0, 1], 2, 1, &[]);
+        let image = read(&small, true, flags).unwrap();
+        assert_eq!(image.pixels(), [0, 0xff0a_141e]);
+        assert_eq!(image.id(), "Picture/a");
+        assert_eq!(image.original_bpp(), 8);
+        assert_eq!(image.image_opacity(), ImageOpacity::Alpha1Bit);
+        let image = read(&small, false, flags).unwrap();
+        assert_eq!(image.pixels(), [0xffff_8000, 0xff0a_141e]);
+        assert_eq!(image.image_opacity(), ImageOpacity::Opaque);
+
+        // The first color stays visible in the background of a system graphic
+        let system = Flags {
+            system: true,
+            keep_system_background: true,
+            ..flags
+        };
+        let image = read(&file(&[0; 34 * 49], 48, 34, &[]), true, system).unwrap();
+        assert_eq!(image.pixels()[31], 0x00ff_8000);
+        assert_eq!(image.pixels()[32], 0);
+        assert_eq!(image.pixels()[32 * 48], 0);
+        assert_eq!(image.background_color(), Color::default());
+
+        let chipset = Flags {
+            chipset: true,
+            ..flags
+        };
+        let mut lines = vec![0; 16 * 33];
+        lines[17..33].fill(1);
+        let image = read(&file(&lines, 32, 16, &[]), true, chipset).unwrap();
+        assert_eq!(image.tile_opacity(0, 0), ImageOpacity::Transparent);
+        assert_eq!(image.tile_opacity(1, 0), ImageOpacity::Alpha1Bit);
+        assert_eq!(image.tile_opacity(2, 0), ImageOpacity::Alpha8Bit);
+
+        // Drawing does not work with so many columns
+        let wide = read(&file(&[1; 32768], 32767, 1, &[]), false, flags);
+        assert!(wide.unwrap().pixels().iter().all(|pixel| *pixel == 0));
+    }
+
+    /// Every file ends somewhere or has a wrong byte.
+    #[test]
+    fn damaged_files_are_safe() {
+        let good = [
+            files::png(37, 5),
+            files::bmp(9, 5, 8),
+            files::xyz(37, 5, 768 + 37 * 5),
+        ];
+        let mut rand = Rand::default();
+        for file in good {
+            let read = |bytes: &[u8]| Bitmap::from_file(bytes, "a", true, Flags::default());
+            assert!(read(&file).is_some());
+            for length in 0..file.len() {
+                read(&file[..length]);
+                let mut wrong = file.clone();
+                wrong[length] = rand.number(0, 255) as u8;
+                read(&wrong);
             }
         }
     }

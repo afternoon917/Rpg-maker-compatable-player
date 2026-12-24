@@ -9,7 +9,8 @@
  * Usage: headless exe FILE
  *
  * Prints what the resources and sections say, the engine and the version of the
- * Maniac patch, limits changed by known patches, size and checksum of the logos.
+ * Maniac patch, limits changed by known patches, size and checksum of the logos and of
+ * the extra font.
  */
 #include "host.h"
 #include "exe_reader.h"
@@ -49,6 +50,10 @@ int ExeMain(int argc, char** argv) {
 	}
 	for (auto& logo : exe.GetLogos()) {
 		std::printf("logo %zu %016llx\n", logo.size(), static_cast<unsigned long long>(Fnv1a(logo.data(), logo.size())));
+	}
+	const auto exfont = exe.GetExFont();
+	if (!exfont.empty()) {
+		std::printf("exfont %zu %016llx\n", exfont.size(), static_cast<unsigned long long>(Fnv1a(exfont.data(), exfont.size())));
 	}
 	return 0;
 }

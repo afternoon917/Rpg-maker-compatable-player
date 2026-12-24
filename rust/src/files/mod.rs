@@ -23,3 +23,5 @@ pub use game::{
 pub use stream::Stream;
 pub use tree::{Entry, Listing};
 pub use view::View;
+#[cfg(test)]
+pub(crate) use view::tests::zip as zip_for_tests;
