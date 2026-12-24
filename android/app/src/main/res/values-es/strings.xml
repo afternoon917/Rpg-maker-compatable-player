@@ -37,10 +37,6 @@
     <string name="toggle_ui">Ver/ocultar botones en pantalla</string>
     <string name="end_game">Salir del juego</string>
     <string name="report_bug">Informar de un fallo</string>
-    <string name="report_bug_msg">Esta función abrirá tu programa de correo electrónico (por ejemplo, Gmail) para enviarnos el informe de fallo.
-\n
-\nSi no quieres enviar un correo o no tienes un programa de correo configurado puedes abrir un informe en https://github.com/EasyRPG/Player/issues si lo prefieres.</string>
-    <string name="report_bug_mail">Gracias por apoyar EasyRPG Player. \n Se han adjuntado las partidas guardadas y un archivo de informe en este correo electrónico. \n No elimines el archivo del informe. Necesitamos una partida guardada que esté cerca de la ubicación del fallo. \n Cuéntanos detalladamente qué fue mal.</string>
     <!--Settings Activities-->
     <string name="video">Pantalla</string>
     <string name="audio">Sonido</string>

@@ -37,10 +37,6 @@
     <string name="toggle_ui">Mostra Tasti Virtuali</string>
     <string name="end_game">Esci dal Gioco</string>
     <string name="report_bug">Segnala un bug</string>
-    <string name="report_bug_msg">Questa funzione aprirà il tuo client di posta elettronica (es. Gmail) per inviarci una segnalazione.
-\n
-\nSe non vuoi inviarci una mail o non possiedi un client di posta elettronica configurato opportunamente, puoi aprire una nuova issue al link https://github.com/EasyRPG/Player/issues .</string>
-    <string name="report_bug_mail">Grazie per aver aiutato lo sviluppo di EasyRPG Player. \n Un file di log ed i tuoi salvataggi saranno allegati a questa mail. \n Per favore non rimuovere il file di log! Abbiamo bisogno inoltre di un salvataggio relativamente vicino al luogo nel quale si è verificato il bug. \n Per favore spiegaci in dettaglio in cosa consiste il bug.</string>
     <!--Settings Activities-->
     <string name="video">Video</string>
     <string name="audio">Audio</string>

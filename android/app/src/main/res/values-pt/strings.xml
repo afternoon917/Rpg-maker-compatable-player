@@ -29,7 +29,6 @@
     <string name="screen_size">Dimensionamento da tela:</string>
     <string name="change_default_mapping">Alterar o mapeamento de botão padrão</string>
     <string name="greek">Grego</string>
-    <string name="report_bug_mail">Obrigado por apoiar o EasyRPG Player. \nUm arquivo de log e seus savegames foram anexados a este e-mail. \nPor favor, não remova o arquivo de log! Precisamos de um savegame que esteja fechado para o local do bug. \nPor favor, conte-nos em detalhes o que deu errado.</string>
     <string name="yes">Sim</string>
     <string name="launch_debug_mode">Iniciar em modo de depuração</string>
     <string name="watch_explanation_video">Introdução e adição de jogos (Guia de vídeo)</string>
@@ -59,9 +58,6 @@
     <string name="easyrpg_folders">Pastas EasyRPG</string>
     <string name="report_bug">Reportar um erro</string>
     <string name="settings">Configurações</string>
-    <string name="report_bug_msg">Esta função abrirá seu programa de e-mail (por exemplo, Gmail) para nos enviar o relatório de bug.
-\n
-\nSe não quiser enviar um e-mail ou não tiver um programa de e-mail configurado, você pode abrir um novo problema em https://github.com/EasyRPG/Player/issues.</string>
     <string name="error_games_no_rw">A pasta “games” não é legível ou gravável. Selecione um local diferente para a pasta EasyRPG. A pasta EasyRPG pode ser alterada nas configurações.</string>
     <string name="unknown_region">Região desconhecida</string>
     <string name="path_not_readable">$PATH não legível</string>

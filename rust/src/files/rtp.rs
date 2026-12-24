@@ -28,7 +28,6 @@ struct Files {
     names: Vec<&'static str>,
 }
 
-/// The RTP that are installed, for one version of RPG Maker (`FileFinder_RTP`)
 /// How much of an RTP is in a folder (`RtpHitInfo`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoundRtp {
@@ -104,6 +103,7 @@ fn detect(known: &[Files], view: &View) -> Vec<FoundRtp> {
     found
 }
 
+/// The RTP that are installed, for one version of RPG Maker (`FileFinder_RTP`)
 #[derive(Debug)]
 pub struct Rtp {
     version: &'static str,

@@ -51,6 +51,9 @@ pub struct Window {
     pub keep_background: bool,
     /// The background is stretched, not repeated.
     pub stretch: bool,
+    /// `IsSystemGraphicUpdateAllowed` is false: the window keeps the system graphic and the
+    /// stretching that it was made with.
+    pub keeps_system_graphic: bool,
     pub contents: Option<Bitmap>,
     /// Taken again in each update
     pub windowskin: Rc<Bitmap>,
@@ -164,6 +167,7 @@ impl Window {
             stretch: is_stretched(game),
             contents: None,
             windowskin: cache::system_or_black(game, false),
+            keeps_system_graphic: false,
             margins: None,
             closing: false,
             animation_frames: 0,
@@ -314,7 +318,7 @@ impl Window {
     /// `Window_Base::Update`, once in each frame of the scene
     pub fn update(&mut self, game: &Game) {
         self.update_animation();
-        if !self.is_closing() {
+        if !self.is_closing() && !self.keeps_system_graphic {
             self.windowskin = cache::system_or_black(game, self.keep_background);
             self.stretch = is_stretched(game);
         }
@@ -345,13 +349,18 @@ impl Window {
             return self.draw_all(dst);
         };
         let (width, height) = (dst.width(), dst.height());
+        // Most windows of a list do not reach there
+        let is_reached = |(y, rows): &(i32, i32)| self.y < y + rows && self.y + self.height > *y;
         let rows = [(0, top), (height - bottom, bottom)];
-        let kept = rows.map(|(y, rows)| {
-            let rows = Rect::new(0, y, width, rows);
-            Bitmap::from_part(dst, &rows, dst.is_transparent()).map(|part| (y, part))
-        });
+        let rows = rows.into_iter().filter(is_reached);
+        let kept: Vec<_> = rows
+            .filter_map(|(y, rows)| {
+                let rows = Rect::new(0, y, width, rows);
+                Bitmap::from_part(dst, &rows, dst.is_transparent()).map(|part| (y, part))
+            })
+            .collect();
         self.draw_all(dst);
-        for (y, part) in kept.into_iter().flatten() {
+        for (y, part) in kept {
             dst.blit_fast(0, y, &part, &part.rect(), Opacity::OPAQUE);
         }
     }

@@ -38,6 +38,8 @@ impl WindowSaveFile {
         let mut window = Window::new(game, x, TOP + index * HEIGHT, width, HEIGHT);
         window.z = z;
         window.border_x = 4;
+        // Loading a game with another system graphic leaves the list as it is
+        window.keeps_system_graphic = true;
         window.margins = Some((TOP, BOTTOM));
         window.create_contents(width - 8, HEIGHT - 16);
         Self {

@@ -61,7 +61,6 @@
     <string name="Loading">Laden…</string>
     <string name="change_default_mapping">Wijzig de standaard knoptoewijzing</string>
     <string name="greek">Grieks</string>
-    <string name="report_bug_mail">Bedankt voor uw ondersteuning van EasyRPG Player. \n Een logbestand en uw bewaarde spellen zijn aan deze e-mail toegevoegd. \n Verwijder het logbestand niet! We hebben een bewaard spel nodig dat zich dicht bij de foutlocatie bevindt. \n Vertel ons alstublieft in detail wat er mis is gegaan.</string>
     <string name="fast_forward_factor">Snelheidsvermenigvuldiger:</string>
     <string name="yes">Ja</string>
     <string name="vertical_input_layout">Verticale (staande) invoerlay-out</string>
@@ -113,9 +112,6 @@
     <string name="settings_default_soundfont">Standaard soundfont</string>
     <string name="settings">Instellingen</string>
     <string name="fast_forward_mode_hold">vasthouden</string>
-    <string name="report_bug_msg">Deze functie opent uw e-mailprogramma (bv. Gmail) om ons de foutmelding te sturen.
-\n
-\nAls u geen e-mail wilt verzenden of geen e-mailprogramma hebt geconfigureerd, kunt u in plaats daarvan een nieuwe probleemmelding aanmaken op https://github.com/EasyRPG/Player/issues.</string>
     <string name="key_debug_walk_through_walls">Loop door muren (Vereist foutopsporingsmodus)</string>
     <string name="error_games_no_rw">De spellenfolder (games) is niet leesbaar of beschrijfbaar. Selecteer een andere locatie voor de EasyRPG-folder. De EasyRPG-folder kan worden gewijzigd in de instellingen.</string>
     <string name="unknown_region">Onbekende regio</string>

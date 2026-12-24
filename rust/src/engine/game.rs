@@ -151,7 +151,8 @@ impl Game {
             report: Report::default(),
             env,
         };
-        super::program::init_game_objects(&mut game);
+        // The logo makes the objects again, with the same messages
+        output::silently(|| super::program::init_game_objects(&mut game));
         game.objects_ready = false;
         game
     }

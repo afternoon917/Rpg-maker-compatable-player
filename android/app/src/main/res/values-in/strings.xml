@@ -37,10 +37,6 @@
     <string name="toggle_ui">Aktifkan tombol virtual</string>
     <string name="end_game">Matikan permainan</string>
     <string name="report_bug">Laporkan kejadian bug</string>
-    <string name="report_bug_msg">Fungsi ini akan membuka aplikasi surel Anda (misal. Gmail) untuk mengirimkan kepada kami laporan kutu.
-\n
-\nJika Anda tidak ingin mengirimkan surel atau tidak punya aplikasi surel yang di konfigurasikan, Anda dapat membuka isu baru di https://github.com/EasyRPG/Player/issues sebagai gantinya.</string>
-    <string name="report_bug_mail">Terima kasih telah mendukung EasyRPG Player. \n File log dan savegame Anda dilampirkan di surel ini. \n Tolong jangan menghapus file log! Kami membutuhkan savegame yang dekat dengan lokasi kutunya. \n Tolong beri tahu kami secara detail apa yang salah.</string>
     <!--Settings Activities-->
     <string name="video">Video</string>
     <string name="audio">Audio</string>

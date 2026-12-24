@@ -50,16 +50,28 @@ class PackedGames {
         if (file == null) {
             throw new IOException("Cannot create " + name);
         }
-        Uri uri = file.getUri();
+        boolean isDone = false;
+        try {
+            write(context, name, file.getUri());
+            isDone = file.renameTo(name);
+        } finally {
+            if (!isDone) {
+                // With a full storage no game could be saved otherwise
+                file.delete();
+            }
+        }
+        if (!isDone) {
+            throw new IOException("Cannot rename " + name);
+        }
+    }
+
+    private static void write(Context context, String name, Uri uri) throws IOException {
         try (InputStream in = context.getAssets().open(ASSET_FOLDER + "/" + name);
              OutputStream out = context.getContentResolver().openOutputStream(uri)) {
             byte[] buffer = new byte[1 << 16];
             for (int count; (count = in.read(buffer)) > 0; ) {
                 out.write(buffer, 0, count);
             }
-        }
-        if (!file.renameTo(name)) {
-            throw new IOException("Cannot rename " + name);
         }
     }
 }

@@ -37,10 +37,6 @@
     <string name="toggle_ui">Pokaż/ukryj wirtualne przyciski</string>
     <string name="end_game">Zakończ grę</string>
     <string name="report_bug">Zgłoś błąd</string>
-    <string name="report_bug_msg">Otworzy to twój program e-mail (np. Gmail), aby wysłać nam zgłoszenie błędu.
-\n
-\nJeśli nie chcesz wysłać e-maila lub nie masz skonfigurowanego programu mailowego, możesz zamiast tego utworzyć nowe zgłoszenie na https://github.com/EasyRPG/Player/issues.</string>
-    <string name="report_bug_mail">Dziękujemy za wspieranie EasyRPG Playera.\n Plik z logami oraz twoje zapisy gry zostały dołączone do tego e-maila.\n Nie usuwaj pliku z logami! Potrzebujemy zapisu gry, który jest bliski miejsca wystąpienia błędu. \n Opisz szczegółowo co poszło nie tak.</string>
     <!--Settings Activities-->
     <string name="video">Wideo</string>
     <string name="audio">Audio</string>

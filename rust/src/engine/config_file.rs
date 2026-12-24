@@ -343,6 +343,9 @@ pub fn write(settings: &PlayerSettings) -> Vec<u8> {
     // The libretro build can use the MIDI of the system
     if !is_app {
         file.flag("NativeMidi", audio.native_midi);
+    } else {
+        // It and the fonts are chosen in the Java settings. The original loses them here
+        file.line("Soundfont", &audio.soundfont);
     }
 
     file.section("Input");
@@ -364,7 +367,7 @@ pub fn write(settings: &PlayerSettings) -> Vec<u8> {
     file.line("StartupLangSelect", settings.language_at_start.tag());
     file.flag("LanguageInTitle", settings.language_in_title);
     file.line("StartupLogos", settings.startup_logos.tag());
-    if !settings.hides_fonts {
+    if is_app || !settings.hides_fonts {
         file.line("Font1", &settings.font1);
         file.line("Font1Size", settings.font1_size);
         file.line("Font2", &settings.font2);
@@ -465,6 +468,11 @@ mod tests {
             let mut settings = PlayerSettings::new(ui);
             settings.has_audio = true;
             settings.settings_in_menu = true;
+            if ui == Ui::Android {
+                settings.audio.soundfont = "content://a/tree/b%2Fc.sf2".into();
+                settings.font1 = "content://a/tree/b%2Fc.ttf".into();
+                settings.hides_fonts = true;
+            }
             settings.input.speed_b = 40;
             settings.input.mapping.add(Button::Decision, Key::Q);
             let file = String::from_utf8(write(&settings)).unwrap();
@@ -472,6 +480,8 @@ mod tests {
             again.has_audio = true;
             read_ini(&mut again, &Ini::parse(file.as_bytes()));
             assert_eq!(String::from_utf8(write(&again)).unwrap(), file);
+            assert_eq!(again.audio.soundfont, settings.audio.soundfont);
+            assert_eq!(again.font1, settings.font1);
             // The keys are in the order of the original, not in that of the adding
             let keys = if ui == Ui::Android {
                 "DECISION=RETURN,SPACE,Q,Z,SELECT,JOY_A\n"

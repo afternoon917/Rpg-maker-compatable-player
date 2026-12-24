@@ -83,6 +83,10 @@ impl Storage for Disk {
     fn write(&self, path: &str, bytes: &[u8]) -> io::Result<()> {
         // What a symbolic link points to
         let path = fs::canonicalize(on_disk(path)).unwrap_or_else(|_| on_disk(path).into());
+        // Somebody has protected the old file. Another name in the folder could still replace it
+        if fs::metadata(&path).is_ok_and(|old| old.permissions().readonly()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let mut new = path.clone().into_os_string();
         new.push(".tmp");
         let new = PathBuf::from(new);
@@ -95,7 +99,14 @@ impl Storage for Disk {
         };
         write().inspect_err(|_| {
             let _ = fs::remove_file(&new);
-        })
+        })?;
+        // The new name must be on the disk, too. Not every system can open a folder for that;
+        // there the old file can come back if the power fails now
+        let folder = path.parent().filter(|folder| *folder != Path::new(""));
+        if let Ok(folder) = File::open(folder.unwrap_or(Path::new("."))) {
+            let _ = folder.sync_all();
+        }
+        Ok(())
     }
 
     fn append(&self, path: &str) -> io::Result<File> {
@@ -144,21 +155,26 @@ fn on_disk(path: &str) -> &Path {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::super::rtp::FoundRtp;
     use super::super::view::tests::zip;
-    use super::super::{GameFiles, find_games};
+    use super::super::{GameFiles, SaveFolder, find_games};
     use super::*;
     use crate::engine::testing::TestFolder;
 
-    /// A folder of the disk as another place. It writes down what it is asked.
+    /// A folder of the disk as another place. It writes down what it is asked, and lists a folder
+    /// in another order after each writing.
     #[derive(Debug)]
-    struct Phone(TestFolder, RefCell<Vec<String>>);
+    struct Phone(TestFolder, RefCell<Vec<String>>, Cell<bool>);
 
     impl Phone {
         fn new(name: &str) -> (Rc<Self>, Storages) {
-            let phone = Rc::new(Self(TestFolder::new(name), RefCell::default()));
+            let phone = Rc::new(Self(
+                TestFolder::new(name),
+                RefCell::default(),
+                Cell::default(),
+            ));
             let mut storages = Storages::default();
             storages.add("content://", phone.clone());
             (phone, storages)
@@ -198,7 +214,12 @@ mod tests {
         }
 
         fn read_folder(&self, path: &str) -> Option<Vec<Entry>> {
-            Disk.read_folder(&self.ask("list", path))
+            let mut entries = Disk.read_folder(&self.ask("list", path))?;
+            entries.sort_by(|a, b| a.name.cmp(&b.name));
+            if self.2.get() {
+                entries.reverse();
+            }
+            Some(entries)
         }
 
         fn open(&self, path: &str) -> io::Result<Stream> {
@@ -210,6 +231,7 @@ mod tests {
         }
 
         fn write(&self, path: &str, bytes: &[u8]) -> io::Result<()> {
+            self.2.set(!self.2.get());
             Disk.write(&self.ask("write", path), bytes)
         }
 
@@ -281,6 +303,35 @@ mod tests {
         // Damaged ones have no games
         let broken = storages.enter("content://games.zip/broken.zip");
         assert!(broken.is_none_or(|broken| find_games(&broken, 3, 5).is_empty()));
+    }
+
+    /// Two files whose names differ only in case: it is always the same one that is read and
+    /// written.
+    #[test]
+    fn one_of_two_saved_games() {
+        let (phone, storages) = Phone::new("storage-twice");
+        for name in [
+            "SAVE01.LSD",
+            "Save01.lsd",
+            "save01.lsd",
+            "save02.LSD",
+            "save02.lsd",
+        ] {
+            phone.add(&format!("game/{name}"), name.as_bytes());
+        }
+        let save = SaveFolder::new(storages.enter("content://game").unwrap());
+        for (name, found) in [("Save01.lsd", "Save01.lsd"), ("Save02.lsd", "save02.LSD")] {
+            for content in ["first", "second", "third"] {
+                save.write(name, content.as_bytes()).unwrap();
+                assert_eq!(save.find(name).as_deref(), Some(found));
+                let bytes = save.open(name).unwrap().into_bytes().unwrap();
+                assert_eq!(bytes, content.as_bytes());
+            }
+        }
+        for name in ["SAVE01.LSD", "save01.lsd", "save02.lsd"] {
+            let bytes = fs::read(phone.on_disk(&format!("game/{name}"))).unwrap();
+            assert_eq!(bytes, name.as_bytes());
+        }
     }
 
     #[test]

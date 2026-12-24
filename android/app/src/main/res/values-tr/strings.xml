@@ -64,7 +64,6 @@
     <string name="Loading">Yükleniyor…</string>
     <string name="change_default_mapping">Varsayılan düğme atamasını değiştirin</string>
     <string name="greek">Yunanca</string>
-    <string name="report_bug_mail">EasyRPG Player\'ı desteklediğiniz için teşekkür ederiz.\n Bu e-postaya bir günlük dosyası ve kayıtlı oyunlarınız eklenmiştir.\n Lütfen log dosyasını kaldırmayın! Hatanın bulunduğu yere yakın bir kayıtlı oyuna ihtiyacımız var.\n Lütfen bize neyin yanlış gittiğini detaylı olarak anlatın.</string>
     <string name="fast_forward_factor">Hız çarpanı:</string>
     <string name="do_want_reset">Gerçekten menüye dönmek istiyor musunuz?</string>
     <string name="yes">Evet</string>
@@ -123,7 +122,6 @@
     <string name="settings_default_soundfont">Varsayılan Ses Yazı Tipi</string>
     <string name="settings">Ayarlar</string>
     <string name="fast_forward_mode_hold">basılı tut</string>
-    <string name="report_bug_msg">Bu fonksiyon, hata raporunu bize göndermek için E-posta programınızı (örn. Gmail) açacaktır.\n\nEğer mail göndermek istemiyorsanız veya mail programınız yapılandırılmamışsa https://github.com/EasyRPG/Player/issues adresinden yeni bir konu açabilirsiniz.</string>
     <string name="font">Yazı Tipi</string>
     <string name="key_debug_walk_through_walls">Duvarların içinden geç (Hata ayıklama modu gerektirir)</string>
     <string name="error_games_no_rw">\"games\" Klasörü okunabilir veya yazılabilir değil. Lütfen EasyRPG klasörü için farklı bir konum seçin. EasyRPG klasörü ayarlarda değiştirilebilir.</string>

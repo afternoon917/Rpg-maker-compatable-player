@@ -48,6 +48,9 @@ public class DocumentsContract {
 
     public static Uri renameDocument(ContentResolver resolver, Uri uri, String name) throws IOException {
         ContentResolver.count("rename " + name, uri);
+        if (!ContentResolver.canRename) {
+            throw new UnsupportedOperationException("Rename not supported");
+        }
         File file = ContentResolver.file(uri);
         File target = unique(file.getParentFile(), name);
         if (!file.renameTo(target)) {

@@ -178,10 +178,11 @@ impl View {
     /// is there already comes from `find`. In an archive this fails.
     pub fn write(&self, path: &str, bytes: &[u8]) -> io::Result<()> {
         let path = path::join(&self.folder, path);
-        self.fs.writable()?.write(&path, bytes)?;
+        let result = self.fs.writable()?.write(&path, bytes);
+        // Also after an error: the file can have gone meanwhile
         let (folder, _) = path::split(&path);
         self.fs.cache.borrow_mut().clear(&folder);
-        Ok(())
+        result
     }
 
     /// Opens a file for the log, by its exact path; see [`Storage::append`].
@@ -504,6 +505,32 @@ pub(crate) mod tests {
         assert_eq!(fs::read(folder.0.join("Save01.lsd")).unwrap(), b"old");
         assert!(save.write("Save02.lsd", b"new").is_err());
         assert!(!folder.0.join("Save02.lsd.tmp").exists());
+    }
+
+    #[test]
+    fn a_protected_file_stays() {
+        let folder = Folder::new("protected");
+        folder.write("game/Save01.lsd", b"old");
+        let path = folder.0.join("game/Save01.lsd");
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        let save = SaveFolder::new(folder.enter("game").unwrap());
+        assert!(save.write("Save01.lsd", b"new").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+    }
+
+    /// Something that has failed can still have changed the folder.
+    #[test]
+    fn a_failure_is_seen() {
+        let folder = Folder::new("failure-seen");
+        folder.write("game/Save01.lsd", b"old");
+        folder.write("game/Save01.lsd.tmp/x", b"");
+        let save = SaveFolder::new(folder.enter("game").unwrap());
+        assert!(save.has_savegame());
+        fs::remove_file(folder.0.join("game/Save01.lsd")).unwrap();
+        assert!(save.write("Save01.lsd", b"new").is_err());
+        assert!(!save.has_savegame());
     }
 
     #[test]

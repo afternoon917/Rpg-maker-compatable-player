@@ -6,6 +6,7 @@ use super::*;
 use crate::engine::scene::SceneKind;
 use crate::engine::testing::Image;
 use crate::lcf::{State, Terms};
+use crate::text::Encoding;
 
 /// 2000, 2003 and RPG Maker 2003 English, with the options of a [`Case`]
 pub(super) const ENGINES: [(i32, &[&str]); 3] =
@@ -301,4 +302,83 @@ fn game_over() {
         });
         assert_eq!(game.scenes.shown, SceneKind::Title, "{picture}");
     }
+}
+
+/// The row in a damaged saved game is neither the front nor the back. A skill of this actor is
+/// stronger, as in the front row, and weaker for the actor, as in the back row. The menu brings
+/// the actor to the front.
+#[test]
+fn a_row_that_does_not_exist() {
+    let mut database = menu_database(2003);
+    database.system.menu_commands = vec![2, 6];
+    database.skills[0] = lcf::Skill {
+        id: 1,
+        name: "Heal".into(),
+        scope: lcf::Skill::SCOPE_SELF,
+        affect_hp: true,
+        power: 100,
+        physical_rate: 0,
+        magical_rate: 0,
+        variance: 0,
+        easyrpg_affected_by_row_modifiers: true,
+        ..Default::default()
+    };
+    let mut case = menu_case("row", &database, vec![]);
+    case.frames = 90;
+    let file = save_at(&case, &[70]).remove(0);
+    let encoding = Encoding::for_name(case.encoding).unwrap();
+    let mut save = lcf::Save::read(&file, encoding).unwrap();
+    save.actors[0].row = 2;
+    save.actors[0].current_hp = 1;
+    save.actors[0].current_sp = 10;
+    save.actors[0].skills = vec![1];
+    case.load = Some(save.write(lcf::Engine::Rm2k3, encoding).unwrap());
+    case.frames = 480;
+    case.keys = |frame| {
+        let skill = [Cancel, Decision, Decision, Decision, Decision];
+        let row = [Cancel, Cancel, Down, Decision, Decision];
+        presses(frame - 80, &[skill, row].concat())
+    };
+    let game = compare_with_original(&case);
+    let actor = &game.actors.get(1).unwrap().data;
+    assert_eq!(actor.row, lcf::SaveActor::ROW_TYPE_FRONT);
+    assert_eq!(actor.current_hp, 1 + 100 * 125 / 100 * 75 / 100);
+}
+
+/// Two keys in one frame play the sound of the cursor two times. The sound has an unknown
+/// format, so the warning on the screen counts: for the input of a number, a choice, a list
+/// with one column and one with two.
+#[test]
+fn two_keys_in_a_frame() {
+    use Button::{PageDown, PageUp, Right};
+    let mut database = menu_database(2003);
+    database.system.menu_commands = vec![1, 2, 3];
+    database.system.cursor_se.name = "cursor".into();
+    let items = (1..=6).map(|id| command(EventCommand::CHANGE_ITEMS, &[0, 0, id, 0, 1]));
+    let input = command(EventCommand::INPUT_NUMBER, &[3, 1]);
+    let mut commands: Vec<_> = items.chain([input]).collect();
+    commands.push(text_command(EventCommand::SHOW_CHOICE, 0, "", &[0]));
+    for (index, text) in (0..).zip(["One", "Two", "Three"]) {
+        let option = EventCommand::SHOW_CHOICE_OPTION;
+        commands.push(text_command(option, 0, text, &[index]));
+    }
+    commands.push(command(EventCommand::SHOW_CHOICE_END, &[]));
+    let sound = ("Sound/cursor.wav", b"no sound".to_vec());
+    let game = compare_with_original(&Case {
+        frames: 300,
+        keys: |frame| match frame {
+            60 => vec![Up, Right],
+            110 => vec![Down, PageDown],
+            200 => vec![Down, PageDown],
+            220 => vec![Up, PageUp],
+            280 => vec![Down, Right],
+            80 | 130 | 240 => vec![Decision],
+            160 => vec![Cancel],
+            _ => vec![],
+        },
+        files: [images(), vec![sound]].concat(),
+        ..menu_case("two-keys", &database, commands)
+    });
+    assert_eq!(game.variables.get(1), 1);
+    assert_eq!(game.scenes.shown, SceneKind::Item);
 }

@@ -109,12 +109,13 @@ pub fn calc_skill_effect(
     effect = effect.max(0);
 
     let has_row = env.has_row() && skill.easyrpg_affected_by_row_modifiers;
-    // Without a battle the front row hits harder and the back row is hit less
-    if has_row && source.data.row == SaveActor::ROW_TYPE_FRONT {
+    // Without a battle the front row hits harder and the back row is hit less. The row in a
+    // damaged saved game may be neither: then both are true.
+    if has_row && source.data.row != SaveActor::ROW_TYPE_BACK {
         effect = effect.wrapping_mul(125) / 100;
     }
     effect = apply_attribute_skill_multiplier(env, effect, target, skill);
-    if has_row && target.is_in_back_row() {
+    if has_row && target.data.row != SaveActor::ROW_TYPE_FRONT {
         effect = effect.wrapping_mul(75) / 100;
     }
     variance_adjust_effect(env, rand, effect, skill.variance)

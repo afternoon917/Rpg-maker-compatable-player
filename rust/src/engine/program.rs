@@ -94,19 +94,7 @@ pub fn main_loop(game: &mut Game) -> Frame {
 /// One frame without its picture. The app draws only the last of several frames.
 pub fn next_frame(game: &mut Game) -> Frame {
     game.images.next_frame();
-    // `UpdateInput`
-    if game.objects_ready {
-        game.reset_flag |= game.quit_time_left <= 0;
-    }
-    if game.input.is_triggered(Button::ShowLog) {
-        message_overlay::toggle_all(game);
-    }
-    if game.input.is_triggered(Button::ToggleFps) {
-        game.player_settings.video.toggle_fps();
-    }
-    if game.input.is_triggered(Button::ToggleFullscreen) {
-        game.player_settings.toggle_fullscreen();
-    }
+    update_input(game);
     scene::main_function(game);
     if game.report.error.is_some() {
         return Frame::Error;
@@ -123,6 +111,19 @@ pub fn next_frame(game: &mut Game) -> Frame {
         return Frame::Over;
     }
     Frame::Done
+}
+
+/// `UpdateInput`, before each frame. For a picture without any frame the app calls it itself.
+pub fn update_input(game: &mut Game) {
+    if game.objects_ready {
+        game.reset_flag |= game.quit_time_left <= 0;
+    }
+    if game.input.is_triggered(Button::ShowLog) {
+        message_overlay::toggle_all(game);
+    }
+    if game.input.is_triggered(Button::ToggleFps) {
+        game.player_settings.video.toggle_fps();
+    }
 }
 
 /// `Player::Update`. Without `update_scene` only the input and what the scene waits for go on.
@@ -145,6 +146,11 @@ pub fn update(game: &mut Game, mut update_scene: bool) {
         }
     }
     input::update(game);
+    // Not with the other keys of `next_frame`: the first frame of a scene has no input, and
+    // the key would count twice
+    if game.input.is_triggered(Button::ToggleFullscreen) {
+        game.player_settings.toggle_fullscreen();
+    }
     update_quit(game);
     if game.transition.is_active() {
         transition::update(game);

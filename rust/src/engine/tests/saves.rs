@@ -388,6 +388,42 @@ fn load_menu() {
     }
 }
 
+/// While the screen goes dark the windows of the list keep their system graphic, also when the
+/// saved game has another one.
+#[test]
+fn list_keeps_its_system_graphic() {
+    for (engine, ldb_id, options) in ENGINES {
+        let database = with_terms(ldb_id);
+        let commands = vec![
+            text_command(C::CHANGE_SYSTEM_GRAPHICS, 0, "other", &[1, 1]),
+            command(C::ERASE_EVENT, &[]),
+        ];
+        let map = mixed_map(20, 15, vec![looping(1, commands)]);
+        let name = format!("list-keeps-graphic-{engine}");
+        let mut files = images();
+        files.extend(picture_files());
+        let mut case = Case {
+            options,
+            files,
+            ..Case::new(&name, &database, vec![map])
+        };
+        let saved = save_at(&case, &[10]).remove(0);
+        case.files.push(("Save04.lsd", saved));
+        compare_with_original(&Case {
+            title: true,
+            frames: 160,
+            keys: |frame| match frame {
+                // Continue, then the newest file
+                110 | 130 => vec![Button::Decision],
+                _ => vec![],
+            },
+            // The counter is that of the saved game while the screen goes dark
+            pixels: Some(1),
+            ..case
+        });
+    }
+}
+
 /// Without a saved game, and with one that cannot be read
 #[test]
 fn nothing_to_load() {

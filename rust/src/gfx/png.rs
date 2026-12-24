@@ -1,12 +1,14 @@
 //! PNG files: `src/image_png.cpp` and the part of libpng 1.6 behind it, also its checks and
-//! its messages for damaged files.
+//! its messages for damaged files. [`write`] is for screenshots.
 //!
 //! Left out are the messages for the log about mistakes that do not matter.
 
 use std::borrow::Cow;
+use std::io::{self, Write};
 
-use flate2::Crc;
+use flate2::{Compression, Crc, write::ZlibEncoder};
 
+use super::bitmap::Bitmap;
 use super::blend::ALPHA;
 use super::image::{Image, MAX_PIXELS, array, inflate_all};
 use super::inflate::{Inflater, Stop};
@@ -49,6 +51,47 @@ pub fn read(bytes: &[u8], transparent: bool) -> Result<Image> {
         bits_per_pixel: header.bits_per_pixel(),
         pixels,
     })
+}
+
+/// A file with a picture that is `scale` times as big. The alpha channel is left out.
+pub fn write(picture: &Bitmap, scale: usize) -> io::Result<Vec<u8>> {
+    let mut lines = ZlibEncoder::new(Vec::new(), Compression::default());
+    let line_length = 3 * picture.width() as usize * scale;
+    // A line begins with the number of its filter: 0 is none, with 2 it is the difference to
+    // the line above
+    let same_line = [&[2][..], &vec![0; line_length]].concat();
+    for line in picture.pixels().chunks_exact(picture.width() as usize) {
+        lines.write_all(&[0])?;
+        for pixel in line {
+            let [_, red, green, blue] = pixel.to_be_bytes();
+            for _ in 0..scale {
+                lines.write_all(&[red, green, blue])?;
+            }
+        }
+        for _ in 1..scale {
+            lines.write_all(&same_line)?;
+        }
+    }
+
+    let size = |length: i32| (length as u32 * scale as u32).to_be_bytes();
+    let (width, height) = (size(picture.width()), size(picture.height()));
+    // 8 bits for each of the three colors
+    let header = [&width[..], &height, &[8, 2, 0, 0, 0]].concat();
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (name, content) in [
+        (b"IHDR", header),
+        (b"IDAT", lines.finish()?),
+        (b"IEND", vec![]),
+    ] {
+        let mut crc = Crc::new();
+        crc.update(name);
+        crc.update(&content);
+        file.extend((content.len() as u32).to_be_bytes());
+        file.extend(name);
+        file.extend(content);
+        file.extend(crc.sum().to_be_bytes());
+    }
+    Ok(file)
 }
 
 struct Header {

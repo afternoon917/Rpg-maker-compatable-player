@@ -3,8 +3,6 @@
 //! Which options there are depends on the user interface ([`Ui`]) and on the game. The pages
 //! for fonts and soundfonts cannot be reached on either platform and are not there.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use super::window::Window;
 use super::window_base::item_color;
 use crate::engine::font::{Font, system_color};
@@ -13,6 +11,7 @@ use crate::engine::input::Button;
 use crate::engine::player_settings::{
     Choice, LanguageAtStart, PlayerSettings, Resolution, Scaling, ShowFps, StartupLogos, Ui,
 };
+use crate::engine::screenshot;
 use crate::engine::text_draw::{self, Align};
 use crate::engine::window_selectable::Selectable;
 
@@ -595,7 +594,7 @@ impl Page {
             Setting::ScreenshotTimestamp,
             has_time,
         );
-        option.help2 = sample_name("screenshot", has_time);
+        option.help2 = sample_name(false, has_time);
         let automatic = settings.automatic_screenshots;
         let option = self.toggle(
             "Automatic screenshots",
@@ -604,7 +603,7 @@ impl Page {
             automatic,
         );
         if automatic {
-            option.help2 = sample_name("auto", has_time);
+            option.help2 = sample_name(true, has_time);
         }
         let about = (
             "Screenshot interval",
@@ -728,8 +727,10 @@ impl Page {
                 "Buttons useful for developers",
             ),
         ];
-        for (mode, name, help) in groups {
-            self.item(name, help, "", Action::Push(mode, -1));
+        // The number is also that of a button: the scene takes it when the keys for "Add" and
+        // cancel come at once
+        for (arg, (mode, name, help)) in (0..).zip(groups) {
+            self.item(name, help, "", Action::Push(mode, arg));
         }
     }
 
@@ -887,33 +888,9 @@ const BUTTON_HELP: [&str; crate::engine::input::BUTTON_COUNT] = [
 ];
 
 /// The name that a screenshot of now would have (`GetScreenshotName`), with the time in UTC.
-fn sample_name(prefix: &str, has_time: bool) -> String {
-    if !has_time {
-        return format!("Sample name: {prefix}_0.png");
-    }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let seconds = now.map_or(0, |time| time.as_secs());
-    format!("Sample name: {prefix}_{}.png", date_and_time(seconds))
-}
-
-/// `%Y%m%d_%H%M%S`
-fn date_and_time(seconds: u64) -> String {
-    let (days, second) = (seconds / 86400, seconds % 86400);
-    // From days since 1970 to the calendar, in eras of 400 years that begin in March
-    let days = days + 719_468;
-    let (era, day_of_era) = (days / 146_097, days % 146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_from_march = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-    let month = match month_from_march {
-        0..=9 => month_from_march + 3,
-        _ => month_from_march - 9,
-    };
-    let year = era * 400 + year_of_era + u64::from(month <= 2);
-    let (hour, minute, second) = (second / 3600, second / 60 % 60, second % 60);
-    format!("{year:04}{month:02}{day:02}_{hour:02}{minute:02}{second:02}")
+fn sample_name(is_automatic: bool, has_time: bool) -> String {
+    let name = screenshot::sample_name(is_automatic, has_time);
+    format!("Sample name: {name}")
 }
 
 #[cfg(test)]
@@ -925,11 +902,5 @@ mod tests {
         assert_eq!(button_title(Button::N0), "N0");
         let button = Button::DebugMessageFastForward;
         assert_eq!(button_title(button), "Debug Message Fast Forward");
-    }
-
-    #[test]
-    fn times_in_names() {
-        assert_eq!(date_and_time(0), "19700101_000000");
-        assert_eq!(date_and_time(951_827_696), "20000229_123456");
     }
 }

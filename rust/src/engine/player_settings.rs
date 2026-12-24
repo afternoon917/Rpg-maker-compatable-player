@@ -262,6 +262,11 @@ impl PlayerSettings {
         }
     }
 
+    /// `IsFullscreen`. Without an app nobody knows, and the original says yes.
+    pub fn is_fullscreen(&self) -> bool {
+        self.ui != Ui::Android || self.video.fullscreen
+    }
+
     /// The defaults of a platform
     pub fn new(ui: Ui) -> Self {
         let is_app = ui == Ui::Android;

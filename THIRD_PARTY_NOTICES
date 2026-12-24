@@ -9,8 +9,8 @@ EasyRPG Player
   https://github.com/EasyRPG/Player, commit 63a773fa5ac5de9138e4d592c0267e8bc34ac8a4
   Copyright (c) EasyRPG Project contributors, GPL-3.0-or-later
   Used for: android/ (Java code, resources, build files; changed: build files,
-  application id, app name, GameScanner.java and SafFile.java; PackedGames.java is
-  new), reference/patches/, and as the source that rust/ is
+  application id, app name, AndroidManifest.xml, GameScanner.java and SafFile.java;
+  PackedGames.java is new), reference/patches/, and as the source that rust/ is
   ported from (the C++ files in reference/ call it). Some Java files carry their
   own MIT license header, which stays in place.
   rust/src/files/rtp.tsv has the file names of its RTP table, written by

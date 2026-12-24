@@ -37,8 +37,6 @@
     <string name="toggle_ui">显示/隐藏虚拟按钮</string>
     <string name="end_game">退出游戏</string>
     <string name="report_bug">报告错误</string>
-    <string name="report_bug_msg">此选项将打开您的电子邮件应用（如 Gmail）来向我们发送错误报告。 \n \n如果您不想发送邮件或者没有安装电子邮件应用，可以在 https://github.com/EasyRPG/Player/issues 创建一个新的 Issue。</string>
-    <string name="report_bug_mail">感谢您对 EasyRPG Player 的支持。\n这封电子邮件附带了日志文件和您的游戏存档。\n请不要删除日志文件！我们需要一个能复现错误的游戏存档。\n请详细告诉我们出了什么问题。</string>
     <!--Settings Activities-->
     <string name="video">视频</string>
     <string name="audio">音频</string>

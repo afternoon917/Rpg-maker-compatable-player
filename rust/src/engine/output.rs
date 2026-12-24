@@ -5,7 +5,7 @@
 //!
 //! [`Game::error`]: super::game::Game::error
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::sync::OnceLock;
 
@@ -47,6 +47,7 @@ pub struct Message {
 thread_local! {
     /// For `view::message_overlay`. The game runs in one thread.
     static FOR_SCREEN: RefCell<Vec<Message>> = const { RefCell::new(Vec::new()) };
+    static IS_SILENT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Only the last few fit on the screen. Without a game nobody takes them.
@@ -57,8 +58,18 @@ pub fn take_messages() -> Vec<Message> {
     FOR_SCREEN.take()
 }
 
+/// Nobody sees what `action` writes, except errors.
+pub fn silently(action: impl FnOnce()) {
+    IS_SILENT.set(true);
+    action();
+    IS_SILENT.set(false);
+}
+
 /// Writes a message to the log.
 pub fn log(level: Level, message: fmt::Arguments) {
+    if IS_SILENT.get() && level != Level::Error {
+        return;
+    }
     if matches!(level, Level::Warning | Level::Info) {
         let text = message.to_string();
         let mut messages = FOR_SCREEN.take();

@@ -246,7 +246,8 @@ fn change_row(game: &mut Game, actor_id: i32) {
     let Some(actor) = game.actors.get_mut(actor_id) else {
         return;
     };
-    if actor.is_in_back_row() {
+    // A damaged saved game may have another number: such an actor comes to the front
+    if actor.data.row != SaveActor::ROW_TYPE_FRONT {
         actor.data.row = SaveActor::ROW_TYPE_FRONT;
     } else if in_front > 1 {
         actor.data.row = SaveActor::ROW_TYPE_BACK;

@@ -51,9 +51,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         Err(error) => output::warning(format_args!("No folders of Android: {error}")),
     }
     app.rtp_folder = rtp_folder();
-    if let Err(error) = log::open(&app.storages, app.log_file.as_deref()) {
-        output::warning(format_args!("The log file cannot be written: {error}"));
-    }
+    let mut has_log = open_log(&app);
     let mut screen = Screen::new("EasyRPG Player", &app.settings().video)?;
     let start = Instant::now();
     loop {
@@ -65,6 +63,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if !app.next_picture(start.elapsed()) {
             return Ok(());
         }
+        if has_log != app.log_file().is_some() {
+            has_log = open_log(&app);
+        }
         screen.show(app.picture(), &app.settings().video)?;
         let limit = app.settings().video.fps_limit.unsigned_abs();
         if !screen.is_synchronized && limit > 0 {
@@ -72,6 +73,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
             thread::sleep(next.saturating_sub(start.elapsed()));
         }
     }
+}
+
+/// Opens or closes the log as the settings say. False if they want none
+fn open_log(app: &App) -> bool {
+    if let Err(error) = log::open(&app.storages, app.log_file()) {
+        output::warning(format_args!("The log file cannot be written: {error}"));
+    }
+    app.log_file().is_some()
 }
 
 /// The folder with the RTP that is chosen in the settings

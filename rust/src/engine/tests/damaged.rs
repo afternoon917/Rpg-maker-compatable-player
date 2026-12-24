@@ -179,6 +179,23 @@ fn negative_last_level() {
     assert!(game.actors.get(1).is_some());
 }
 
+/// The last level that the database sets
+#[test]
+fn levels_without_end() {
+    for version in [2000, 2003] {
+        let mut database = party_database(version);
+        database.system.easyrpg_max_level = i32::MAX;
+        for actor in &mut database.actors {
+            (actor.initial_level, actor.final_level) = (i32::MAX, i32::MAX);
+        }
+        let mut game = game_with(database, map_with(Vec::new()));
+        game.actors = Actors::new(&game.env);
+        let actor = game.actors.get(1).unwrap();
+        assert_eq!(actor.level(), actor.max_level(&game.env));
+        assert!(actor.exp_list.len() < 10_000);
+    }
+}
+
 /// The original's set of triggers takes a number mod 64: 64 is the decision key
 #[test]
 fn trigger_beyond_the_known_ones() {
@@ -431,4 +448,24 @@ fn saved_actor_with_a_missing_class() {
     actors.set_save_data(&game.env, data);
     let actor = &actors.get(1).unwrap().data;
     assert_eq!((actor.class_id, actor.equipped[0]), (0, 0));
+}
+
+/// A warning while the actors are made is on the screen once.
+#[test]
+fn warning_while_the_actors_are_made() {
+    let mut database = party_database(2003);
+    // Armor that adds a state while it is worn, one that the database does not have
+    let armor = database.items.iter_mut().find(|item| item.id == 4);
+    let armor = armor.expect("the first actor wears it");
+    armor.reverse_state_effect = true;
+    armor.state_set = vec![false; 20];
+    armor.state_set[19] = true;
+    let case = Case {
+        // The warnings are on the screen together with the logo
+        title: true,
+        frames: 30,
+        pixels: Some(1),
+        ..Case::new("warning-once", &database, vec![map_with(Vec::new())])
+    };
+    compare_with_original(&case);
 }

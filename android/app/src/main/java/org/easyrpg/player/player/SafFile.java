@@ -162,10 +162,20 @@ public class SafFile {
         }
     }
 
-    /** Gives the file another name in the same folder. */
+    /**
+     * Gives the file another name in the same folder. If there is a file with this name, Android
+     * takes a similar one. Then this file gets its old name back.
+     */
     public boolean renameTo(String name) {
+        final ContentResolver resolver = context.getContentResolver();
         try {
-            return DocumentsContract.renameDocument(context.getContentResolver(), rootUri, name) != null;
+            Uri renamed = DocumentsContract.renameDocument(resolver, rootUri, name);
+            if (renamed == null || DocumentsContract.getDocumentId(renamed).endsWith("/" + name)) {
+                return renamed != null;
+            }
+            String oldId = DocumentsContract.getDocumentId(rootUri);
+            DocumentsContract.renameDocument(resolver, renamed, oldId.substring(oldId.lastIndexOf('/') + 1));
+            return false;
         } catch (IOException e) {
             return false;
         }

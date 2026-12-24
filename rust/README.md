@@ -1,8 +1,8 @@
 # State of the port
 
 This crate is the engine of EasyRPG Player in Rust. It is not finished, and **no game can be
-played to its end with it**: menus, saving, battles and sound are missing. Maps, events, messages
-and pictures work and are drawn. The `headless` program runs a game without a window, so that its
+really played to its end with it**: battles and sound are missing. Maps, events, messages,
+pictures, menus, shops and saved games work and are drawn. The `headless` program runs a game without a window, so that its
 state and its pictures can be compared with the original frame by frame.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes how it is built.
 
@@ -18,11 +18,12 @@ state and its pictures can be compared with the original frame by frame.
 | Run Time Package (RTP) | found with `--rtp-path` or in `RPG2K_RTP_PATH`, `RPG2K3_RTP_PATH` and `RPG_RTP_PATH`, also under the names of another language. The app uses the `rtp` folder of its settings |
 | Sound and music | missing, only a sound file of an unknown format gives its warning |
 | Saving and loading, with the lists of saved games | done |
-| Menus, shop, name input, game over | missing. `headless` ends when a game opens one, the app leaves it at once |
+| Menus, settings, shop, inn, name input, game over | done |
+| Debug menu | missing. `headless` ends when a game opens it, the app leaves it at once |
 | Battles | missing. `headless` ends when one starts, in the app they count as won |
 | Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
 | Projects of the EasyRPG editor (XML) | refused with a message |
-| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (title, map, touch), not on a phone yet |
+| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, saving, loading after the app was stopped, settings, turning the phone), not on a phone yet |
 
 "Done" means equal state and equal pictures in everything that is compared below. The places
 where the port differs on purpose have a comment in the code.

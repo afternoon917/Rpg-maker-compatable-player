@@ -7,7 +7,7 @@
 
 use super::game::Game;
 use super::input::{Button, Input};
-use super::system::{self, Sfx};
+use super::system;
 use super::view::window::{ARROW_FRAMES, Window};
 use crate::gfx::rect::Rect;
 
@@ -168,38 +168,38 @@ impl Selectable {
     /// `Window_Selectable::Update`: also updates the window and plays the sound of the cursor.
     pub fn update_window(&mut self, window: &mut Window, game: &mut Game) {
         window.update(game);
-        if self.update(window, &game.input) {
-            system::se_play_system(game, Sfx::Cursor);
-        }
+        let moves = self.update(window, &game.input);
+        system::play_cursor_moves(game, moves);
     }
 
-    /// The part of it after the update of the window. True if the cursor moved.
-    pub fn update(&mut self, window: &mut Window, input: &Input) -> bool {
-        let mut moved = false;
+    /// The part of it after the update of the window. Returns how often the cursor moved, for
+    /// [`system::play_cursor_moves`].
+    pub fn update(&mut self, window: &mut Window, input: &Input) -> i32 {
+        let mut moves = 0;
         if window.active && self.item_max > 0 && self.index >= 0 {
             if self.scroll_dir != 0 && !self.scroll(window) {
-                return false;
+                return 0;
             }
             let old_index = self.index;
-            moved = self.move_cursor(window, input);
+            moves = self.move_cursor(window, input);
             // One step scrolls smoothly, a jump does not
             if (self.index - old_index).abs() <= self.column_max {
                 let row = self.index / self.column_max;
                 let top_row = self.top_row(window);
                 if row < top_row && old_index < self.item_max - 1 {
                     self.scroll_dir = -1;
-                    return moved;
+                    return moves;
                 }
                 if row > top_row + self.page_row_max(window) - 1 && old_index > 0 {
                     self.scroll_dir = 1;
-                    return moved;
+                    return moves;
                 }
             }
         }
         self.request_help(window);
         self.update_cursor(window);
         self.update_arrows(window);
-        moved
+        moves
     }
 
     /// One step of the way to the next row. True at the end.
@@ -220,11 +220,11 @@ impl Selectable {
     }
 
     /// What the keys do. All of them count that are pressed at once.
-    fn move_cursor(&mut self, window: &Window, input: &Input) -> bool {
+    fn move_cursor(&mut self, window: &Window, input: &Input) -> i32 {
         let (columns, last) = (self.column_max, self.item_max - 1);
         let is_single = columns == 1;
         let page = self.page_row_max(window);
-        let mut moved = false;
+        let mut moves = 0;
 
         // A key that is held only goes around in an endless list
         let next = (self.index + columns) % self.item_max;
@@ -233,7 +233,7 @@ impl Selectable {
             || (input.is_repeated(Button::Down) && (self.endless_scrolling || next > self.index));
         if is_wanted && (self.index < self.item_max - columns || is_single) {
             self.index = next;
-            moved = true;
+            moves += 1;
         }
         let next = (self.index - columns + self.item_max) % self.item_max;
         let is_wanted = input.is_triggered(Button::Up)
@@ -241,27 +241,27 @@ impl Selectable {
             || (input.is_repeated(Button::Up) && (self.endless_scrolling || next < self.index));
         if is_wanted && (self.index >= columns || is_single) {
             self.index = next;
-            moved = true;
+            moves += 1;
         }
 
         if is_single && input.is_repeated(Button::PageDown) && self.index < last {
             self.index = (self.index + page).min(last);
-            moved = true;
+            moves += 1;
         }
         if is_single && input.is_repeated(Button::PageUp) && self.index > 0 {
             self.index = (self.index - page).max(0);
-            moved = true;
+            moves += 1;
         }
         let has_sides = columns >= self.min_columns_for_sides;
         if has_sides && input.is_repeated(Button::Right) && self.index < last {
             self.index += 1;
-            moved = true;
+            moves += 1;
         }
         if has_sides && input.is_repeated(Button::Left) && self.index > 0 {
             self.index -= 1;
-            moved = true;
+            moves += 1;
         }
-        moved
+        moves
     }
 }
 
@@ -281,7 +281,7 @@ mod tests {
     fn press((list, window): &mut (Selectable, Window), button: Button) -> bool {
         let mut input = Input::default();
         input.update(&[button]);
-        list.update(window, &input)
+        list.update(window, &input) > 0
     }
 
     #[test]

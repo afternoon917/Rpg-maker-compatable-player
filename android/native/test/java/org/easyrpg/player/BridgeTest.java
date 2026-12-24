@@ -6,6 +6,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
+import android.os.ParcelFileDescriptor;
 
 import org.easyrpg.player.game_browser.Encoding;
 import org.easyrpg.player.game_browser.Game;
@@ -76,8 +77,12 @@ public class BridgeTest {
         System.load(arguments[3]);
         System.load(arguments[4]);
         play();
-        savedGames();
-        interruptedWriting();
+        savedGames(false);
+        savedGames(true);
+        interruptedWriting(16);
+        ContentResolver.canRename = false;
+        interruptedWriting(32);
+        ContentResolver.canRename = true;
         System.out.println(failures == 0 ? "All right" : failures + " failures");
         System.exit(failures);
     }
@@ -129,6 +134,11 @@ public class BridgeTest {
         Files.createDirectories(easyRpg.resolve("../../assets/games"));
         zip(easyRpg.resolve("../../assets/games/Packed.zip"), "");
 
+        ContentResolver.freeBytes = 100;
+        check("not packed games", false, scan().containsKey("Packed.zip"));
+        check("a full storage", false, Files.exists(games.resolve("Packed.zip.part")));
+        ContentResolver.freeBytes = -1;
+        SettingsManager.clearGamesCache();
         Map<String, Game> found = scan();
         List<String> names = List.of("Ace", "Archive.zip", "First", "Missing files", "Old picture",
                 "Packed.zip", "Plain", "Second", "three", "two", "日本語", "한국어 100% +%2F");
@@ -191,6 +201,17 @@ public class BridgeTest {
         }
         Map<String, Game> found = scan();
         check("many games", 300, found.size());
+        // Android can make the screen with the list again while it is searching
+        SettingsManager.clearGamesCache();
+        List<GameScanner> scanners = Collections.synchronizedList(new ArrayList<>());
+        List<Thread> threads = Stream.generate(() -> new Thread(
+                () -> scanners.add(GameScanner.getInstance(activity)))).limit(2).toList();
+        threads.forEach(Thread::start);
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        check("two at once", List.of(300, 300),
+                scanners.stream().map(scanner -> scanner.getGameList().size()).toList());
         ContentResolver.calls.clear();
         delete(games);
         copyGame(games.resolve("Plain"));
@@ -269,7 +290,8 @@ public class BridgeTest {
     }
 
     /** Recorded keys save the game twice, then it goes on at this place. */
-    private static void savedGames() throws Throwable {
+    private static void savedGames(boolean throughPipes) throws Throwable {
+        ParcelFileDescriptor.pipes = throughPipes;
         Path keys = easyRpg.resolve("keys");
         Files.writeString(keys, "H EasyRPG Player Recording\nV 2 test\nF 0\n"
                 + "F 200,DEBUG_SAVE\nF 202\nF 300,DECISION\nF 302\n"
@@ -280,14 +302,27 @@ public class BridgeTest {
                     : easyRpg.resolve("saves").resolve(game.getSavePath());
             List<String> line = new ArrayList<>(List.of(commandLine(game)));
             List<String> start = List.of("--new-game", "--replay-input", keys.toString());
+            Path file = folder.resolve("Save01.lsd");
+            Files.deleteIfExists(file);
             ContentResolver.calls.clear();
             run(Stream.concat(line.stream(), start.stream()).toArray(String[]::new), 12_000);
-            Path file = folder.resolve("Save01.lsd");
             check("a saved game", true, Files.exists(file));
             check("its start", "LcfSaveData", new String(Files.readAllBytes(file), 1, 11, UTF_8));
-            check("saved twice", 2L, ContentResolver.calls.stream()
+            long renamed = ContentResolver.calls.stream()
                     .filter(call -> call.contains("Save01.lsd.easyrpg-") && call.startsWith("rename"))
-                    .count());
+                    .count();
+            check("saved twice", 2L, renamed);
+            if (throughPipes) {
+                byte[] saved = Files.readAllBytes(file);
+                ContentResolver.freeBytes = 100;
+                run(Stream.concat(line.stream(), start.stream()).toArray(String[]::new), 12_000);
+                ContentResolver.freeBytes = -1;
+                check("old in a full storage", true, Arrays.equals(saved, Files.readAllBytes(file)));
+            }
+            try (Stream<Path> files = Files.list(folder)) {
+                check("no other files", 0L,
+                        files.filter(path -> path.toString().contains(".easyrpg-")).count());
+            }
             System.out.println(String.join("\n  ", ContentResolver.calls));
 
             line.addAll(List.of("--load-game-id", "1"));
@@ -298,10 +333,20 @@ public class BridgeTest {
             System.out.println(text);
             check("no error", false, text.contains("Error"));
         }
+        ParcelFileDescriptor.pipes = false;
     }
 
-    /** A large log file is cut at the start. After every possible end it is there, old or new. */
-    private static void interruptedWriting() throws Throwable {
+    /**
+     * A large log file is cut at the start. After every possible end or error it is there, old
+     * or new.
+     */
+    private static void interruptedWriting(int ends) throws Throwable {
+        for (boolean isLast : new boolean[] {true, false}) {
+            interruptedWriting(ends, isLast);
+        }
+    }
+
+    private static void interruptedWriting(int ends, boolean isLast) throws Throwable {
         Path saves = easyRpg.resolve("saves");
         String folder = TREE + "/document/primary%3Aeasyrpg%2Fsaves";
         String project = TREE + "/document/primary%3Aeasyrpg%2Fgames/Plain";
@@ -309,9 +354,9 @@ public class BridgeTest {
         String[] lineWithSaves = {"--project-path", project, "--save-path", folder};
         String old = "An old line\n".repeat(100_000);
         List<Integer> sizes = new ArrayList<>();
-        for (int calls = 0; calls < 16; ++calls) {
+        for (int calls = 0; calls < ends; ++calls) {
             Files.writeString(saves.resolve("log"), old);
-            ContentResolver.isLast = true;
+            ContentResolver.isLast = isLast;
             ContentResolver.callsUntilError = calls;
             run(line, 400);
             ContentResolver.callsUntilError = -1;
@@ -321,11 +366,12 @@ public class BridgeTest {
             check("nothing is missing", true, log.length() >= (1 << 20) - 12);
             sizes.add(log.length());
             try (Stream<Path> files = Files.list(saves)) {
-                check("no other files", 0L, files.filter(file -> file.toString().contains("log.")
-                        && !file.toString().endsWith("player.log")).count());
+                check("no other files", List.of("log"), files.map(Path::getFileName)
+                        .map(Path::toString).filter(name -> name.startsWith("log")).toList());
             }
         }
-        System.out.println("Log with an end after 0, 1, ... calls: " + sizes);
+        String event = isLast ? "end" : "error";
+        System.out.println("Log with an " + event + " after 0, 1, ... calls: " + sizes);
     }
 
     /** SDL calls this function in a thread of its own. */

@@ -13,6 +13,9 @@ use super::system;
 use super::terms;
 use crate::lcf::{self, Item, SaveActor, Skill, State};
 
+/// More than any game has; see [`Actor::max_level`].
+const LEVELS: i32 = 9999;
+
 /// All actors, made at the start of a game. The index is the ID minus 1.
 #[derive(Default)]
 pub struct Actors {
@@ -840,9 +843,11 @@ impl Actor {
             .any(|item| is_armor(item) && item.no_terrain_damage)
     }
 
+    /// At most [`LEVELS`]: every level has its experience in a list, and the time to make it
+    /// grows with the square of its length. The original takes all memory or hangs.
     pub fn max_level(&self, env: &Env) -> i32 {
         let final_level = self.db_actor(env).map_or(1, |actor| actor.final_level);
-        clamp(env.max_level(), 1, final_level)
+        clamp(env.max_level(), 1, final_level).min(LEVELS)
     }
 
     /// `CalculateExp`: the experience needed to leave a level.
@@ -1058,7 +1063,7 @@ impl Actor {
                 "Actor {}: Removing invalid class {class_id}",
                 self.data.id
             ));
-            // The original puts the equipment into the inventory, which is then loaded too
+            // The original asks the missing class for the parameters and crashes
             for slot in 1..=5 {
                 self.set_equipment(env, slot, 0);
             }

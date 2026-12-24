@@ -332,9 +332,14 @@ pub fn set_requested_scene(game: &mut Game, request: SceneRequest) {
 /// `Push`. `start` of the scene runs in the next frame that is free.
 pub fn push(game: &mut Game, request: SceneRequest) {
     let kind = request.kind();
-    // Their key works in every scene, which goes on in that frame and can start another scene.
-    // Below that one they do no harm
-    if game.scenes.contains(kind) && kind != SceneKind::Settings {
+    // The key of the settings works in every scene, which goes on in that frame and can start
+    // another scene. And the settings can open the other two, also when they were opened there.
+    // They do no harm below each other. In the original only a debug build has this error
+    let is_harmless = {
+        use SceneKind::{End, Language, Settings};
+        matches!(kind, Settings | End | Language)
+    };
+    if game.scenes.contains(kind) && !is_harmless {
         game.error(format_args!(
             "Multiple scenes of type={} in the Scene instances stack!",
             kind.name()

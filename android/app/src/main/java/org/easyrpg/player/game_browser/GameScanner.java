@@ -19,10 +19,6 @@ import java.util.List;
 import java.util.Set;
 
 public class GameScanner {
-    // We use a singleton pattern to allow further optimizations
-    // (Such as caching games' thumbnail, avoiding some sys call ...)
-    private static volatile GameScanner instance = null;
-
     //Files' names
     private final static String DATABASE_NAME = "rpg_rt.ldb", TREEMAP_NAME = "rpg_rt.lmt", INI_FILE = "rpg_rt.ini", EXE_FILE = "rpg_rt.exe";
 
@@ -36,27 +32,18 @@ public class GameScanner {
         this.errorList = new ArrayList<>();
     }
 
-    public static GameScanner getInstance(Activity activity) {
-        // Singleton pattern
-        if (GameScanner.instance == null) {
-            synchronized(GameScanner.class) {
-                if (GameScanner.instance == null) {
-                    GameScanner.instance = new GameScanner();
-                }
-            }
-        }
-
-        //Scan the folder
-        instance.scanGames(activity);
-
-        return instance;
+    /**
+     * Android can make the activity again while the scan of the old one is running. Then the
+     * second one waits, and the lists that the screen has do not change.
+     */
+    public static synchronized GameScanner getInstance(Activity activity) {
+        GameScanner scanner = new GameScanner();
+        scanner.scanGames(activity);
+        return scanner;
     }
 
     private void scanGames(Activity activity){
         Context context = activity.getApplicationContext();
-
-        gameList.clear();
-        errorList.clear();
 
         // Retrieve the games folder
         Uri gamesFolderURI = SettingsManager.getGamesFolderURI(context);

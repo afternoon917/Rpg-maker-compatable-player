@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -27,6 +28,10 @@ public class ContentResolver {
     public static int callsUntilError = -1;
     /** All after it, too, as if the app had been closed there */
     public static boolean isLast;
+    /** Not every provider can give a file another name. */
+    public static boolean canRename = true;
+    /** How much fits into {@link #openOutputStream} and pipes, negative for everything */
+    public static int freeBytes = -1;
 
     public static void count(String call, Uri uri) {
         calls.add(call + " " + Uri.decode(uri.toString().replaceAll(".*/document/", "")));
@@ -93,6 +98,18 @@ public class ContentResolver {
 
     public OutputStream openOutputStream(Uri uri) throws IOException {
         count("open w", uri);
-        return Files.newOutputStream(file(uri).toPath());
+        OutputStream file = Files.newOutputStream(file(uri).toPath());
+        return freeBytes < 0 ? file : new FilterOutputStream(file) {
+            private int free = freeBytes;
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) throws IOException {
+                out.write(bytes, offset, Math.min(length, free));
+                if (free < length) {
+                    throw new IOException("No space left on device");
+                }
+                free -= length;
+            }
+        };
     }
 }

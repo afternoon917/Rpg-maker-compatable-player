@@ -3,7 +3,7 @@
 use super::messages::{choices, line, message};
 use super::*;
 use crate::engine::testing::Image;
-use crate::lcf::{Actor, BattleCommands, Learning};
+use crate::lcf::{Actor, BattleCommands, Item, Learning};
 
 /// An image without two equal areas. A third of the pixels is transparent.
 pub(super) fn noise(width: usize, height: usize, seed: usize) -> Image {
@@ -446,6 +446,35 @@ fn warnings_on_the_screen() {
             ..case("warnings", &database, list.clone())
         });
     }
+}
+
+/// The actors of the database are made before the logo and once more in it, but the player sees
+/// what is wrong with them once. What the setup writes comes before that.
+#[test]
+fn warnings_of_the_database() {
+    let mut database = database_with_system(2003);
+    // Armor that inflicts a state which is not there
+    database.items = vec![Item {
+        id: 1,
+        r#type: Item::TYPE_ARMOR,
+        reverse_state_effect: true,
+        state_set: vec![false; 2].into_iter().chain([true]).collect(),
+        ..Default::default()
+    }];
+    let mut actor = Actor {
+        id: 1,
+        ..Default::default()
+    };
+    actor.initial_equipment.armor_id = 1;
+    database.actors = vec![actor];
+    compare_with_original(&Case {
+        frames: 90,
+        title: true,
+        pixels: Some(1),
+        files: vec![system_image()],
+        options: &["--engine", "none"],
+        ..Case::new("warnings-start", &database, vec![map_with(vec![])])
+    });
 }
 
 /// An event without a wait: thousands of warnings in each frame

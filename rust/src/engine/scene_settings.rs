@@ -247,9 +247,8 @@ impl SceneSettings {
         };
         match popup {
             Popup::Number(number) => {
-                if number.update(game) {
-                    system::se_play_system(game, Sfx::Cursor);
-                }
+                let moves = number.update(game);
+                system::play_cursor_moves(game, moves);
                 if let Kind::Range { min, max } = option.kind {
                     option.current = number.number().clamp(min, max);
                 }

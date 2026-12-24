@@ -5,6 +5,7 @@ use std::io;
 use super::path;
 use super::stream::Stream;
 use super::view::View;
+use crate::text::normalize;
 
 /// The folder of the game, another one that the player has chosen or, for a game in an archive,
 /// one beside the archive.
@@ -47,13 +48,24 @@ impl SaveFolder {
     }
 
     /// The name of a file as it is written there, for a name in any case.
+    ///
+    /// Of `Save01.lsd` and `save01.LSD` it is always the same one. The original takes the one
+    /// that the folder lists first. This can be another one after each writing, because the file
+    /// is replaced here, and then the older saved game would come back.
     pub fn find(&self, name: &str) -> Option<String> {
-        self.view()?.find(name, &[])
+        let entries = self.view()?.list("")?;
+        let key = normalize(name);
+        let files = entries
+            .iter()
+            .filter(|(k, file)| *k == key && !file.is_folder);
+        let names = files.map(|(_, file)| &file.name);
+        names.min_by_key(|found| (*found != name, *found)).cloned()
     }
 
     pub fn open(&self, name: &str) -> io::Result<Stream> {
+        let name = self.find(name).ok_or(io::ErrorKind::NotFound)?;
         let folder = self.view().ok_or(io::ErrorKind::NotFound)?;
-        folder.open(name, &[])
+        folder.open_exact(&name)
     }
 
     /// Writes a whole file. If this fails, the old one is still there.
@@ -62,7 +74,7 @@ impl SaveFolder {
             self.parent.make_folder(&self.path)?;
         }
         let folder = self.view().ok_or(io::ErrorKind::NotFound)?;
-        let found = folder.find(name, &[]);
+        let found = self.find(name);
         folder.write(found.as_deref().unwrap_or(name), bytes)
     }
 

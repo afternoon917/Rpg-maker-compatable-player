@@ -71,8 +71,8 @@ pub struct WindowMessage {
     contents_y: i32,
     /// `\c[]`, a color of the system graphic
     text_color: i32,
-    /// A cursor has moved: [`with_window`] plays the sound.
-    has_moved: bool,
+    /// How often a cursor has moved: [`with_window`] plays the sounds.
+    cursor_moves: i32,
     /// Lines of the page that are finished
     line_count: usize,
     /// The font of the page, which stays when the system graphic changes meanwhile
@@ -117,7 +117,7 @@ impl WindowMessage {
             contents_x: 0,
             contents_y: 0,
             text_color: system_color::DEFAULT,
-            has_moved: false,
+            cursor_moves: 0,
             line_count: 0,
             page_font: font::Font::default(),
         }
@@ -371,7 +371,7 @@ impl WindowMessage {
         input.window.y = self.window.y + self.contents_y - 2;
         input.window.active = true;
         input.window.visible |= self.window.visible && !self.window.is_animated();
-        self.has_moved |= input.update(game);
+        self.cursor_moves += input.update(game);
     }
 
     /// `FinishMessageProcessing`
@@ -405,9 +405,9 @@ impl WindowMessage {
     /// `Update` of all three windows
     fn update_windows(&mut self, game: &Game) {
         self.window.update(game);
-        self.has_moved |= self.choices.update(&mut self.window, &game.input);
+        self.cursor_moves += self.choices.update(&mut self.window, &game.input);
         self.update_cursor(game);
-        self.has_moved |= self.number_input.update(game);
+        self.cursor_moves += self.number_input.update(game);
         self.gold.window.update(game);
     }
 
@@ -658,11 +658,9 @@ fn with_window<T>(
 ) -> Option<T> {
     let mut window = game.message.window.take()?;
     let result = method(&mut window, game);
-    let has_moved = std::mem::take(&mut window.has_moved);
+    let moves = std::mem::take(&mut window.cursor_moves);
     game.message.window = Some(window);
-    if has_moved {
-        system::se_play_system(game, Sfx::Cursor);
-    }
+    system::play_cursor_moves(game, moves);
     Some(result)
 }
 

@@ -8,10 +8,12 @@ use super::{App, Request, Stage};
 use crate::engine::game::Game;
 use crate::engine::input::Button;
 use crate::engine::output::{self, Level};
+use crate::engine::player_settings::ShowFps;
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
 use crate::engine::testing::{self, Case, TestFolder, command, count_in, event, map_with};
 use crate::files::{View, zip_for_tests as zip};
+use crate::gfx::image::Image;
 use crate::lcf::{self, Database, EventCommand, EventPage};
 use crate::probe::play;
 
@@ -204,6 +206,65 @@ fn frames_of_the_game_do_not_depend_on_the_display() {
     assert_eq!(session.game().input.dir4, 0);
 }
 
+/// With 120 pictures in a second every second one has no frame of the game.
+#[test]
+fn keys_between_two_frames() {
+    let database = testing::database();
+    let case = Case::new("app-between", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &["--new-game"]);
+    session.until(SceneKind::Map);
+    for rate in [60, 90, 120, 144, 240] {
+        session.rate = rate;
+        for wait in 1..6 {
+            session.pictures(wait);
+            let before = session.app.settings().video.fps;
+            session.hold(Key::F2, 20);
+            let after = session.app.settings().video.fps;
+            assert_ne!(before, after, "{rate} {wait}");
+        }
+    }
+}
+
+#[test]
+fn screenshots() {
+    let database = testing::database();
+    let case = Case::new("app-screenshots", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &["--new-game"]);
+    session.until(SceneKind::Map);
+    let settings = session.app.settings_mut();
+    settings.screenshot_timestamp = false;
+    settings.screenshot_scale = 3;
+    // Something to see. The numbers stay the same after a while
+    settings.video.fps = ShowFps::Overlay;
+    session.pictures(180);
+    session.hold(Key::F7, 20);
+    session.hold(Key::F7, 20);
+    let read = |session: &Session, name: &str| {
+        let bytes = std::fs::read(session._folder.0.join(name)).ok()?;
+        Some(Image::read(&bytes, "", false).unwrap())
+    };
+    let image = read(&session, "screenshot_0.png").unwrap();
+    assert!(read(&session, "screenshot_1.png").is_some());
+    assert!(read(&session, "screenshot_2.png").is_none());
+    let picture = session.app.picture();
+    let (width, height) = (picture.width(), picture.height());
+    assert_eq!((image.width, image.height), (3 * width, 3 * height));
+    assert!(image.pixels.iter().any(|&pixel| pixel != image.pixels[0]));
+    let pixels = (0..3 * height).flat_map(|y| (0..3 * width).map(move |x| (x / 3, y / 3)));
+    for (pixel, (x, y)) in image.pixels.iter().zip(pixels) {
+        let expected = picture.pixels()[(y * width + x) as usize];
+        assert_eq!(pixel & 0xFF_FFFF, expected & 0xFF_FFFF, "{x} {y}");
+    }
+
+    let settings = session.app.settings_mut();
+    settings.automatic_screenshots = true;
+    settings.automatic_screenshots_interval = 2;
+    session.pictures(5 * 60);
+    assert!(read(&session, "auto_1.png").is_some());
+    let last = [3, 4].map(|number| read(&session, &format!("auto_{number}.png")));
+    assert!(last.iter().all(|image| image.is_none()));
+}
+
 #[test]
 fn a_game_with_its_own_screen_size_keeps_it() {
     let database = testing::database();
@@ -259,6 +320,29 @@ fn a_mistake_of_the_engine_is_in_the_log() {
         "{errors:?}"
     );
     assert_eq!(errors_with(|_| None), ["apk://a was not found."]);
+}
+
+/// "Logging" of the settings counts at once.
+#[test]
+fn the_log_follows_the_settings() {
+    let database = testing::database();
+    let case = Case::new("app-log", &database, vec![map_with(vec![])]);
+    let mut session = Session::new(&case, &["--new-game", "--log-file", "a.log"]);
+    assert_eq!(session.app.log_file(), Some("a.log"));
+    session.until(SceneKind::Map);
+    for expected in [None, Some("a.log")] {
+        session.hold(Key::F1, 2);
+        session.until(SceneKind::Settings);
+        // Engine, and there the seventh line
+        for key in [Key::DOWN; 3].into_iter().chain([Key::RETURN]) {
+            session.hold(key, 2);
+        }
+        for key in [Key::DOWN; 6].into_iter().chain([Key::RETURN]) {
+            session.hold(key, 2);
+        }
+        assert_eq!(session.app.log_file(), expected);
+        session.back_to(SceneKind::Map);
+    }
 }
 
 #[test]

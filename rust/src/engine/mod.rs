@@ -80,6 +80,7 @@ pub mod scene_state;
 pub mod scene_status;
 pub mod scene_teleport;
 pub mod scene_title;
+pub mod screenshot;
 
 #[cfg(test)]
 pub(crate) mod testing;

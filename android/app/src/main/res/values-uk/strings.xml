@@ -37,10 +37,6 @@
     <string name="toggle_ui">Показ віртуальних кнопок</string>
     <string name="end_game">Закінчити гру</string>
     <string name="report_bug">Повідомити про помилку</string>
-    <string name="report_bug_msg">Ця функція відкриє вашу поштову програму (напр. Gmail), щоб дослати повідомлення про помилку.
-\n
-\nЯкщо ви не хочете досилати повідомлення поштою, або ваша поштова програма не налаштована, можна додати новий опис проблеми на https://github.com/EasyRPG/Player/issues</string>
-    <string name="report_bug_mail">Дякую за падтримку EasyRPG Player! \n До цього листа було додано лог-файл та збережені ігри. \n Будь ласка, не видаляйте лог-файл! Нам потрібне збереження недалеко від місця, де відбувається помилка. \n Будь ласка, детально опишіть, що саме не працює.</string>
     <!--Settings Activities-->
     <string name="video">Відео</string>
     <string name="audio">Аудіо</string>

@@ -28,7 +28,7 @@ use crate::engine::keys::KeySet;
 use crate::engine::output::{self, Level};
 use crate::engine::player_settings::{PlayerSettings, ShowFps, Ui};
 use crate::engine::program::{self, Frame, StartOptions};
-use crate::engine::{text_draw, view};
+use crate::engine::{screenshot, text_draw, view};
 use crate::files::{Storages, Stream, View};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
@@ -63,8 +63,8 @@ pub enum Request {
 pub struct App {
     /// Until there is a game, which has them then; see [`App::settings`]
     settings: PlayerSettings,
-    /// The file for the messages of the engine
-    pub log_file: Option<String>,
+    /// `--log-file`, see [`App::log_file`]
+    log_file: Option<String>,
     pub devices: Devices,
     /// Where the platform has files. It can add places to the disk.
     pub storages: Storages,
@@ -78,6 +78,8 @@ pub struct App {
     resets_clock: bool,
     opens_settings: bool,
     fps_overlay: FpsOverlay,
+    /// Of the automatic ones
+    last_screenshot: Duration,
     picture: Bitmap,
 }
 
@@ -94,10 +96,9 @@ impl App {
     /// `args` are those of the program without its own name.
     pub fn new(args: Vec<String>, open_asset: OpenAsset) -> Self {
         let loaded = config_file::load(Ui::Android, &args, &Storages::default());
-        let log_enabled = loaded.settings.log_enabled;
         Self {
             settings: loaded.settings,
-            log_file: loaded.log_file.filter(|_| log_enabled),
+            log_file: loaded.log_file,
             devices: Devices::default(),
             storages: Storages::default(),
             rtp_folder: None,
@@ -108,6 +109,7 @@ impl App {
             resets_clock: true,
             opens_settings: false,
             fps_overlay: FpsOverlay::default(),
+            last_screenshot: Duration::ZERO,
             picture: new_picture(WIDTH, HEIGHT).expect("it is small"),
         }
     }
@@ -126,6 +128,13 @@ impl App {
             Stage::Playing(game) => &mut game.player_settings,
             _ => &mut self.settings,
         }
+    }
+
+    /// The file for the messages of the engine, `None` while the settings want no log. That
+    /// can change at any time.
+    pub fn log_file(&self) -> Option<&str> {
+        let file = self.log_file.as_deref();
+        file.filter(|_| self.settings().log_enabled)
     }
 
     /// The last picture. Its size can change, and its alpha channel means nothing.
@@ -184,6 +193,7 @@ impl App {
                 output::log(Level::Error, format_args!("{error}"));
             })?;
             self.stage = Stage::Playing(Box::new(game));
+            self.last_screenshot = now;
         }
         if std::mem::take(&mut self.resets_clock) {
             self.clock.reset(now);
@@ -210,11 +220,15 @@ impl App {
         }
         let held = self.settings().input.mapping.buttons(&pressed);
         let shows_fps = self.settings().video.fps != ShowFps::Off;
+        if frames == 0 {
+            self.take_screenshot();
+        }
         let Stage::Playing(game) = &mut self.stage else {
             return Ok(false);
         };
         if frames == 0 {
             // The original draws the same picture again
+            program::update_input(game);
             game.input.held = held;
             game.input.update_system();
             return Ok(true);
@@ -228,7 +242,24 @@ impl App {
         let speed = self.clock.speed();
         self.fps_overlay
             .draw(&mut self.picture, &font, shows_fps, speed);
+
+        let settings = &game.player_settings;
+        let interval = settings.automatic_screenshots_interval.max(1) as u64;
+        let is_due = now.saturating_sub(self.last_screenshot) >= Duration::from_secs(interval);
+        if settings.automatic_screenshots && is_due {
+            self.last_screenshot = now;
+            screenshot::take(game, &self.picture, true);
+        }
         Ok(true)
+    }
+
+    /// For the key, before a frame: the picture before it is still on the screen.
+    fn take_screenshot(&self) {
+        if let Stage::Playing(game) = &self.stage
+            && game.input.is_triggered(Button::TakeScreenshot)
+        {
+            screenshot::take(game, &self.picture, false);
+        }
     }
 
     /// `Player::Init` and the first update of the logo in the original: from the command line
@@ -275,6 +306,7 @@ impl App {
 
     /// One frame of the game, without drawing it. False if it was the last one.
     fn play_frame(&mut self, held: Vec<Button>, keys: &KeySet) -> Result<bool, String> {
+        self.take_screenshot();
         let Stage::Playing(game) = &mut self.stage else {
             return Ok(false);
         };

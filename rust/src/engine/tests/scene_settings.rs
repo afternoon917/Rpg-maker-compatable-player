@@ -175,6 +175,31 @@ fn many_keys() {
     });
 }
 
+/// "Add" and cancel in the same frame, in each of the three lists of buttons. The original
+/// closes the page of the button first, and then adds a key to the button with the number of
+/// the list.
+#[test]
+fn add_and_cancel_at_once() {
+    const BOTH: Button = Button::Shift;
+    let database = menu_database(2003);
+    let game = compare_with_original(&Case {
+        frames: 800,
+        keys: |frame| {
+            let open = [SettingsMenu, Down, Down, Decision, Decision];
+            let add = [Decision, Down, Down, Down, Decision, BOTH];
+            let next = [Cancel, Down];
+            let list = [&add[..], &[WAIT; 32], &next].concat();
+            let pressed = presses(frame, &[&open[..], &list, &list, &list].concat());
+            match pressed[..] {
+                [BOTH] => vec![Decision, Cancel],
+                _ => pressed,
+            }
+        },
+        ..settings("settings-both", &database)
+    });
+    assert_eq!(game.scenes.shown, SceneKind::Settings);
+}
+
 /// Every option of the engine, saved by hand and again at the end
 #[test]
 fn engine() {
@@ -352,6 +377,29 @@ fn languages() {
     assert_eq!(game.scenes.shown, SceneKind::Map);
 }
 
+/// A game of the English 2003 asks whether it has the whole screen.
+fn question_for_fullscreen() -> Vec<EventCommand> {
+    vec![
+        command(EventCommand::CONDITIONAL_BRANCH, &[11, 3, 0, 0, 0, 0]),
+        count_in(1, 1),
+        command(EventCommand::ELSE_BRANCH, &[]),
+        count_in(1, 2),
+        command(EventCommand::END_BRANCH, &[]),
+    ]
+}
+
+/// Without a window of its own the answer is always yes.
+#[test]
+fn a_game_asks_for_fullscreen() {
+    let database = menu_database(2003);
+    let game = compare_with_original(&Case {
+        config: Some("[Video]\nFullscreen=0\n"),
+        options: ENGINES[2].1,
+        ..menu_case("settings-fullscreen", &database, question_for_fullscreen())
+    });
+    assert_eq!([1, 2].map(|id| game.variables.get(id)), [1, 0]);
+}
+
 /// The keys behind the buttons and the pages of the app cannot be compared: a replay has no
 /// keys, and the original in the comparison is another program. So these go without it.
 mod alone {
@@ -450,6 +498,69 @@ mod alone {
         keys(&mut game, &four);
         frames(&mut game, 190);
         assert!(!has(&game, Decision, Key::Q) && has(&game, Cancel, Key::W));
+    }
+
+    /// Only games of the English 2003 can do that.
+    #[test]
+    fn a_game_toggles_fullscreen() {
+        let toggle = vec![command(EventCommand::TOGGLE_FULLSCREEN, &[]), count(1)];
+        for (config, expected) in [(false, true), (true, false)] {
+            let mut game = testing::game(vec![event(1, 1, 1, 3, toggle.clone())]);
+            game.player_settings = PlayerSettings::new(Ui::Android);
+            game.env.config.patch_rpg2k3_commands = config;
+            testing::update_map(&mut game);
+            assert_eq!(game.variables.get(1), 1);
+            assert_eq!(game.player_settings.video.fullscreen, expected);
+        }
+    }
+
+    #[test]
+    fn a_game_asks_for_fullscreen() {
+        for fullscreen in [true, false] {
+            let mut game = testing::game(vec![event(1, 1, 1, 3, question_for_fullscreen())]);
+            game.player_settings = PlayerSettings::new(Ui::Android);
+            game.player_settings.video.fullscreen = fullscreen;
+            game.env.config.patch_rpg2k3_commands = true;
+            testing::update_map(&mut game);
+            let found = [1, 2].map(|id| game.variables.get(id));
+            assert_eq!(found, [fullscreen.into(), (!fullscreen).into()]);
+        }
+    }
+
+    /// The key counts once, also in the frames in which the scene changes.
+    #[test]
+    fn fullscreen_key() {
+        for wait in 0..20 {
+            let mut game = testing::game(vec![]);
+            game.player_settings = PlayerSettings::new(Ui::Android);
+            scene::push(&mut game, SceneRequest::Settings);
+            frames(&mut game, wait);
+            // The first frame of a scene has no input
+            game.input.held = vec![Button::ToggleFullscreen];
+            frames(&mut game, 5);
+            assert!(!game.player_settings.video.fullscreen, "{wait}");
+        }
+    }
+
+    /// The question of the menu, over it the settings, and there the same question
+    #[test]
+    fn exit_from_settings_over_the_question() {
+        let mut game = testing::game(vec![]);
+        game.player_settings = PlayerSettings::new(Ui::Android);
+        for request in [SceneRequest::Title, SceneRequest::End(SceneKind::Title)] {
+            scene::push(&mut game, request);
+            frames(&mut game, 60);
+        }
+        press(&mut game, &[Button::SettingsMenu, Up, Decision]);
+        assert_eq!(game.scenes.current(), SceneKind::End);
+        assert_eq!(game.report.error, None);
+        // "No"
+        press(&mut game, &[Decision]);
+        assert_eq!(game.scenes.current(), SceneKind::Settings);
+        press(&mut game, &[Cancel]);
+        assert_eq!(game.scenes.current(), SceneKind::End);
+        press(&mut game, &[Cancel]);
+        assert_eq!(game.scenes.current(), SceneKind::Title);
     }
 
     #[test]

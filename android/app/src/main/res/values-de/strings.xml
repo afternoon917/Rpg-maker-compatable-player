@@ -37,10 +37,6 @@
     <string name="toggle_ui">Virtuelle Tasten ein-/ausblenden</string>
     <string name="end_game">Spiel beenden</string>
     <string name="report_bug">Fehler melden</string>
-    <string name="report_bug_msg">Diese Funktion öffnet dein E-Mail-Programm (z.B. Gmail), damit du uns einen Fehlerbericht zusenden kannst.
-\n
-\nWenn du uns keine Mails senden möchtest oder kein Mail-Programm besitzt, kannst du auch einen neuen Bug unter https://github.com/EasyRPG/Player/issues melden.</string>
-    <string name="report_bug_mail">Vielen Dank für die Verwendung von EasyRPG Player. \n Es wurden ein Protokoll (Log) und deine Spielstände an diese E-Mail angehangen. \n Bitte entferne nicht das Protokoll! Einer der Spielstände sollte in der Nähe der Fehlerquelle sein. \n Teile uns zusätzlich im Detail mit, was schiefgegangen ist.</string>
     <!--Settings Activities-->
     <string name="video">Anzeige</string>
     <string name="audio">Audio</string>

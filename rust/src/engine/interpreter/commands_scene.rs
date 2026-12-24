@@ -260,7 +260,9 @@ pub fn command_exit_game(game: &mut Game, id: InterpreterId, _com: &Command) -> 
 
 /// `CommandToggleFullscreen`
 pub fn command_toggle_fullscreen(game: &mut Game, _id: InterpreterId, _com: &Command) -> bool {
-    game.player_settings.toggle_fullscreen();
+    if game.env.is_rpg2k3e_commands() {
+        game.player_settings.toggle_fullscreen();
+    }
     true
 }
 

@@ -9,7 +9,7 @@ mod inflate;
 pub mod mask;
 mod matrix;
 pub mod opacity;
-mod png;
+pub mod png;
 pub mod rect;
 pub mod tone;
 pub mod transform;

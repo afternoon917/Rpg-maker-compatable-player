@@ -100,14 +100,18 @@ impl WindowNumberInput {
         self.number.min(i64::from(i32::MAX)) as i32
     }
 
-    /// One frame. True if something changed, then the caller plays the sound of the cursor.
-    pub fn update(&mut self, game: &Game) -> bool {
+    /// One frame. Returns how many changes there were, for
+    /// [`play_cursor_moves`](super::system::play_cursor_moves).
+    pub fn update(&mut self, game: &Game) -> i32 {
         self.window.update(game);
-        self.window.active && self.update_digits(game, &game.input)
+        match self.window.active {
+            true => self.update_digits(game, &game.input),
+            false => 0,
+        }
     }
 
-    fn update_digits(&mut self, game: &Game, input: &Input) -> bool {
-        let mut changed = false;
+    fn update_digits(&mut self, game: &Game, input: &Input) -> i32 {
+        let mut changes = 0;
         let (up, down) = (Button::Up, Button::Down);
         if input.is_repeated(up) || input.is_repeated(down) {
             let mut digit = self.digit();
@@ -119,25 +123,25 @@ impl WindowNumberInput {
             }
             self.set_digit(digit);
             self.refresh(game);
-            changed = true;
+            changes += 1;
         }
         if input.is_repeated(Button::Right) && self.digits_max >= 2 {
             self.index = (self.index + 1) % self.digits_max;
-            changed = true;
+            changes += 1;
         }
         if input.is_repeated(Button::Left) {
             self.index = (self.index + self.digits_max - 1) % self.digits_max;
-            changed = true;
+            changes += 1;
         }
         let pressed = (0..).zip(DIGIT_BUTTONS);
         if let Some((digit, _)) = { pressed }.find(|(_, button)| input.is_triggered(*button)) {
             self.set_digit(digit);
             self.index = (self.index + 1) % self.digits_max;
             self.refresh(game);
-            changed = true;
+            changes += 1;
         }
         self.update_cursor();
-        changed
+        changes
     }
 
     /// The value of the digit under the cursor. The original has it in 32 bits: with more

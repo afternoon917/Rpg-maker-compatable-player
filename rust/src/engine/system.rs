@@ -381,6 +381,14 @@ pub fn se_play_system(game: &mut Game, which: Sfx) {
     se_play(game, &sound, false);
 }
 
+/// The sound of the cursor, once for each of its moves in this frame. Two keys at once are
+/// two moves.
+pub fn play_cursor_moves(game: &mut Game, moves: i32) {
+    for _ in 0..moves {
+        se_play_system(game, Sfx::Cursor);
+    }
+}
+
 /// `SePlay(animation)`: the first sound of a battle animation.
 pub fn se_play_animation(game: &mut Game, animation: &Animation) {
     let sounds = animation.timings.iter().map(|timing| &timing.se);

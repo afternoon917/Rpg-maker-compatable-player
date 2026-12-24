@@ -170,8 +170,7 @@ fn is_condition_met(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
             0 => game.files.save.has_savegame(),
             1 => env.debug_flag,
             2 => system::atb_mode(game) == SaveSystem::ATB_MODE_ATB_WAIT,
-            // Fullscreen is the default of the original. M4: the option of the player
-            3 => true,
+            3 => game.player_settings.is_fullscreen(),
             _ => false,
         },
         13 if maniac => switches.get(variables.get(com.param(1))) == (com.param(2) == 0),
