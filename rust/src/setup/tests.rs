@@ -32,7 +32,7 @@ fn load_folder(folder: &TestFolder, options: &[&str]) -> Result<GameSetup, Strin
     let options = [&project, options].concat();
     let options: Vec<String> = options.into_iter().map(str::to_owned).collect();
     let command_line = command_line::parse(&options);
-    load(Folders::open(&command_line)?, &command_line)
+    load(Folders::open(&command_line, None)?, &command_line)
 }
 
 /// `RPG_RT.ini` without an encoding, so that it has to be found

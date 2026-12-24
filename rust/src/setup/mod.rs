@@ -73,8 +73,11 @@ pub struct Folders {
 }
 
 impl Folders {
+    /// `game` is a game that is open already. Then `--project-path` is not read, nor the current
+    /// folder, which an app on Android may not open.
+    ///
     /// `Err` has the text of the `Output::Error` of the original, as in [`load`].
-    pub fn open(command_line: &CommandLine) -> Result<Self, String> {
+    pub fn open(command_line: &CommandLine, game: Option<View>) -> Result<Self, String> {
         // Those of a game before this one
         output::take_messages();
         let open = |option, folder: &Option<String>| {
@@ -85,10 +88,15 @@ impl Folders {
             view.map(Some)
                 .ok_or_else(|| format!("Invalid {option} {folder}"))
         };
-        let game = command_line.project_path.clone();
-        let game = open("--project-path", &game.or(Some(".".into())))?;
+        let game = match game {
+            Some(game) => game,
+            None => {
+                let path = command_line.project_path.clone().or(Some(".".into()));
+                open("--project-path", &path)?.expect("a path is given")
+            }
+        };
         Ok(Self {
-            game: game.expect("a path is given"),
+            game,
             save: open("--save-path", &command_line.save_path)?,
             language: open("--language-path", &command_line.language_path)?,
         })

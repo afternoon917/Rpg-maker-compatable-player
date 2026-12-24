@@ -21,7 +21,7 @@ state and its pictures can be compared with the original frame by frame.
 | Battles | missing. `headless` ends when one starts, in the app they count as won |
 | Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
 | Projects of the EasyRPG editor (XML) | refused with a message |
-| The app (time, keys, touches, settings, log, error screen) | starts the one game in its APK, see the [README](../README.md) of the repository. Not tried on a phone yet |
+| The app (time, keys, touches, settings, log, error screen) | starts the one game in its APK, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (title, map, touch), not on a phone yet |
 
 "Done" means equal state and equal pictures in everything that is compared below. The places
 where the port differs on purpose have a comment in the code.

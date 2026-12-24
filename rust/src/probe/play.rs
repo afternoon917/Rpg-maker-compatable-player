@@ -250,7 +250,7 @@ pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
     // The front end of the original driver switches it off
     command_line.test_play = false;
     let without_frame = |error| (None, error);
-    let folders = Folders::open(&command_line).map_err(without_frame)?;
+    let folders = Folders::open(&command_line, None).map_err(without_frame)?;
     let replay = command_line.replay_input.as_deref();
     let source = replay.map(LogSource::open).transpose();
     let source = source.map_err(without_frame)?;

@@ -304,21 +304,16 @@ fn too_long(font: &Font, line: &str, limit: i32) -> Option<usize> {
 /// `Player::Init` and the first update of the logo in the original: from the command line to
 /// a game that is ready to play.
 fn load(args: &[String], config: &Config, read_asset: ReadAsset) -> Result<Game, String> {
-    let mut command_line = command_line::parse(args);
-    let folders = match &command_line.project_path {
+    let command_line = command_line::parse(args);
+    let game = match &command_line.project_path {
         Some(path) if path.starts_with(ASSET) => {
-            let asset = path[ASSET.len()..].to_owned();
-            let bytes = read_asset(&asset).ok_or(format!("{path} was not found."))?;
+            let bytes = read_asset(&path[ASSET.len()..]).ok_or(format!("{path} was not found."))?;
             let game = View::zip(path, bytes);
-            let game = game.ok_or(format!("{path} is no ZIP archive."))?;
-            command_line.project_path = None;
-            Folders {
-                game,
-                ..Folders::open(&command_line)?
-            }
+            Some(game.ok_or(format!("{path} is no ZIP archive."))?)
         }
-        _ => Folders::open(&command_line)?,
+        _ => None,
     };
+    let folders = Folders::open(&command_line, game)?;
     let replay = command_line.replay_input.as_deref();
     let replay = replay.map(LogSource::open).transpose()?;
 
