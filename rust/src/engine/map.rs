@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::async_op::{AsyncOp, MapUpdateAsyncContext, SuspendedAt};
+use super::battle::{self, BattleResult};
 use super::character::{DOWN, LEFT, RIGHT, UP};
 use super::common_event::{self, CommonEvent};
 use super::env::Env;
@@ -14,12 +15,14 @@ use super::game::{CharId, Game, InterpreterId};
 use super::interpreter::{self, ExecutionType, Interpreter};
 use super::map_data::*;
 use super::parallax::{self, Parallax};
+use super::scene::{self, SceneRequest};
+use super::scene_battle::{BattleArgs, BattleEnd};
 use super::variables::Op;
 use super::vehicle::{self, Vehicle, VehicleType};
 use super::view::spriteset_map;
 use super::{character, message, output, party, passability, pictures, player, screen, system};
 use crate::lcf::{
-    self, Chipset, EventPage, MapInfo, SaveMapEvent, SaveMapInfo, SavePanorama, TreeMap,
+    self, Chipset, EventPage, MapInfo, SaveMapEvent, SaveMapInfo, SavePanorama, System, TreeMap,
 };
 
 /// Size of a tile in 1/16 pixels
@@ -879,43 +882,109 @@ fn encounters_at(game: &Game, x: i32, y: i32) -> Vec<i32> {
         .collect()
 }
 
-/// Asks for a battle from a step (`PrepareEncounter`): draws the random numbers of the
-/// original. False if there are no enemies here. M5 fills the arguments of the battle.
-pub fn prepare_encounter(game: &mut Game) -> bool {
+/// `PrepareEncounter`: a battle because of a step. `None` if there are no enemies here.
+pub fn prepare_encounter(game: &mut Game) -> Option<BattleArgs> {
     let player = &game.player.data.base;
     let encounters = encounters_at(game, player.position_x, player.position_y);
     if encounters.is_empty() {
-        return false;
+        return None;
     }
     let number = game.rand.number(0, encounters.len() as i32 - 1);
     let troop_id = encounters[number as usize];
     if alert_encounter(game, troop_id) {
-        return false;
+        return None;
     }
-
+    let mut args = BattleArgs {
+        troop_id,
+        on_battle_end: BattleEnd::Encounter,
+        ..Default::default()
+    };
     if game.env.has_rpg2k_battle_system() {
-        // First strike
-        game.rand.chance_of(1, 32);
-        return true;
+        args.first_strike = game.rand.chance_of(1, 32);
+    } else {
+        args.condition = encounter_condition(game);
     }
+    setup_battle(game, &mut args);
+    Some(args)
+}
+
+/// Who surprises whom in a random encounter of 2003
+fn encounter_condition(game: &mut Game) -> i32 {
     let player = &game.player.data.base;
     let (x, y) = (player.position_x, player.position_y);
     let Some(terrain) = passability::terrain(game, x, y) else {
         output::warning(format_args!(
             "PrepareEncounter: Invalid terrain at ({x}, {y})"
         ));
-        return true;
+        return System::BATTLE_CONDITION_NONE;
     };
     let flags = &terrain.special_flags;
     // Who has the advantage: the first that happens
     let conditions = [
-        (flags.back_party, terrain.special_back_party),
-        (flags.back_enemies, terrain.special_back_enemies),
-        (flags.lateral_party, terrain.special_lateral_party),
-        (flags.lateral_enemies, terrain.special_lateral_enemies),
+        (
+            System::BATTLE_CONDITION_INITIATIVE,
+            flags.back_party,
+            terrain.special_back_party,
+        ),
+        (
+            System::BATTLE_CONDITION_BACK,
+            flags.back_enemies,
+            terrain.special_back_enemies,
+        ),
+        (
+            System::BATTLE_CONDITION_SURROUND,
+            flags.lateral_party,
+            terrain.special_lateral_party,
+        ),
+        (
+            System::BATTLE_CONDITION_PINCERS,
+            flags.lateral_enemies,
+            terrain.special_lateral_enemies,
+        ),
     ];
-    (conditions.iter()).any(|(is_possible, rate)| *is_possible && game.rand.percent_chance(*rate));
-    true
+    conditions
+        .into_iter()
+        .find(|(_, is_possible, rate)| *is_possible && game.rand.percent_chance(*rate))
+        .map_or(System::BATTLE_CONDITION_NONE, |(condition, ..)| condition)
+}
+
+/// `SetupBattle`: terrain and background of the place where the party is
+pub fn setup_battle(game: &Game, args: &mut BattleArgs) {
+    let player = &game.player.data.base;
+    args.terrain_id = passability::terrain_tag(game, player.position_x, player.position_y);
+    let mut info = map_info(game, game.map_id());
+    // The original does not end for parents in a circle
+    for _ in 0..=game.env.tree.maps.len() {
+        let parent = map_info(game, info.parent_map);
+        if info.background_type != 0 || parent.id == info.id {
+            break;
+        }
+        info = parent;
+    }
+    if info.background_type == 2 {
+        args.background = info.background_name;
+    }
+}
+
+/// `OnEncounterEnd`: after a battle because of a step
+pub fn on_encounter_end(game: &mut Game, result: BattleResult) {
+    if result != BattleResult::Defeat {
+        return;
+    }
+    if !battle::has_death_handler(&game.env) {
+        scene::push(game, SceneRequest::Gameover);
+        return;
+    }
+    // The death handler of 2003
+    let event_id = battle::death_handler_common_event(&game.env);
+    let index = usize::try_from(event_id.wrapping_sub(1)).ok();
+    if let Some(index) = index.filter(|index| *index < game.map.common_events.len()) {
+        let foreground = InterpreterId::Foreground;
+        interpreter::push_common_event(game, foreground, index, ExecutionType::DeathHandler);
+    }
+    if let Some(target) = battle::death_handler_teleport(&game.env) {
+        game.player.reserve_teleport(target);
+    }
 }
 
 /// A patch that tells the event of the game about an encounter instead of starting a battle

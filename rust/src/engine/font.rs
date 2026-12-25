@@ -46,6 +46,7 @@ pub mod system_color {
     pub const DISABLED: i32 = 3;
     pub const CRITICAL: i32 = 4;
     pub const KNOCKOUT: i32 = 5;
+    pub const HEAL: i32 = 9;
 }
 
 /// One unit of a text: a character, or a symbol of the extra font.

@@ -17,7 +17,7 @@ impl Frame {
         let is_shown = !system.frame_name.is_empty() && system.show_frame;
         let is_loaded = is_shown && !game.exit_flag;
         Self {
-            bitmap: is_loaded.then(|| cache::frame(game, &system.frame_name)),
+            bitmap: is_loaded.then(|| cache::frame(game, &system.frame_name, true)),
         }
     }
 

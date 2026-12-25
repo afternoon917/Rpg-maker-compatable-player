@@ -2,11 +2,13 @@
 
 use super::command::Command;
 use super::shared::*;
-use super::{check_game_over, on_variable_changed};
+use super::{check_game_over, on_event_hp_changed, on_variable_changed};
 use crate::engine::actors::{self, ParamMode, Parameter, SkillMode};
+use crate::engine::battler::BattlerId;
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::pending_message::PendingMessage;
 use crate::engine::variables::Op;
+use crate::engine::view::sprite_actor;
 use crate::engine::{message, output, party, player};
 use crate::lcf::{self, Item};
 
@@ -30,6 +32,13 @@ fn targets(game: &Game, com: &Command) -> Vec<i32> {
     target_actors(game, com.param(0), com.param(1))
 }
 
+/// `DetectStateChange` of the actor's picture, which only battles of 2003 have
+fn detect_state_change(game: &mut Game, actor_id: i32) {
+    if sprite_actor::sprite(game, actor_id).is_some() {
+        sprite_actor::detect_state_change(game, actor_id);
+    }
+}
+
 /// `OperateValue`: the operation 1 subtracts.
 fn operate_value(game: &Game, operation: i32, operand_type: i32, operand: i32) -> i32 {
     let value = value_or_variable(game, operand_type, operand);
@@ -49,11 +58,14 @@ fn actor_message(game: &Game, id: InterpreterId) -> PendingMessage {
     }
 }
 
-/// `ForegroundTextPush`: the foreground interpreter waits for it, whoever asked.
+/// `ForegroundTextPush`: the foreground interpreter waits for it, whoever asked. In a battle
+/// that is the one of the battle.
 fn foreground_text_push(game: &mut Game, pending: PendingMessage) {
-    game.interpreter_mut(InterpreterId::Foreground)
-        .state
-        .show_message = true;
+    let foreground = match game.is_battle_running() {
+        true => InterpreterId::Battle,
+        false => InterpreterId::Foreground,
+    };
+    game.interpreter_mut(foreground).state.show_message = true;
     message::set_pending_message(game, pending);
 }
 
@@ -273,8 +285,17 @@ pub fn command_change_hp(game: &mut Game, _id: InterpreterId, com: &Command) -> 
         amount = amount.wrapping_neg();
     }
     for actor_id in targets(game, com) {
-        if let Some(actor) = game.actors.get_mut(actor_id) {
-            actor.change_hp(&game.env, amount, lethal);
+        let Some(actor) = game.actors.get_mut(actor_id) else {
+            continue;
+        };
+        actor.change_hp(&game.env, amount, lethal);
+        on_event_hp_changed(game, BattlerId::Actor(actor_id), amount);
+        if game
+            .actors
+            .get(actor_id)
+            .is_some_and(|actor| actor.is_dead())
+        {
+            detect_state_change(game, actor_id);
         }
     }
     check_game_over(game);
@@ -313,6 +334,7 @@ pub fn command_change_condition(game: &mut Game, _id: InterpreterId, com: &Comma
             // Events can also add battle states
             actor.add_state(&game.env, state_id, true);
         }
+        detect_state_change(game, actor_id);
     }
     check_game_over(game);
     true
@@ -323,6 +345,7 @@ pub fn command_full_heal(game: &mut Game, _id: InterpreterId, com: &Command) -> 
     for actor_id in targets(game, com) {
         if let Some(actor) = game.actors.get_mut(actor_id) {
             actor.full_heal(&game.env);
+            detect_state_change(game, actor_id);
         }
     }
     check_game_over(game);

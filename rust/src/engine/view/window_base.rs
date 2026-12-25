@@ -2,11 +2,12 @@
 //! `src/window_base.cpp`. All of them draw into the contents.
 //!
 //! Names of actors, items and skills need nothing special: [`Window::draw_text`] with
-//! [`item_color`]. The gauge of battles comes with them.
+//! [`item_color`].
 
 use super::cache;
 use super::window::Window;
 use crate::engine::actors::Actor;
+use crate::engine::battler::{BattlerData, MAX_ATB_GAUGE};
 use crate::engine::font::{Font, system_color};
 use crate::engine::game::Game;
 use crate::engine::state;
@@ -131,6 +132,21 @@ impl Window {
         self.draw_points(game, at, name, (color, sp), max_sp, digits);
     }
 
+    /// `DrawActorSp` without the largest value, which only decides about the color
+    pub fn draw_current_sp(
+        &mut self,
+        game: &Game,
+        (x, y): (i32, i32),
+        sp: i32,
+        max_sp: i32,
+        digits: i32,
+    ) {
+        let name = &game.env.db.terms.sp_short;
+        self.draw_text(game, (x, y), NAME, name, Align::Left);
+        let color = value_color(sp, max_sp, false);
+        self.draw_number(game, (x + 12 + digits * 6, y), color, sp);
+    }
+
     fn draw_points(
         &mut self,
         game: &Game,
@@ -151,6 +167,37 @@ impl Window {
     /// A number that ends at `x`: `DrawActorHpValue` and others with [`value_color`]
     pub fn draw_number(&mut self, game: &Game, at: (i32, i32), color: i32, number: i32) {
         self.draw_text(game, at, color, &number.to_string(), Align::Right);
+    }
+
+    /// `DrawGauge`: how long somebody has to wait in a battle of 2003, out of `System2`
+    pub fn draw_gauge(
+        &mut self,
+        game: &Game,
+        (x, y): (i32, i32),
+        battler: &BattlerData,
+        opacity: Opacity,
+    ) {
+        /// The third gauge of the image: left end, middle, right end, not full and full
+        const ROW: i32 = 64;
+        const SIZE: i32 = 16;
+        const WIDTH: i32 = 25;
+        let part = |x| Rect::new(x, ROW, SIZE, SIZE);
+        let Some(image) = cache::system2(game) else {
+            return;
+        };
+        let Some(contents) = &mut self.contents else {
+            return;
+        };
+        let middle = Rect::new(x + SIZE, y, WIDTH, SIZE);
+        contents.blit(x, y, &image, &part(0), opacity);
+        contents.blit(x + SIZE + WIDTH, y, &image, &part(32), opacity);
+        contents.stretch_blit(&middle, &image, &part(16), opacity);
+        let width = WIDTH * battler.atb_gauge() / MAX_ATB_GAUGE;
+        if width > 0 {
+            let bar = part(if battler.is_atb_gauge_full() { 64 } else { 48 });
+            let filled = Rect { width, ..middle };
+            contents.stretch_blit(&filled, &image, &bar, opacity);
+        }
     }
 
     /// `DrawActorParameter`

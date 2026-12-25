@@ -11,7 +11,7 @@ use super::passability;
 use super::scene::SceneRequest;
 use super::system::{self, Sfx};
 use super::vehicle::{self, VehicleType};
-use super::{message, output, party, pictures, scene, screen};
+use super::{message, output, party, pictures, scene, scene_battle, screen};
 use crate::lcf::{self, EventPage, SavePartyLocation, TreeMap};
 
 const ID: CharId = CharId::Player;
@@ -356,8 +356,9 @@ pub fn update_next_movement_action(game: &mut Game) {
     if game.player.data.encounter_calling {
         game.player.data.menu_calling = false;
         game.player.data.encounter_calling = false;
-        if map::prepare_encounter(game) {
-            commands_scene::request_battle(game);
+        if let Some(args) = map::prepare_encounter(game) {
+            let request = scene_battle::create(game, args);
+            scene::set_requested_scene(game, request);
             return;
         }
     }

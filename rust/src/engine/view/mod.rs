@@ -19,8 +19,13 @@ pub mod frame;
 pub mod screen;
 pub mod sprite_timer;
 
+pub mod background;
 pub mod battle_animation;
+pub mod sprite_actor;
+pub mod sprite_enemy;
 pub mod sprite_picture;
+pub mod sprite_weapon;
+pub mod spriteset_battle;
 pub mod transition;
 pub mod weather;
 
@@ -41,6 +46,8 @@ pub mod window_actorinfo;
 pub mod window_actorsp;
 pub mod window_actorstatus;
 pub mod window_actortarget;
+pub mod window_battlemessage;
+pub mod window_battlestatus;
 pub mod window_equip;
 pub mod window_equipitem;
 pub mod window_equipstatus;
@@ -63,6 +70,9 @@ pub mod window_skillstatus;
 pub mod window_targetstatus;
 pub mod window_teleport;
 
+#[cfg(test)]
+mod battle_tests;
+
 use std::collections::BTreeMap;
 
 use self::battle_animation::BattleAnimationMap;
@@ -70,11 +80,13 @@ use self::list::{Id, List, Z, priority};
 use self::message_overlay::MessageOverlay;
 use self::sprite::Sprite;
 use self::sprite_picture::SpritePicture;
+use self::spriteset_battle::SpritesetBattle;
 use self::spriteset_map::SpritesetMap;
 use self::transition::TransitionImages;
 use self::weather::Weather;
 use self::window::Window;
 use self::window_help::WindowHelp;
+use super::battle;
 use super::game::Game;
 use super::scene::SceneKind;
 use crate::gfx::bitmap::Bitmap;
@@ -91,6 +103,8 @@ pub struct View {
 
     /// From the start of a map scene to its end
     pub map: Option<SpritesetMap>,
+    /// From the start of a battle to the end of its scene
+    pub battle: Option<SpritesetBattle>,
     pub weather: Option<Weather>,
     pub battle_animation: Option<BattleAnimationMap>,
     /// By ID. A picture that was erased keeps its sprite.
@@ -112,13 +126,17 @@ pub struct SceneSprite {
     pub sprite: Sprite,
 }
 
-/// Scenes with things in `View`
-const SCENES: [SceneKind; 2] = [SceneKind::Logo, SceneKind::Map];
+/// Scenes with things in `View`. The battle is before the map, whose window it gives back.
+const SCENES: [SceneKind; 3] = [SceneKind::Logo, SceneKind::Battle, SceneKind::Map];
 
 /// The scene has ended and is not shown any more: its destructor.
 fn drop_scene(game: &mut Game, kind: SceneKind) {
     match kind {
         SceneKind::Logo => game.view.logo = None,
+        SceneKind::Battle => {
+            game.message.leave_battle();
+            battle::quit(game);
+        }
         SceneKind::Map => {
             game.view.map = None;
             game.message.window = None;
@@ -185,6 +203,16 @@ impl View {
             Id::Screen => map.map(|_| (priority::SCREEN, true))?,
             Id::Frame => (map?.frame.as_ref()).map(|_| (priority::FRAME, true))?,
 
+            Id::BattleBackground
+            | Id::BattleTimer(_)
+            | Id::BattleScreen
+            | Id::Battler(_)
+            | Id::PoseAnimation(_)
+            | Id::Weapon(_)
+            | Id::RangedWeapon(_)
+            | Id::TargetAnimation(_)
+            | Id::FloatText(_) => self.battle.as_ref()?.place(id)?,
+
             Id::Weather => (self.weather.as_ref()).map(|_| (priority::WEATHER, true))?,
             Id::BattleAnimation => {
                 let animation = self.battle_animation.as_ref()?;
@@ -239,6 +267,19 @@ impl View {
             | Id::Frame => {
                 if let Some(map) = &mut self.map {
                     map.draw(game, id, dst);
+                }
+            }
+            Id::BattleBackground
+            | Id::BattleTimer(_)
+            | Id::BattleScreen
+            | Id::Battler(_)
+            | Id::PoseAnimation(_)
+            | Id::Weapon(_)
+            | Id::RangedWeapon(_)
+            | Id::TargetAnimation(_)
+            | Id::FloatText(_) => {
+                if let Some(battle) = &mut self.battle {
+                    battle.draw(game, id, dst);
                 }
             }
             Id::Weather => {
@@ -302,7 +343,7 @@ impl View {
     /// `DrawBackground` of the scene
     fn draw_background(&mut self, game: &Game, dst: &mut Bitmap, list: &List) {
         match game.scenes.shown {
-            SceneKind::Logo => dst.clear(),
+            SceneKind::Logo | SceneKind::Battle => dst.clear(),
             SceneKind::Map => {
                 if let Some(map) = &mut self.map
                     && map.requires_clear(game, list)

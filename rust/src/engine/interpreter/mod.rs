@@ -1,10 +1,12 @@
 //! Running event commands: `src/game_interpreter.cpp` without the commands.
 //!
-//! An interpreter lives inside of what owns it: the map, a map event or a common event.
+//! An interpreter lives inside of what owns it: the map, a map event, a common event or a battle.
 //! It stays there while it runs, and every function gets the game and an [`InterpreterId`].
 //! That way a command can change everything, also the event that runs it.
 
+pub mod battle;
 mod command;
+mod commands_battle;
 mod commands_character;
 mod commands_flow;
 mod commands_map;
@@ -26,13 +28,14 @@ pub use key_input::KeyInputState;
 use command::Command;
 
 use super::async_op::AsyncOp;
+use super::battler::BattlerId;
 use super::command_list::CommandList;
 use super::env::Env;
 use super::game::{CharId, Game, InterpreterId};
 use super::input::Button;
 use super::scene::{self, SceneRequest};
 use super::variables::Op;
-use super::{character, event, map, message, output, party, player, system};
+use super::{character, event, map, message, output, party, player, scene_battle_2k3, system};
 use crate::lcf::{EventCommand, SaveEventExecFrame, SaveEventExecState};
 
 /// Commands in one frame
@@ -76,6 +79,7 @@ pub enum InterpreterKey {
     Event(i32),
     /// ID of a common event
     Common(i32),
+    Battle,
 }
 
 /// An event that waits for the result of a scene: the place of its command. The original gives
@@ -519,6 +523,11 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
     if !execute_command(game, id, &commands[command]) {
         return false;
     }
+    // A battle of 2003 that is won ends the event behind this command. The question takes a
+    // random number while there is an enemy.
+    if game.is_battle_running() && game.env.is_rpg2k3() && super::battle::check_win(game) {
+        return false;
+    }
     if let Some(frame) = game.interpreter_mut(id).stack.get_mut(depth)
         && frame.data.current_command == index
     {
@@ -532,7 +541,7 @@ fn execute_command(game: &mut Game, id: InterpreterId, command: &EventCommand) -
     if let Some(coverage) = &mut game.report.coverage {
         *coverage.entry(command.code).or_default() += 1;
     }
-    match dispatch::handler(command.code, game.env.is_rpg2k()) {
+    match dispatch::handler(command.code, id, game.env.is_rpg2k()) {
         Some((handler, min_parameters)) => {
             handler(game, id, &Command::new(command, min_parameters))
         }
@@ -636,6 +645,13 @@ pub fn on_map_change(game: &mut Game) {
     }
     if message::is_message_active(game) && message::is_from_parallel_interpreter(game) {
         message::finish_message_processing(game);
+    }
+}
+
+/// `Scene::instance->OnEventHpChanged`: only the battle of 2003 shows a number.
+pub fn on_event_hp_changed(game: &mut Game, battler: BattlerId, change: i32) {
+    if game.scenes.current() == scene::SceneKind::Battle && !game.env.has_rpg2k_battle_system() {
+        scene_battle_2k3::on_event_hp_changed(game, battler, change);
     }
 }
 

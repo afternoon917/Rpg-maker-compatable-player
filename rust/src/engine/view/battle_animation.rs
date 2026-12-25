@@ -12,7 +12,7 @@ use crate::lcf::{self, Animation};
 
 /// The cells of an animation at one place (`BattleAnimation`), for the map and for battles.
 pub struct AnimationSprite {
-    /// Its `flash` is for all cells.
+    /// Its `flash` is for all cells and has to be set before drawing.
     pub sprite: Sprite,
     /// `SetInvert`: left and right are swapped, for an enemy that attacks from the other side.
     pub invert: bool,
@@ -110,11 +110,6 @@ impl BattleAnimationMap {
         }
     }
 
-    /// At the end of `BattleAnimation::Update`
-    pub fn update(&mut self, game: &Game) {
-        self.cells.sprite.flash = game.screen.flash_color();
-    }
-
     /// `map_offset` is `GetRenderOx` and `GetRenderOy` of the map scene, for the target.
     pub fn draw(&mut self, game: &Game, map_offset: (i32, i32), dst: &mut Bitmap) {
         let Some(animation) = game.screen.animation.as_ref().filter(|a| !a.is_done()) else {
@@ -124,7 +119,8 @@ impl BattleAnimationMap {
             return;
         };
         let frame = animation.real_frame();
-        if animation.global {
+        self.cells.sprite.flash = animation.flash;
+        if animation.is_global() {
             // Over the whole map, as often as it is on the screen
             let rect = game.screen.effects_rect(&game.env);
             for (y, x) in (-1..2).flat_map(|y| (-1..2).map(move |x| (y, x))) {

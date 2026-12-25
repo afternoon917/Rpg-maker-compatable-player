@@ -15,7 +15,8 @@ pub enum AsyncOp {
     },
     ToTitle,
     ExitGame,
-    /// M5
+    /// `Terminate battle`, which only the scene of a battle does. `result` is a
+    /// `BattleResult` as a number.
     TerminateBattle {
         result: i32,
     },

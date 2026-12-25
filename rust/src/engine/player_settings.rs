@@ -240,6 +240,9 @@ pub struct PlayerSettings {
     /// Seconds
     pub automatic_screenshots_interval: i32,
     pub prefer_easyrpg_map_files: bool,
+    /// The names of the algorithms for those who fight by themselves, as options give them
+    pub auto_battle: String,
+    pub enemy_ai: String,
     /// The settings of the engine were shown. From then on the original does not write the
     /// fonts if it cannot use any (`Game_ConfigPlayer::Hide`).
     pub hides_fonts: bool,
@@ -315,6 +318,8 @@ impl PlayerSettings {
             automatic_screenshots: false,
             automatic_screenshots_interval: 30,
             prefer_easyrpg_map_files: true,
+            auto_battle: String::new(),
+            enemy_ai: String::new(),
             hides_fonts: false,
         }
     }

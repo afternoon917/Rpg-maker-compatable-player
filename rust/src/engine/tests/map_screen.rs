@@ -638,6 +638,14 @@ fn encounters() {
     for ldb_id in ENGINES {
         for (number, change) in changes.iter().enumerate() {
             let mut database = database_of(ldb_id);
+            // Somebody who can win
+            let mut actor = lcf::Actor {
+                id: 1,
+                final_level: 1,
+                ..Default::default()
+            };
+            actor.parameters.maxhp = vec![10];
+            database.actors = vec![actor];
             database.terrains.push(Terrain {
                 id: 2,
                 encounter_rate: 200,
@@ -664,8 +672,10 @@ fn encounters() {
                 ..Case::new("encounters", &database, vec![map])
             });
             let is_last = number + 1 == changes.len();
-            let scene = (!is_last).then_some("Battle");
-            assert_eq!(game.report.missing_scene, scene, "{ldb_id} {number}");
+            let has_battle = game.is_battle_running()
+                || game.party.data.battles > 0
+                || game.report.missing_scene.is_some();
+            assert_eq!(has_battle, !is_last, "{ldb_id} {number}");
         }
     }
 }

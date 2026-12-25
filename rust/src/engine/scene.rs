@@ -1,10 +1,12 @@
 //! The stack of scenes and what goes on between two frames of one: `src/scene.cpp`.
 
 use super::async_op::{AsyncOp, MapUpdateAsyncContext};
+use super::env::Env;
 use super::game::Game;
 use super::input::Button;
 use super::player::TeleportTarget;
 use super::scene_actortarget::TargetFor;
+use super::scene_battle::BattleArgs;
 use super::scene_logo::{self, SceneLogo};
 use super::scene_map::{self, SceneMap, TeleportParams};
 use super::scene_shop::Offer;
@@ -14,11 +16,13 @@ use super::transition::{self, Type};
 use super::view::SceneSprite;
 use super::view::list::{self, Id, List};
 use super::view::window::Window;
-use super::{missing_scene, output, program, scene_language};
+use super::{battle, missing_scene, output, program, scene_battle_2k3, scene_language};
 
 /// `kReturnTitleDelayFrames` and `kStartGameDelayFrames`
 const RETURN_TITLE_DELAY: i32 = 20;
 const START_GAME_DELAY: i32 = 60;
+
+const IS_BATTLE_PORTED: bool = true;
 
 /// `Scene::SceneType`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,10 +86,10 @@ impl SceneKind {
     }
 
     /// Later stages port the others. [`push`] notes one of them in `report.missing_scene`, and
-    /// the program ends after that frame.
+    /// the program ends after that frame. Battles depend on the game, see
+    /// [`SceneRequest::is_ported`].
     pub fn is_ported(self) -> bool {
-        use SceneKind::*;
-        !matches!(self, Battle | Debug | GameBrowser)
+        !matches!(self, SceneKind::Debug | SceneKind::GameBrowser)
     }
 }
 
@@ -103,7 +107,8 @@ pub enum SceneRequest {
         /// Number of the saved game that was loaded, 0 for a new game
         from_save_id: i32,
     },
-    Battle,
+    /// Only `scene_battle::create` makes it: that already changes the game.
+    Battle(BattleArgs),
     Menu,
     Item,
     Skill(ActorChoice),
@@ -156,6 +161,14 @@ impl ActorChoice {
 }
 
 impl SceneRequest {
+    /// Battles of 2000 are not there yet.
+    pub fn is_ported(&self, env: &Env) -> bool {
+        match self {
+            SceneRequest::Battle(_) => IS_BATTLE_PORTED && !env.has_rpg2k_battle_system(),
+            _ => self.kind().is_ported(),
+        }
+    }
+
     pub fn kind(&self) -> SceneKind {
         match self {
             SceneRequest::Null => SceneKind::Null,
@@ -163,7 +176,7 @@ impl SceneRequest {
             SceneRequest::Title => SceneKind::Title,
             SceneRequest::Language => SceneKind::Language,
             SceneRequest::Map { .. } => SceneKind::Map,
-            SceneRequest::Battle => SceneKind::Battle,
+            SceneRequest::Battle(_) => SceneKind::Battle,
             SceneRequest::Menu => SceneKind::Menu,
             SceneRequest::Item => SceneKind::Item,
             SceneRequest::Skill(_) => SceneKind::Skill,
@@ -185,7 +198,7 @@ impl SceneRequest {
 }
 
 /// What to do when nothing is pending any more (`Scene::async_continuation`). The original
-/// keeps functions; these are all that exist without battles.
+/// keeps functions; these are all that exist.
 ///
 /// The `Option<MapUpdateAsyncContext>` is where the update of the map goes on, `None` from the
 /// start.
@@ -208,6 +221,8 @@ pub enum Continuation {
     MapPerformAsyncTeleport(Option<TeleportTarget>),
     /// After the screen went dark for the inn
     MapStartInn,
+    /// An actor has come during a battle of 2003.
+    BattlePartyChanged,
 }
 
 /// One scene of the stack.
@@ -224,6 +239,8 @@ pub struct SceneEntry {
     pub state: Option<SceneState>,
     /// Tells a logo from the next logo. The original compares pointers.
     pub number: u32,
+    /// Not [`SceneRequest::is_ported`]
+    pub is_missing: bool,
     /// `Start` was called.
     pub initialized: bool,
     pub requested_scene: Option<SceneRequest>,
@@ -346,7 +363,8 @@ pub fn push(game: &mut Game, request: SceneRequest) {
         ));
         return;
     }
-    if !kind.is_ported() && !game.start.skip_missing_scenes {
+    let is_missing = !request.is_ported(&game.env);
+    if is_missing && !game.start.skip_missing_scenes {
         game.report.missing_scene.get_or_insert(kind.name());
     }
     let scenes = &mut game.scenes;
@@ -367,6 +385,7 @@ pub fn push(game: &mut Game, request: SceneRequest) {
     scenes.stack.push(SceneEntry {
         kind,
         told: Some(request),
+        is_missing,
         number: scenes.last_number,
         delay_frames: if is_map { START_GAME_DELAY } else { 0 },
         ..Default::default()
@@ -400,10 +419,18 @@ pub fn pop_until(game: &mut Game, kind: SceneKind) {
 }
 
 /// What the scene has is still drawn until the next scene is shown. `list::change_scene`
-/// removes it then.
+/// removes it then. A battle that another scene covers is not drawn, so it ends at once.
 fn remove_top(game: &mut Game) {
     let scenes = &mut game.scenes;
-    scenes.ended.extend(scenes.stack.pop());
+    let Some(entry) = scenes.stack.pop() else {
+        return;
+    };
+    let is_covered_battle = entry.kind == SceneKind::Battle && entry.number != scenes.shown_number;
+    scenes.ended.push(entry);
+    if is_covered_battle {
+        game.message.leave_battle();
+        battle::quit(game);
+    }
 }
 
 /// `SelectLanguage` for `startup_language`. M6: loads the texts if they are there.
@@ -514,6 +541,7 @@ fn run(game: &mut Game, this: SceneKind, continuation: Continuation) {
             scene_map::perform_async_teleport(game, original);
         }
         Continuation::MapStartInn => scene_map::start_inn(game),
+        Continuation::BattlePartyChanged => scene_battle_2k3::place_actors(game),
     }
 }
 
@@ -530,14 +558,20 @@ fn schedule_transition_in(game: &mut Game, this: SceneKind, previous: SceneKind)
 
 /// `Start`. Its windows come to the list in the order in which they were made.
 fn start(game: &mut Game, number: u32) {
-    let entry = game.scenes.find_mut(number);
-    let Some(told) = entry.and_then(|entry| entry.told.take()) else {
+    let Some(entry) = game.scenes.find_mut(number) else {
+        return;
+    };
+    let is_missing = entry.is_missing;
+    let Some(told) = entry.told.take() else {
         return;
     };
     let kind = told.kind();
     if let Some(state) = SceneState::start(game, told) {
         for index in (0..).take_while(|index| state.window(*index).is_some()) {
-            game.view.list.add(Id::Window(index));
+            // The scene can have put one on the list itself, if its place matters
+            if !game.view.list.contains(Id::Window(index)) {
+                game.view.list.add(Id::Window(index));
+            }
         }
         if let Some(entry) = game.scenes.find_mut(number) {
             entry.state = Some(state);
@@ -547,6 +581,8 @@ fn start(game: &mut Game, number: u32) {
     match kind {
         SceneKind::Logo => scene_logo::start(game),
         SceneKind::Map => scene_map::start(game),
+        // A battle without enemies has ended already
+        _ if !is_missing => {}
         _ => missing_scene::start(kind),
     }
 }
@@ -585,9 +621,7 @@ pub fn update(game: &mut Game) {
     match kind {
         SceneKind::Logo => scene_logo::update(game),
         SceneKind::Map => scene_map::update(game),
-        SceneKind::Battle | SceneKind::Debug | SceneKind::GameBrowser => {
-            missing_scene::update(game, kind)
-        }
+        _ if entry.is_missing => missing_scene::update(game, kind),
         _ => {
             if game.input.is_triggered(Button::SettingsMenu)
                 && !game.scenes.contains(SceneKind::Settings)

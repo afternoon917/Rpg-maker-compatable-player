@@ -1,5 +1,7 @@
 //! Tests of several parts together.
 
+mod battlers;
+mod battlers_random;
 mod characters;
 mod damaged;
 mod drawing;

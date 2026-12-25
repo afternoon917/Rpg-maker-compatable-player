@@ -49,7 +49,7 @@ clone and destroy events). Everything that outlives a frame, such as a choice th
 player, keeps an event ID.
 
 A virtual function is a `match` on the id (`character::update_next_movement_action`). There are
-no traits for game objects. M5 adds `BattlerId::{Actor(id), Enemy(index)}` the same way: actors
+no traits for game objects. `BattlerId::{Actor(id), Enemy(index)}` works the same way: actors
 stay in `game.actors`, enemies get a list of their own, and what both share takes the id.
 
 ## 3. Borrowing: the patterns
@@ -185,7 +185,7 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
 
 | stage | what is prepared | what happens now |
 |---|---|---|
-| M5 battle | `prepare_encounter` takes the random numbers | `Battle` is a missing scene, see `missing_scene`; `game.is_battle_running()` is false |
+| M5 battles of RPG Maker 2000 | the structure of `scene_battle_2k/` | `Battle` is a missing scene in games that use them, see `SceneRequest::is_ported` and `missing_scene` |
 | M6 sound | `Decoder::open` chooses the decoder, `SoundFonts::synth` who plays MIDI files | tracker modules (MOD, XM and others) are an unknown format; GUS patches (WildMidi) are not looked for |
 | M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
 
@@ -194,9 +194,9 @@ Keep the branches for later stages that the original has in ported functions, fo
 
 ### Finding the places of a stage
 
-- `grep -rn 'todo!("M4' src` finds functions without a body (also M5 and M6). Nothing reaches
+- `grep -rn 'todo!("M' src` finds functions without a body (also M6). Nothing reaches
   them yet: each needs a scene or a patch that is missing.
-- `grep -rnw M4 src` also finds the comments at places where a stage adds something.
+- `grep -rnw M6 src` also finds the comments at places where a stage adds something.
 - `SceneKind::is_ported` tells which scenes exist. Section 13 has the steps to add one.
 - `command_missing` marks commands and operands of M6. The first use of each writes
   `Command ... is not ported yet` to the log. That is no warning: those are on the screen.
@@ -209,7 +209,6 @@ code:
 
 | stage | functions |
 |---|---|
-| M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting`, `cache::backdrop`, `battle_charset`, `battle_weapon`, `monster`, `system2` with `set_system2_name`, `priority::for_battle_layer`; in `view/battle_animation.rs` `invert` and `target_offset` for other heights |
 | M6 | `map_data::index_to_chip_id`, `passability::check_way` |
 
 ## 9. Comparing with the original
@@ -493,3 +492,70 @@ Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Sp
     slower and slower if a song never lifts the pedal.
   - A chosen soundfont is also found if its line in `config.ini` is longer than 199 bytes, as many
     addresses on Android are. The original cuts the line there.
+
+## 15. Battles
+
+| file | original | what |
+|---|---|---|
+| `battler.rs` | `game_battler.cpp`, parts of `game_actor.cpp` | what actors and enemies have in common |
+| `enemy.rs` | `game_enemy.cpp` | |
+| `algo.rs` | `algo.cpp`, `attribute.cpp` | formulas for hits and damage |
+| `algorithm/` | `game_battlealgorithm.cpp` | an action, step by step |
+| `battle.rs` | `game_battle.cpp`, `game_enemyparty.cpp`, `game_party_base.cpp` | the battle that goes on, both parties |
+| `enemy_ai.rs`, `auto_battle.rs` | `enemyai.cpp`, `autobattle.cpp` | who does what if nobody chooses |
+| `interpreter/battle.rs`, `commands_battle.rs` | `game_interpreter_battle.cpp` | events of battles |
+| `scene_battle.rs` | `scene_battle.cpp` | what both scenes share |
+| `scene_battle_2k3/` | `scene_battle_rpg2k3.cpp` | the scene of 2003; `action.rs` has the steps of an action |
+| `view/spriteset_battle.rs`, `background.rs`, `sprite_actor.rs`, `sprite_enemy.rs`, `sprite_weapon.rs` | the same names | the pictures |
+| `view/window_battlestatus.rs` | `window_battlestatus.cpp` | |
+
+**The life of a battle.** A command or a step fills `BattleArgs`. `scene_battle::create` is the
+constructor of the scene: music, sound and terms change at once. When the scene starts, it calls
+`battle::init`, and `env.is_battle_running` is true from then on until the scene is gone and
+`view` calls `battle::quit`, which is a frame after the scene has left the stack. `BattleEnd` tells
+what happens to the event or the map then: the original keeps a function.
+
+**Battlers.** `Battler` is somebody to ask, `BattlerMut` somebody to change, `BattlerData` what only
+battles need. Their methods get `&Env`, which knows whether there is a battle. Three ways:
+
+```rust
+game.battler(id).hp()                          // one question
+let (mut target, env) = game.battler_mut(id);  // one change
+target.change_hp(env, -5, true);
+let Game { actors, battle, env, rand, .. } = game;  // two of them, or random numbers besides
+let source = Battler::of(actors, battle, source);
+```
+
+What needs more than the battler itself, such as its party or its picture, is a free function with
+`game`. An enemy keeps its index for the whole battle; an actor may leave the party.
+
+**Actions.** The action that a battler has chosen stays in `BattlerData::algorithm`. The scene works
+on a copy, takes it out of itself for each step and passes `&mut Algorithm` and `&mut Game`.
+Everything that others can ask about a chosen action (kind, skill, original targets) does not
+change while it runs.
+
+**The scene's state is out of the game** while it runs, as for all scenes. What events and rules do
+to the picture therefore are free functions of `view/sprite_actor.rs`, `spriteset_battle.rs` and
+`scene_battle_2k3::{on_party_changed, on_event_hp_changed}`, with the data in `game.view.battle`.
+They do nothing without a sprite: battles of 2000 have none for actors.
+
+**The message window** of a battle is another one than that of the map: `message.enter_battle`,
+`leave_battle`.
+
+**Comparing.** In a battle each line of the trace also has every battler; `TraceBattler` in
+`reference/host/play.cpp` explains the values.
+
+**Where the original crashes** or reads memory that is not there, the port goes on. The random
+games of `reference/battle_games.py` leave these cases out, so they are not compared:
+
+| case | here |
+|---|---|
+| battle of 2003 without an actor who lives or is there, an actor who leaves while somebody aims at them | the action has no target and ends |
+| an event takes the action of a battler who is about to begin | the action ends |
+| attack with two weapons of which only one goes to the target | the actor stays where the first one ends |
+| ranged weapon for a single target, but the action is for a whole party | no weapon flies |
+| a state that makes immune to states with a higher number | all are removed |
+| a name of a background that becomes empty | nothing is drawn behind the battle |
+| a pose with a battle animation that does not exist | the same warning, no animation |
+| an unknown battle option before "Escape", unknown numbers of algorithms | the option does nothing, the usual algorithm |
+| maximum of HP or SP 0 in a condition, agility 0 of everybody | 0 percent, 0 |

@@ -5,6 +5,8 @@
 use super::game::Game;
 use super::scene::{self, SceneKind, SceneRequest};
 use super::scene_actortarget::SceneActorTarget;
+use super::scene_battle_2k::SceneBattle2k;
+use super::scene_battle_2k3::SceneBattle2k3;
 use super::scene_end::SceneEnd;
 use super::scene_equip::SceneEquip;
 use super::scene_gameover::SceneGameover;
@@ -85,6 +87,8 @@ macro_rules! scene_state {
 }
 
 scene_state! {
+    Battle2k(SceneBattle2k),
+    Battle2k3(SceneBattle2k3),
     Title(SceneTitle),
     Language(SceneLanguage),
     Menu(SceneMenu),
@@ -108,7 +112,14 @@ impl SceneState {
     /// `Start` with what the scene is told. `None` for scenes that keep their state elsewhere
     /// or are not ported.
     pub fn start(game: &mut Game, told: SceneRequest) -> Option<Self> {
+        if !told.is_ported(&game.env) {
+            return None;
+        }
         Some(match told {
+            SceneRequest::Battle(args) if game.env.has_rpg2k_battle_system() => {
+                Self::Battle2k(SceneBattle2k::start(game, args)?)
+            }
+            SceneRequest::Battle(args) => Self::Battle2k3(SceneBattle2k3::start(game, args)?),
             SceneRequest::Title => Self::Title(SceneTitle::start(game)),
             SceneRequest::Language => Self::Language(SceneLanguage::start(game)),
             SceneRequest::Menu => Self::Menu(SceneMenu::start(game)),
@@ -138,7 +149,6 @@ impl SceneState {
             SceneRequest::Null
             | SceneRequest::Logo
             | SceneRequest::Map { .. }
-            | SceneRequest::Battle
             | SceneRequest::Debug => return None,
         })
     }

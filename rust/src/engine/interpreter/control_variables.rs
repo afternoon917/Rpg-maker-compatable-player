@@ -1,6 +1,7 @@
 //! Values that `Control variables` can read: `src/game_interpreter_control_variables.cpp`.
 
 use super::get_character;
+use crate::engine::battler::{BattlerId, Weapon};
 use crate::engine::game::{CharId, Game, InterpreterId};
 use crate::engine::{character, output, party, system};
 use crate::lcf::EventCommand;
@@ -119,10 +120,34 @@ pub fn other(game: &mut Game, op: i32) -> i32 {
     }
 }
 
-/// M5. Without a battle there is no enemy.
-pub fn enemy(_game: &Game, _op: i32, enemy_index: i32) -> i32 {
-    output::warning(format_args!(
-        "ControlVariables::Enemy: Bad enemy_idx {enemy_index}"
-    ));
-    0
+/// `ControlVariables::Enemy`: of the enemy with this index in the troop
+pub fn enemy(game: &Game, op: i32, enemy_index: i32) -> i32 {
+    let found = usize::try_from(enemy_index)
+        .ok()
+        .filter(|index| *index < game.battle.enemies.len());
+    let Some(index) = found else {
+        output::warning(format_args!(
+            "ControlVariables::Enemy: Bad enemy_idx {enemy_index}"
+        ));
+        return 0;
+    };
+    let env = &game.env;
+    let maniac = env.is_patch_maniac();
+    let enemy = game.battler(BattlerId::Enemy(index));
+    match op {
+        0 => enemy.hp(),
+        1 => enemy.sp(),
+        2 => enemy.max_hp(env),
+        3 => enemy.max_sp(env),
+        4 => enemy.atk(env, Weapon::All),
+        5 => enemy.def(env, Weapon::All),
+        6 => enemy.spi(env, Weapon::All),
+        7 => enemy.agi(env, Weapon::All),
+        8 if maniac => enemy.id(),
+        9 if maniac => enemy.data().atb_gauge(),
+        _ => {
+            output::warning(format_args!("ControlVariables::Enemy: Unknown op {op}"));
+            0
+        }
+    }
 }

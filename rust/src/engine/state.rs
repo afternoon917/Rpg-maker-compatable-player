@@ -8,7 +8,7 @@ use crate::lcf::{self, State};
 /// States from the equipment, which cannot be removed (`PermanentStates`)
 pub type PermanentStates = Vec<i32>;
 
-fn has(state_id: i32, states: &[i16]) -> bool {
+pub fn has(state_id: i32, states: &[i16]) -> bool {
     lcf::element(states, state_id).is_some_and(|turns| *turns > 0)
 }
 
@@ -82,6 +82,75 @@ pub fn remove_all(env: &Env, states: &mut [i16], permanent: &PermanentStates) ->
         }
     }
     removed
+}
+
+/// `RemoveAllBattle`: after a battle. A state that persists stays if it never ends by itself or
+/// comes from the equipment.
+pub fn remove_all_battle(env: &Env, states: &mut [i16], permanent: &PermanentStates) -> bool {
+    let mut removed = false;
+    for state_id in 1..=states.len() as i32 {
+        let Some(state) = lcf::element(&env.db.states, state_id) else {
+            output::warning(format_args!(
+                "State::RemoveAllBattle: Can't remove state with invalid ID {state_id}"
+            ));
+            continue;
+        };
+        if state.r#type == State::PERSISTENCE_PERSISTS
+            && (state.auto_release_prob == 0 || permanent.contains(&state_id))
+        {
+            continue;
+        }
+        removed |= remove(env, state_id, states, &PermanentStates::new());
+    }
+    removed
+}
+
+/// `GetSignificantRestriction`: doing nothing, then attacking enemies, then attacking allies
+pub fn significant_restriction(env: &Env, states: &[i16]) -> i32 {
+    let mut significant = State::RESTRICTION_NORMAL;
+    for (state, turns) in env.db.states.iter().zip(states) {
+        if *turns <= 0 {
+            continue;
+        }
+        match state.restriction {
+            State::RESTRICTION_DO_NOTHING => return State::RESTRICTION_DO_NOTHING,
+            State::RESTRICTION_ATTACK_ENEMY => significant = State::RESTRICTION_ATTACK_ENEMY,
+            State::RESTRICTION_ATTACK_ALLY if significant == State::RESTRICTION_NORMAL => {
+                significant = State::RESTRICTION_ATTACK_ALLY;
+            }
+            _ => {}
+        }
+    }
+    significant
+}
+
+/// `GetStateRate`: percent for a rank from A (0) to E (4)
+pub fn state_rate(env: &Env, state_id: i32, rank: i32) -> i32 {
+    let Some(state) = lcf::element(&env.db.states, state_id) else {
+        output::warning(format_args!(
+            "State::GetStateRate: Invalid state ID {state_id}"
+        ));
+        return 0;
+    };
+    match rank {
+        0 => state.a_rate,
+        1 => state.b_rate,
+        2 => state.c_rate,
+        3 => state.d_rate,
+        4 => state.e_rate,
+        _ => 0,
+    }
+}
+
+/// `SortedByPriority(GetObjects(states))`: the most important one first
+pub fn sorted_by_priority<'a>(env: &'a Env, states: &[i16]) -> Vec<&'a State> {
+    let states = env.db.states.iter().zip(states);
+    let mut inflicted: Vec<_> = { states }
+        .filter(|(_, turns)| **turns > 0)
+        .map(|(state, _)| state)
+        .collect();
+    inflicted.sort_by_key(|state| std::cmp::Reverse((state.priority, state.id)));
+    inflicted
 }
 
 /// `GetSignificantState`: the one that is shown.

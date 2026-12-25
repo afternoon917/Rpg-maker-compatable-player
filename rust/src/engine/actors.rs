@@ -1,15 +1,15 @@
 //! The actors of the database with their state: `src/game_actors.cpp` and `src/game_actor.cpp`.
 //!
-//! `Game_Battler` is not a type here. What an actor needs of it on the map is a method of
-//! `Actor`; M5 moves what enemies share to a common place and adds the state of a battle.
+//! The rules that actors share with enemies are in [`battler`](super::battler). Menus and events
+//! ask for them with the methods of the same names here, which forward to it.
 
 use super::algo;
+use super::battler::{self, Battler, BattlerData, BattlerId, BattlerMut, Weapon, clamp};
 use super::env::Env;
 use super::game::Game;
 use super::output;
 use super::pending_message::PendingMessage;
 use super::state::{self, PermanentStates};
-use super::system;
 use super::terms;
 use crate::lcf::{self, Item, SaveActor, Skill, State};
 
@@ -29,6 +29,7 @@ pub struct Actor {
     pub data: SaveActor,
     /// Experience needed for each level
     pub exp_list: Vec<i32>,
+    pub battle: BattlerData,
 }
 
 impl Actors {
@@ -119,17 +120,6 @@ pub enum ParamMode {
 /// What a change of level or skills has to tell: lines and, as `None`, the end of a page.
 type Lines = Vec<Option<String>>;
 
-/// `Utils::Clamp`, which does not mind limits in the wrong order
-fn clamp(value: i32, min: i32, max: i32) -> i32 {
-    if value < min {
-        min
-    } else if value > max {
-        max
-    } else {
-        value
-    }
-}
-
 fn reset_modifiers(data: &mut SaveActor) {
     data.hp_mod = 0;
     data.sp_mod = 0;
@@ -159,6 +149,7 @@ impl Actor {
                 ..Default::default()
             },
             exp_list: Vec::new(),
+            battle: BattlerData::default(),
         };
         let Some(db) = lcf::element(&env.db.actors, actor_id) else {
             return actor;
@@ -171,6 +162,7 @@ impl Actor {
         reset_modifiers(data);
 
         actor.make_exp_list(env);
+        actor.battle.position = (db.battle_x, db.battle_y);
 
         // Level 0 stays; a change of level would make it 1
         actor.data.level = 0;
@@ -199,7 +191,7 @@ impl Actor {
         actor
     }
 
-    fn db_actor<'a>(&self, env: &'a Env) -> Option<&'a lcf::Actor> {
+    pub(super) fn db_actor<'a>(&self, env: &'a Env) -> Option<&'a lcf::Actor> {
         lcf::element(&env.db.actors, self.data.id)
     }
 
@@ -344,11 +336,59 @@ impl Actor {
         item.filter(|item| item.r#type == item_type)
     }
 
-    /// The weapons and armor that are worn (`ForEachEquipment`).
-    fn equipped_items<'a>(&'a self, env: &'a Env) -> impl Iterator<Item = &'a Item> {
-        (self.data.equipped.iter())
-            .filter_map(|id| lcf::element(&env.db.items, i32::from(*id)))
-            .filter(|item| item.r#type == Item::TYPE_WEAPON || is_armor(item))
+    /// The weapons and armor that are worn (`ForEachEquipment`). `weapon` tells which weapons
+    /// count; armor always does.
+    fn equipped_items<'a>(
+        &'a self,
+        env: &'a Env,
+        weapon: Weapon,
+    ) -> impl Iterator<Item = &'a Item> {
+        (1..)
+            .zip(&self.data.equipped)
+            .filter_map(move |(slot, id)| {
+                let item = lcf::element(&env.db.items, i32::from(*id))?;
+                let counts = if item.r#type == Item::TYPE_WEAPON {
+                    match weapon {
+                        Weapon::All => true,
+                        Weapon::None => false,
+                        Weapon::Primary => slot == Item::TYPE_WEAPON,
+                        Weapon::Secondary => slot == Item::TYPE_WEAPON + 1,
+                    }
+                } else {
+                    is_armor(item)
+                };
+                counts.then_some(item)
+            })
+    }
+
+    /// Only the weapons
+    pub(super) fn weapon_items<'a>(
+        &'a self,
+        env: &'a Env,
+        weapon: Weapon,
+    ) -> impl Iterator<Item = &'a Item> {
+        self.equipped_items(env, weapon)
+            .filter(|item| item.r#type == Item::TYPE_WEAPON)
+    }
+
+    /// Only the armor
+    fn armor_items<'a>(&'a self, env: &'a Env) -> impl Iterator<Item = &'a Item> {
+        self.equipped_items(env, Weapon::None)
+    }
+
+    /// `GetWeapon`
+    pub fn weapon<'a>(&self, env: &'a Env) -> Option<&'a Item> {
+        self.equipment_of_type(env, Item::TYPE_WEAPON, Item::TYPE_WEAPON)
+    }
+
+    /// `Get2ndWeapon`: in the hand for the shield
+    pub fn second_weapon<'a>(&self, env: &'a Env) -> Option<&'a Item> {
+        self.equipment_of_type(env, Item::TYPE_SHIELD, Item::TYPE_WEAPON)
+    }
+
+    /// Without a weapon in either hand
+    pub(super) fn is_unarmed(&self, env: &Env) -> bool {
+        self.weapon(env).is_none() && self.second_weapon(env).is_none()
     }
 
     /// The value of the level with the changes of events, not yet limited.
@@ -392,10 +432,15 @@ impl Actor {
     /// `GetBaseMaxHp`, `GetBaseAtk` and so on: with the changes of events and, for the four
     /// battle values, the equipment.
     pub fn base(&self, env: &Env, parameter: Parameter) -> i32 {
+        self.base_with_weapon(env, parameter, Weapon::All)
+    }
+
+    /// `GetBaseAtk(weapon)` and so on
+    pub(super) fn base_with_weapon(&self, env: &Env, parameter: Parameter, weapon: Weapon) -> i32 {
         use Parameter as P;
         let mut value = self.natural(env, parameter);
         if !matches!(parameter, P::MaxHp | P::MaxSp) {
-            for item in self.equipped_items(env) {
+            for item in self.equipped_items(env, weapon) {
                 value = value.wrapping_add(match parameter {
                     P::Attack => item.atk_points1,
                     P::Defense => item.def_points1,
@@ -443,59 +488,34 @@ impl Actor {
         self.base(env, Parameter::MaxSp)
     }
 
-    /// A battle value as the states change it (`AdjustParam`), also one that the actor does not
-    /// have (`CalcValueAfterAtkStates` and so on).
+    /// A battle value as the states change it, also one that the actor does not have
+    /// (`CalcValueAfterAtkStates` and so on).
     pub fn after_states(&self, env: &Env, parameter: Parameter, value: i32) -> i32 {
-        let affects: fn(&State) -> bool = match parameter {
-            Parameter::Attack => |state| state.affect_attack,
-            Parameter::Defense => |state| state.affect_defense,
-            Parameter::Spirit => |state| state.affect_spirit,
-            Parameter::Agility => |state| state.affect_agility,
-            Parameter::MaxHp | Parameter::MaxSp => |_| false,
-        };
-        let value = clamp(value, 1, env.max_stat_battle_value());
-        let mut half = false;
-        let mut double = false;
-        for (state, turns) in env.db.states.iter().zip(&self.data.status) {
-            if *turns > 0 && affects(state) {
-                half |= state.affect_type == State::AFFECT_TYPE_HALF;
-                double |= state.affect_type == State::AFFECT_TYPE_DOUBLE;
-            }
-        }
-        // Not limited again, as in RPG_RT
-        match (double, half) {
-            (true, false) => value.saturating_mul(2),
-            (false, true) => (value / 2).max(1),
-            _ => value,
-        }
-    }
-
-    fn adjusted(&self, env: &Env, parameter: Parameter) -> i32 {
-        self.after_states(env, parameter, self.base(env, parameter))
+        Battler::Actor(self).after_states(env, parameter, value)
     }
 
     pub fn atk(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Attack)
+        Battler::Actor(self).atk(env, Weapon::All)
     }
 
     pub fn def(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Defense)
+        Battler::Actor(self).def(env, Weapon::All)
     }
 
     pub fn spi(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Spirit)
+        Battler::Actor(self).spi(env, Weapon::All)
     }
 
     pub fn agi(&self, env: &Env) -> i32 {
-        self.adjusted(env, Parameter::Agility)
+        Battler::Actor(self).agi(env, Weapon::All)
     }
 
     pub fn set_hp(&mut self, env: &Env, hp: i32) {
-        self.data.current_hp = clamp(hp, 0, self.max_hp(env));
+        BattlerMut::Actor(self).set_hp(env, hp);
     }
 
     pub fn set_sp(&mut self, env: &Env, sp: i32) {
-        self.data.current_sp = clamp(sp, 0, self.max_sp(env));
+        BattlerMut::Actor(self).set_sp(env, sp);
     }
 
     /// Without HP, which is what RPG_RT asks instead of the state.
@@ -508,75 +528,39 @@ impl Actor {
         self.data.row == SaveActor::ROW_TYPE_BACK
     }
 
-    /// `CanAct`: no state keeps the actor from doing anything.
     pub fn can_act(&self, env: &Env) -> bool {
-        let states = self.data.status.iter().zip(&env.db.states);
-        !{ states }
-            .any(|(turns, state)| *turns > 0 && state.restriction == State::RESTRICTION_DO_NOTHING)
+        Battler::Actor(self).can_act(env)
+    }
+
+    /// `IsControllable`: the player chooses what the actor does.
+    pub fn is_controllable(&self, env: &Env) -> bool {
+        let restriction = Battler::Actor(self).significant_restriction(env);
+        restriction == State::RESTRICTION_NORMAL && !self.data.auto_battle
     }
 
     pub fn has_state(&self, state_id: i32) -> bool {
-        lcf::element(&self.data.status, state_id).is_some_and(|turns| *turns > 0)
+        Battler::Actor(self).has_state(state_id)
     }
 
     /// `ChangeHp`: the real change. `lethal` allows 0.
     pub fn change_hp(&mut self, env: &Env, hp: i32, lethal: bool) -> i32 {
-        if self.is_dead() {
-            return 0;
-        }
-        let old = self.hp();
-        let mut new = old.wrapping_add(hp);
-        if !lethal {
-            new = new.max(1);
-        }
-        self.set_hp(env, new);
-        let new = self.hp();
-        if new <= 0 {
-            self.add_state(env, State::DEATH_ID, true);
-        }
-        new - old
+        BattlerMut::Actor(self).change_hp(env, hp, lethal)
     }
 
     pub fn change_sp(&mut self, env: &Env, sp: i32) {
-        self.set_sp(env, self.sp().wrapping_add(sp));
+        BattlerMut::Actor(self).change_sp(env, sp);
     }
 
     pub fn add_state(&mut self, env: &Env, state_id: i32, allow_battle_states: bool) -> bool {
-        let permanent = self.permanent_states(env);
-        let status = &mut self.data.status;
-        let added = state::add(env, state_id, status, &permanent, allow_battle_states);
-        if added && state_id == State::DEATH_ID {
-            self.set_hp(env, 0);
-        }
-        added
-    }
-
-    /// `RemoveStates`: who loses the state of death comes back with 1 HP.
-    fn remove_states(&mut self, env: &Env, remove: impl FnOnce(&mut [i16]) -> bool) -> bool {
-        let was_dead = self.has_state(State::DEATH_ID);
-        let removed = remove(&mut self.data.status);
-        if removed && was_dead != self.has_state(State::DEATH_ID) {
-            self.set_hp(env, 1);
-        }
-        removed
+        BattlerMut::Actor(self).add_state(env, state_id, allow_battle_states)
     }
 
     pub fn remove_state(&mut self, env: &Env, state_id: i32, always_remove: bool) -> bool {
-        let ends = lcf::element(&env.db.states, state_id)
-            .is_some_and(|state| state.r#type == State::PERSISTENCE_ENDS);
-        let permanent = if always_remove && ends {
-            PermanentStates::new()
-        } else {
-            self.permanent_states(env)
-        };
-        self.remove_states(env, |states| {
-            state::remove(env, state_id, states, &permanent)
-        })
+        BattlerMut::Actor(self).remove_state(env, state_id, always_remove)
     }
 
     pub fn remove_all_states(&mut self, env: &Env) {
-        let permanent = self.permanent_states(env);
-        self.remove_states(env, |states| state::remove_all(env, states, &permanent));
+        BattlerMut::Actor(self).remove_all_states(env);
     }
 
     pub fn full_heal(&mut self, env: &Env) {
@@ -780,41 +764,27 @@ impl Actor {
 
     /// `HasHalfSpCost`: by armor.
     pub fn has_half_sp_cost(&self, env: &Env) -> bool {
-        self.equipped_items(env)
-            .any(|item| is_armor(item) && item.half_sp_cost)
+        self.armor_items(env).any(|item| item.half_sp_cost)
     }
 
     /// `CalculateSkillCost`: 0 for a skill that does not exist.
     pub fn calculate_skill_cost(&self, env: &Env, skill_id: i32) -> i32 {
-        let Some(skill) = lcf::element(&env.db.skills, skill_id) else {
-            output::warning(format_args!(
-                "CalculateSkillCost: Invalid skill ID {skill_id}"
-            ));
-            return 0;
-        };
-        algo::calc_skill_cost(env, skill, self.max_sp(env), self.has_half_sp_cost(env))
+        Battler::Actor(self).calculate_skill_cost(env, skill_id)
     }
 
     /// `CalculateSkillHpCost`
     pub fn calculate_skill_hp_cost(&self, env: &Env, skill_id: i32) -> i32 {
-        let Some(skill) = lcf::element(&env.db.skills, skill_id) else {
-            output::warning(format_args!(
-                "CalculateSkillHpCost: Invalid skill ID {skill_id}"
-            ));
-            return 0;
-        };
-        algo::calc_skill_hp_cost(env, skill, self.max_hp(env))
+        Battler::Actor(self).calculate_skill_hp_cost(env, skill_id)
     }
 
-    /// `GetAttributeRate` outside of a battle: the rank from 0 (A) to 4 (E), one worse or
-    /// better with armor that has the attribute.
-    pub fn attribute_rate(&self, env: &Env, attribute_id: i32) -> i32 {
+    /// `GetBaseAttributeRate`: the rank from 0 (A) to 4 (E), one worse or better with armor that
+    /// has the attribute.
+    pub(super) fn base_attribute_rate(&self, env: &Env, attribute_id: i32) -> i32 {
         let ranks = self.db_actor(env).map(|actor| &actor.attribute_ranks);
         let rank = ranks.and_then(|ranks| lcf::element(ranks, attribute_id));
-        let index = usize::try_from(attribute_id - 1).unwrap_or(usize::MAX);
         let boost = self
-            .equipped_items(env)
-            .any(|item| is_armor(item) && item.attribute_set.get(index) == Some(&true));
+            .armor_items(env)
+            .any(|item| lcf::element(&item.attribute_set, attribute_id) == Some(&true));
         clamp(
             rank.map_or(2, |rank| i32::from(*rank)) + i32::from(boost),
             0,
@@ -822,13 +792,122 @@ impl Actor {
         )
     }
 
+    /// `GetStateProbability`: percent. The best armor against the state counts.
+    pub(super) fn state_probability(&self, env: &Env, state_id: i32) -> i32 {
+        let ranks = self.db_actor(env).map(|actor| &actor.state_ranks);
+        let rank = ranks.and_then(|ranks| lcf::element(ranks, state_id));
+        let rank = rank.map_or(2, |rank| i32::from(*rank));
+        let protects = |item: &&Item| {
+            !(env.is_rpg2k3() && item.reverse_state_effect)
+                && lcf::element(&item.state_set, state_id) == Some(&true)
+        };
+        let armor = self.armor_items(env).filter(protects);
+        let factor = armor.map(|item| 100i32.wrapping_sub(item.state_chance));
+        let factor = factor.fold(100, i32::min);
+        state::state_rate(env, state_id, rank).wrapping_mul(factor) / 100
+    }
+
+    /// `GetHitChance`: that of the better weapon
+    pub(super) fn hit_chance(&self, env: &Env, weapon: Weapon) -> i32 {
+        let hit = self.weapon_items(env, weapon).map(|item| item.hit).max();
+        hit.unwrap_or_else(|| match self.db_actor(env) {
+            Some(db) if db.easyrpg_unarmed_hit != -1 => db.easyrpg_unarmed_hit,
+            _ => 90,
+        })
+    }
+
+    /// `GetCriticalHitChance`
+    pub(super) fn critical_hit_chance(&self, env: &Env, weapon: Weapon) -> f32 {
+        let chance = match self.db_actor(env) {
+            Some(db) if db.critical_hit => 1.0 / db.critical_hit_chance as f32,
+            _ => 0.0,
+        };
+        let bonuses = self.weapon_items(env, weapon).map(|item| item.critical_hit);
+        chance + bonuses.fold(0, i32::max) as f32 / 100.0
+    }
+
+    /// `GetNumberOfAttacks`
+    pub(super) fn number_of_attacks(&self, env: &Env, weapon: Weapon) -> i32 {
+        let strikes_twice = self.db_actor(env).is_some_and(|db| db.easyrpg_dual_attack);
+        if self.is_unarmed(env) && strikes_twice {
+            return 2;
+        }
+        let hits = |item| algo::number_of_attacks(env, self.data.id, item);
+        self.weapon_items(env, weapon).map(hits).fold(1, i32::max)
+    }
+
+    /// `HasAttackAll`
+    pub(super) fn has_attack_all(&self, env: &Env, weapon: Weapon) -> bool {
+        if self.is_unarmed(env) {
+            return self.db_actor(env).is_some_and(|db| db.easyrpg_attack_all);
+        }
+        self.weapon_items(env, weapon).any(|item| item.attack_all)
+    }
+
+    /// `AttackIgnoresEvasion`
+    pub(super) fn attack_ignores_evasion(&self, env: &Env, weapon: Weapon) -> bool {
+        if self.is_unarmed(env) {
+            return { self.db_actor(env) }.is_some_and(|db| db.easyrpg_ignore_evasion);
+        }
+        { self.weapon_items(env, weapon) }.any(|item| item.ignore_evasion)
+    }
+
+    /// `PreventsCritical`: by itself or by armor
+    pub(super) fn prevents_critical(&self, env: &Env) -> bool {
+        { self.db_actor(env) }.is_some_and(|db| db.easyrpg_prevent_critical)
+            || self.armor_items(env).any(|item| item.prevent_critical)
+    }
+
+    /// `HasPhysicalEvasionUp`
+    pub(super) fn has_physical_evasion_up(&self, env: &Env) -> bool {
+        self.db_actor(env)
+            .is_some_and(|db| db.easyrpg_raise_evasion)
+            || self.armor_items(env).any(|item| item.raise_evasion)
+    }
+
+    /// `CalculateWeaponSpCost`
+    pub(super) fn weapon_sp_cost(&self, env: &Env, weapon: Weapon) -> i32 {
+        let costs = self.weapon_items(env, weapon).map(|item| item.sp_cost);
+        let cost = costs.fold(0, i32::wrapping_add);
+        if self.has_half_sp_cost(env) {
+            cost.wrapping_add(1) / 2
+        } else {
+            cost
+        }
+    }
+
+    /// `GetBattleAnimationId`
+    pub(super) fn battle_animation_id(&self, env: &Env) -> i32 {
+        if env.is_rpg2k() {
+            return 0;
+        }
+        let mut id = self.data.battler_animation;
+        if id <= 0 {
+            // That of the class only counts if an event has set the class
+            id = if let Some(class) = self.changed_class(env) {
+                class.battler_animation
+            } else {
+                let id = self.db_actor(env).map_or(0, |db| db.battler_animation);
+                let Some(animation) = lcf::element(&env.db.battleranimations, id) else {
+                    output::warning(format_args!(
+                        "Actor {}: Invalid battle animation ID {id}",
+                        self.data.id
+                    ));
+                    return 0;
+                };
+                animation.id
+            };
+        }
+        // A missing number stands for the first one
+        if id == 0 { 1 } else { id }
+    }
+
     /// The weapons have all physical attributes that the skill has, or it needs none.
-    fn has_weapons_for(&self, env: &Env, skill: &Skill) -> bool {
+    pub(super) fn has_weapons_for(&self, env: &Env, skill: &Skill) -> bool {
         if skill.affect_attr_defence {
             return true;
         }
-        let weapons = [Item::TYPE_WEAPON, Item::TYPE_WEAPON + 1]
-            .map(|slot| self.equipment_of_type(env, slot, Item::TYPE_WEAPON));
+        let weapons = [self.weapon(env), self.second_weapon(env)];
         let attributes = skill.attribute_effects.iter().zip(&env.db.attributes);
         (0..).zip(attributes).all(|(index, (set, attribute))| {
             let is_needed = *set && attribute.r#type == lcf::Attribute::TYPE_PHYSICAL;
@@ -839,8 +918,7 @@ impl Actor {
 
     /// `PreventsTerrainDamage`: by armor.
     pub fn prevents_terrain_damage(&self, env: &Env) -> bool {
-        self.equipped_items(env)
-            .any(|item| is_armor(item) && item.no_terrain_damage)
+        self.armor_items(env).any(|item| item.no_terrain_damage)
     }
 
     /// At most [`LEVELS`]: every level has its experience in a list, and the time to make it
@@ -1110,86 +1188,50 @@ impl Actor {
 
 /// `Game_Actor::IsSkillUsable`: whether the actor can use it now. Also with what it costs.
 pub fn is_skill_usable(game: &Game, actor_id: i32, skill_id: i32) -> bool {
+    let actor = game.actors.get(actor_id);
+    actor
+        .and_then(|actor| Battler::Actor(actor).can_use_skill(&game.env, skill_id))
+        .is_some_and(|skill| algo::is_skill_usable(game, skill, true))
+}
+
+/// The part of `UseItem` that only actors have: books and what raises values. `None` for other
+/// items and for the dead
+pub(super) fn use_permanent_item(game: &mut Game, actor_id: i32, item: &Item) -> Option<bool> {
     let env = &game.env;
-    let Some(actor) = game.actors.get(actor_id) else {
-        return false;
-    };
-    let Some(skill) = lcf::element(&env.db.skills, skill_id) else {
-        output::warning(format_args!("IsSkillUsable: Invalid skill ID {skill_id}"));
-        return false;
-    };
-    if !actor.has_weapons_for(env, skill)
-        || actor.calculate_skill_cost(env, skill_id) > actor.sp()
-        || actor.calculate_skill_hp_cost(env, skill_id) >= actor.hp()
-    {
-        return false;
+    let actor = { game.actors.get_mut(actor_id) }.filter(|actor| !actor.is_dead())?;
+    if item.r#type == Item::TYPE_BOOK {
+        return Some(learn_skill(game, actor_id, item.skill_id, None));
     }
-    let is_forbidden = { actor.data.status.iter().zip(&env.db.states) }.any(|(turns, state)| {
-        let restricts_skill = state.restrict_skill
-            && skill.physical_rate >= state.restrict_skill_level
-            && !skill.easyrpg_ignore_restrict_skill;
-        let restricts_magic = state.restrict_magic
-            && skill.magical_rate >= state.restrict_magic_level
-            && !skill.easyrpg_ignore_restrict_magic;
-        *turns > 0 && (restricts_skill || restricts_magic)
-    });
-    !is_forbidden && algo::is_skill_usable(game, skill, true)
+    if item.r#type != Item::TYPE_MATERIAL {
+        return None;
+    }
+    use Parameter as P;
+    let points = [
+        (P::MaxHp, item.max_hp_points),
+        (P::MaxSp, item.max_sp_points),
+        (P::Attack, item.atk_points2),
+        (P::Defense, item.def_points2),
+        (P::Agility, item.agi_points2),
+        (P::Spirit, item.spi_points2),
+    ];
+    for (parameter, points) in points {
+        let value = actor.base(env, parameter).wrapping_add(points);
+        actor.set_base(env, parameter, value);
+    }
+    Some(true)
 }
 
 /// `Game_Actor::UseItem`: what the item does to one actor. `source_id` is who invokes the
 /// skill of the item. False if it did nothing.
 pub fn use_item(game: &mut Game, actor_id: i32, item_id: i32, source_id: i32) -> bool {
-    let db = game.env.db.clone();
-    let Some(item) = lcf::element(&db.items, item_id) else {
-        output::warning(format_args!("UseItem: Can't use invalid item {item_id}"));
-        return false;
-    };
-    let env = &game.env;
-    let Some(actor) = game.actors.get_mut(actor_id) else {
-        return false;
-    };
-    if !actor.is_dead() {
-        if item.r#type == Item::TYPE_BOOK {
-            return learn_skill(game, actor_id, item.skill_id, None);
-        }
-        if item.r#type == Item::TYPE_MATERIAL {
-            use Parameter as P;
-            let points = [
-                (P::MaxHp, item.max_hp_points),
-                (P::MaxSp, item.max_sp_points),
-                (P::Attack, item.atk_points2),
-                (P::Defense, item.def_points2),
-                (P::Agility, item.agi_points2),
-                (P::Spirit, item.spi_points2),
-            ];
-            for (parameter, points) in points {
-                let value = actor.base(env, parameter).wrapping_add(points);
-                actor.set_base(env, parameter, value);
-            }
-            return true;
-        }
-    }
-    if item.r#type == Item::TYPE_MEDICINE {
-        return actor.use_medicine(env, item);
-    }
-    if item.r#type == Item::TYPE_SWITCH {
-        return true;
-    }
-    let is_equipment = item.r#type == Item::TYPE_WEAPON || is_armor(item);
-    if item.r#type != Item::TYPE_SPECIAL && !(item.use_skill && is_equipment) {
+    if game.actors.get(actor_id).is_none() || game.actors.get(source_id).is_none() {
         return false;
     }
-    if lcf::element(&db.skills, item.skill_id).is_none() {
-        output::warning(format_args!(
-            "UseItem: Can't use item {} skill with invalid ID {}",
-            item.id, item.skill_id
-        ));
-        return false;
-    }
-    use_skill(game, actor_id, item.skill_id, source_id)
+    let (id, source) = (BattlerId::Actor(actor_id), BattlerId::Actor(source_id));
+    battler::use_item(game, id, item_id, source)
 }
 
-/// `Game_Battler::UseSkill` outside of a battle, on one actor. It pays nothing, see
+/// `Game_Battler::UseSkill` on one actor. It pays nothing, see
 /// [`party::use_skill`](super::party::use_skill). False if it did nothing.
 pub fn use_skill(game: &mut Game, actor_id: i32, skill_id: i32, source_id: i32) -> bool {
     let db = game.env.db.clone();
@@ -1199,128 +1241,11 @@ pub fn use_skill(game: &mut Game, actor_id: i32, skill_id: i32, source_id: i32) 
         ));
         return false;
     };
-    if algo::is_normal_or_subskill(skill) {
-        return heal_with_skill(game, actor_id, skill, source_id);
-    }
-    match skill.r#type {
-        Skill::TYPE_TELEPORT | Skill::TYPE_ESCAPE => {
-            system::se_play(game, &skill.sound_effect, false);
-            true
-        }
-        Skill::TYPE_SWITCH => {
-            system::se_play(game, &skill.sound_effect, false);
-            game.switches.set(skill.switch_id, true);
-            true
-        }
-        _ => false,
-    }
-}
-
-/// The part of `UseSkill` for normal skills: they only heal outside of battles.
-fn heal_with_skill(game: &mut Game, actor_id: i32, skill: &Skill, source_id: i32) -> bool {
-    let for_party = [Skill::SCOPE_ALLY, Skill::SCOPE_PARTY, Skill::SCOPE_SELF];
-    if !for_party.contains(&skill.scope) {
+    if game.actors.get(actor_id).is_none() || game.actors.get(source_id).is_none() {
         return false;
     }
-    let Game {
-        actors, env, rand, ..
-    } = game;
-    let (Some(source), Some(target)) = (actors.get(source_id), actors.get(actor_id)) else {
-        return false;
-    };
-    let effect = algo::calc_skill_effect(env, rand, source, target, skill);
-    let Some(actor) = actors.get_mut(actor_id) else {
-        return false;
-    };
-    // Negative attributes do damage, which cannot kill
-    let is_damage = effect < 0;
-    let effect = effect.saturating_abs();
-
-    let mut was_used = false;
-    let mut revived = 0;
-    let mut cures_hp_percentage = false;
-    let state_ids = (1..=env.db.states.len() as i32).zip(&skill.state_effects);
-    for (state_id, _) in state_ids.filter(|(_, set)| **set) {
-        if skill.reverse_state_effect {
-            was_used |= !actor.has_state(state_id);
-            actor.add_state(env, state_id, true);
-            continue;
-        }
-        if state_id == State::DEATH_ID && actor.is_dead() {
-            revived = 1;
-        }
-        was_used |= actor.has_state(state_id);
-        actor.remove_state(env, state_id, false);
-        // Who is revived by a skill without HP gets a share of them
-        if state_id == State::DEATH_ID && !skill.affect_hp && revived > 0 {
-            cures_hp_percentage = true;
-        }
-    }
-    if effect <= 0 {
-        return was_used;
-    }
-    if !is_damage {
-        if skill.affect_hp && actor.hp() != actor.max_hp(env) && !actor.is_dead() {
-            was_used = true;
-            actor.change_hp(env, effect - revived, false);
-        } else if cures_hp_percentage {
-            was_used = true;
-            let points = actor.max_hp(env).wrapping_mul(effect) / 100;
-            actor.change_hp(env, points - revived, false);
-        }
-        if skill.affect_sp && actor.sp() != actor.max_sp(env) && !actor.is_dead() {
-            was_used = true;
-            actor.change_sp(env, effect);
-        }
-    } else {
-        if skill.affect_hp && !actor.is_dead() {
-            was_used = true;
-            actor.change_hp(env, -effect, false);
-        }
-        if skill.affect_sp && !actor.is_dead() {
-            was_used = true;
-            actor.change_sp(env, -effect);
-        }
-    }
-    was_used
-}
-
-impl Actor {
-    /// The part of `UseItem` for medicine.
-    fn use_medicine(&mut self, env: &Env, item: &Item) -> bool {
-        let of_max =
-            |rate: i32, max: i32, points: i32| (rate.wrapping_mul(max) / 100).wrapping_add(points);
-        let hp = of_max(item.recover_hp_rate, self.max_hp(env), item.recover_hp);
-        let sp = of_max(item.recover_sp_rate, self.max_sp(env), item.recover_sp);
-        let revives = item.state_set.first() == Some(&true);
-        if self.is_dead() {
-            if !revives {
-                return false;
-            }
-        } else if item.ko_only {
-            return false;
-        }
-
-        let mut was_used = false;
-        let mut revived = 0;
-        let state_ids = (1..=env.db.states.len() as i32).zip(&item.state_set);
-        for (state_id, _) in state_ids.filter(|(_, set)| **set) {
-            was_used |= self.has_state(state_id);
-            if state_id == State::DEATH_ID && self.has_state(state_id) {
-                revived = 1;
-            }
-            self.remove_state(env, state_id, false);
-        }
-        if hp > 0 && self.hp() != self.max_hp(env) {
-            self.change_hp(env, hp - revived, false);
-            was_used = true;
-        }
-        if sp > 0 && self.sp() != self.max_sp(env) {
-            self.change_sp(env, sp);
-            was_used = true;
-        }
-        was_used
-    }
+    let (id, source) = (BattlerId::Actor(actor_id), BattlerId::Actor(source_id));
+    battler::use_skill(game, id, skill, source)
 }
 
 fn push_lines(game: &Game, message: &mut PendingMessage, lines: Lines) {
@@ -1402,9 +1327,9 @@ pub fn change_equipment(game: &mut Game, actor_id: i32, equip_type: i32, item_id
     }
 
     // With a weapon for two hands the other hand is emptied
-    let weapon = actor.equipment_of_type(env, Item::TYPE_WEAPON, Item::TYPE_WEAPON);
+    let weapon = actor.weapon(env);
     let other = actor
-        .equipment_of_type(env, Item::TYPE_SHIELD, Item::TYPE_WEAPON)
+        .second_weapon(env)
         .or_else(|| actor.equipment_of_type(env, Item::TYPE_SHIELD, Item::TYPE_SHIELD));
     let (Some(weapon), Some(other)) = (weapon, other) else {
         return;

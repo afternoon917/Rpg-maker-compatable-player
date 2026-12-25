@@ -452,7 +452,7 @@ fn starts_like_the_original() {
     }
 }
 
-/// `--battle-test` up to the battle itself, which is not ported yet
+/// `--battle-test` up to the message of the victory, as there is nobody to fight
 #[test]
 fn battle_test() {
     let mut db = database(2003);
@@ -479,7 +479,7 @@ fn battle_test() {
         })
     };
     let game = play("1");
-    assert_eq!(game.report.missing_scene, Some("Battle"));
+    assert!(game.is_battle_running());
     assert_eq!(game.party.data.party, [1]);
     assert_eq!(game.actors.get(1).unwrap().level(), 7);
     assert!(game.env.debug_flag);

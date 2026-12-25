@@ -1,14 +1,16 @@
 //! Commands for other scenes, and the branches after them.
 
-use super::BranchTarget;
 use super::command::Command;
 use super::shared::*;
+use super::{BranchTarget, SUBCOMMAND_SENTINEL};
 use crate::engine::async_op::AsyncOp;
+use crate::engine::battle::BattleResult;
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::scene::{self, ActorChoice, SceneRequest};
+use crate::engine::scene_battle::{self, BattleArgs, BattleEnd};
 use crate::engine::scene_shop::{NO_TRANSACTION, Offer, TRANSACTION};
-use crate::engine::system::{self, Bgm, Sfx};
-use crate::engine::{message, output};
+use crate::engine::system;
+use crate::engine::{map, message, output};
 use crate::lcf::{self, EventCommand};
 
 /// Which branch after a battle runs
@@ -30,29 +32,84 @@ pub fn command_enemy_encounter(game: &mut Game, id: InterpreterId, com: &Command
             .set_subcommand_index(com.indent, VICTORY);
         return true;
     }
-    // M5: the terms of the battle (background, formation, first strike, ...) and the
-    // continuation that chooses the branch
-    if !(0..=2).contains(&com.param(2)) {
-        return false;
+    let mut args = BattleArgs {
+        troop_id,
+        ..Default::default()
+    };
+    match com.param(2) {
+        0 => map::setup_battle(game, &mut args),
+        1 => {
+            args.background = com.string.to_owned();
+            if game.env.is_rpg2k3() {
+                args.formation = com.param(7);
+            }
+        }
+        2 => args.terrain_id = com.param(8),
+        _ => return false,
     }
+    match com.param(3) {
+        0 => args.allow_escape = false,
+        // Ends the event
+        1 => game.interpreter_mut(id).state.abort_on_escape = true,
+        // The handler for escapes
+        _ => {}
+    }
+    args.first_strike = com.param(5) != 0;
+    if game.env.is_rpg2k3() {
+        args.condition = com.param(6);
+    }
+    args.on_battle_end = BattleEnd::Event {
+        branch: BranchTarget {
+            interpreter: game.interpreter_key(id),
+            indent: com.indent,
+        },
+        has_defeat_handler: com.param(4) != 0,
+    };
+
+    let request = scene_battle::create(game, args);
+    // The result chooses the branch after the battle
+    let is_ported = request.is_ported(&game.env);
+    scene::set_requested_scene(game, request);
+    let is_skipped = !is_ported && game.start.skip_missing_scenes;
     let interpreter = game.interpreter_mut(id);
-    if com.param(3) == 1 {
-        interpreter.state.abort_on_escape = true;
+    interpreter.go_behind_command();
+    match is_skipped {
+        true => interpreter.set_subcommand_index(com.indent, VICTORY),
+        false => interpreter.reserve_subcommand_index(com.indent),
     }
-    request_battle(game);
-    game.interpreter_mut(id).go_behind_command();
-    reserve_result(game, id, com.indent, VICTORY);
     false
 }
 
-/// Makes the place for the result of a scene, which chooses the branch after it. `skipped` is
-/// the result if the scene is not ported and left at once.
-fn reserve_result(game: &mut Game, id: InterpreterId, indent: i32, skipped: u8) {
-    let is_skipped = game.start.skip_missing_scenes;
-    let interpreter = game.interpreter_mut(id);
-    match is_skipped {
-        true => interpreter.set_subcommand_index(indent, skipped),
-        false => interpreter.reserve_subcommand_index(indent),
+/// The end of a battle of `Enemy encounter`: the function that the command leaves for it.
+pub fn on_battle_end(
+    game: &mut Game,
+    branch: BranchTarget,
+    has_defeat_handler: bool,
+    result: BattleResult,
+) {
+    let id = game.find_interpreter(branch.interpreter);
+    let option = match result {
+        BattleResult::Victory => VICTORY,
+        BattleResult::Escape => {
+            if let Some(id) = id
+                && game.interpreter(id).state.abort_on_escape
+            {
+                game.interpreter_mut(id).end_event_processing();
+                return;
+            }
+            ESCAPE
+        }
+        BattleResult::Defeat => {
+            if !has_defeat_handler {
+                scene::push(game, SceneRequest::Gameover);
+            }
+            DEFEAT
+        }
+        BattleResult::Abort => SUBCOMMAND_SENTINEL,
+    };
+    if let Some(id) = id {
+        game.interpreter_mut(id)
+            .set_subcommand_index(branch.indent, option);
     }
 }
 
@@ -282,18 +339,6 @@ pub fn command_open_video_options(game: &mut Game, id: InterpreterId, _com: &Com
     false
 }
 
-/// Asks for a battle. The constructor of `Scene_Battle` already does this much, also when the
-/// battle never starts.
-pub fn request_battle(game: &mut Game) {
-    system::clear_message_face(game);
-    let data = &mut game.system.data;
-    data.before_battle_music.clone_from(&data.current_music);
-    system::se_play_system(game, Sfx::BeginBattle);
-    let music = game.system.system_bgm(&game.env, Bgm::Battle).clone();
-    system::bgm_play(game, &music);
-    scene::set_requested_scene(game, SceneRequest::Battle);
-}
-
 /// `RequestMainMenuScene` without a subscreen, also for the menu key of the player. False if
 /// no scene was requested.
 pub fn request_main_menu(game: &mut Game) -> bool {
@@ -382,4 +427,54 @@ fn request_menu_scene(
 fn request_scene(game: &mut Game, id: InterpreterId, request: SceneRequest) {
     scene::set_requested_scene(game, request);
     game.interpreter_mut(id).go_behind_command();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::command_list::CommandList;
+    use crate::engine::interpreter::{EventType, ExecutionType, push};
+    use crate::engine::scene::SceneKind;
+    use crate::engine::testing;
+
+    const ID: InterpreterId = InterpreterId::Foreground;
+
+    fn after(result: BattleResult, abort_on_escape: bool, has_defeat_handler: bool) -> Game {
+        let mut game = testing::game(Vec::new());
+        let commands = CommandList::new(vec![testing::wait(0), testing::wait(0)]);
+        let source = (ExecutionType::Action, EventType::MapEvent);
+        push(&mut game, ID, source, commands, 0, 0);
+        game.interpreter_mut(ID).state.abort_on_escape = abort_on_escape;
+        let branch = BranchTarget {
+            interpreter: game.interpreter_key(ID),
+            indent: 0,
+        };
+        on_battle_end(&mut game, branch, has_defeat_handler, result);
+        game
+    }
+
+    #[test]
+    fn the_result_of_a_battle_chooses_the_branch() {
+        for (result, option) in [
+            (BattleResult::Victory, VICTORY),
+            (BattleResult::Escape, ESCAPE),
+            (BattleResult::Defeat, DEFEAT),
+            (BattleResult::Abort, SUBCOMMAND_SENTINEL),
+        ] {
+            let game = after(result, false, true);
+            assert_eq!(game.map.foreground.subcommand_index(0), option);
+            assert!(!game.scenes.has_requested_scene());
+            assert!(!game.scenes.contains(SceneKind::Gameover));
+        }
+    }
+
+    #[test]
+    fn an_escape_can_end_the_event_and_a_defeat_the_game() {
+        let game = after(BattleResult::Escape, true, false);
+        assert_eq!(game.map.foreground.index(), 2);
+        assert_eq!(game.map.foreground.subcommand_index(0), SUBCOMMAND_SENTINEL);
+        let game = after(BattleResult::Defeat, false, false);
+        assert!(game.scenes.contains(SceneKind::Gameover));
+        assert_eq!(game.map.foreground.subcommand_index(0), DEFEAT);
+    }
 }

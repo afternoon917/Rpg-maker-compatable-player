@@ -19,6 +19,7 @@ int FilesMain(int argc, char** argv);
 int OpsMain(int argc, char** argv);
 int ExeMain(int argc, char** argv);
 int SoundMain(int argc, char** argv);
+int RulesMain(int argc, char** argv);
 
 // 64 bit FNV-1a, the same as `easyrpg::probe::fnv1a` in the Rust port.
 inline uint64_t Fnv1a(const void* data, size_t size, uint64_t hash = 0xcbf29ce484222325ull) {

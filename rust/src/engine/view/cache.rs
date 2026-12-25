@@ -413,8 +413,8 @@ pub fn faceset(game: &Game, name: &str) -> Rc<Bitmap> {
     load_default(game, Material::Faceset, name)
 }
 
-pub fn frame(game: &Game, name: &str) -> Rc<Bitmap> {
-    load_default(game, Material::Frame, name)
+pub fn frame(game: &Game, name: &str, transparent: bool) -> Rc<Bitmap> {
+    load(game, Material::Frame, name, transparent, Flags::default())
 }
 
 pub fn game_over(game: &Game, name: &str) -> Rc<Bitmap> {

@@ -1,6 +1,6 @@
 //! Messages as events see them: `src/game_message.cpp`. The window is in `window_message`.
 //!
-//! The window belongs to the scene of the map and is updated by `map::update`. An
+//! The window belongs to the scene of the map or of the battle, which updates it. An
 //! interpreter puts a [`PendingMessage`] into it and then waits until the window is free
 //! again; the answer to a choice comes back through a [`ChoiceContinuation`].
 //!
@@ -16,8 +16,24 @@ const MAX_RECURSION: i32 = 8;
 
 #[derive(Default)]
 pub struct Message {
-    /// `None` until a map scene starts. Then every message is refused.
+    /// `None` until a map scene or a battle starts. Then every message is refused.
     pub window: Option<WindowMessage>,
+    /// While there is a battle: that of the map, if there is one
+    map_window: Option<Option<WindowMessage>>,
+}
+
+impl Message {
+    /// `SetWindow` at the start of a battle, which has its own one
+    pub fn enter_battle(&mut self, window: WindowMessage) {
+        self.map_window = Some(self.window.replace(window));
+    }
+
+    /// The scene of the battle is gone. Does nothing without one.
+    pub fn leave_battle(&mut self) {
+        if let Some(window) = self.map_window.take() {
+            self.window = window;
+        }
+    }
 }
 
 /// `Game_Message::Update`; the operation can come from a choice (the inn).

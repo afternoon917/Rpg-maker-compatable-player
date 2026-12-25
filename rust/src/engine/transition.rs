@@ -7,7 +7,7 @@ use super::game::{CharId, Game};
 use super::rand::Rand;
 use super::scene::SceneKind;
 use super::view::transition::{BLOCK, Blocks, TransitionImages};
-use super::view::{self, spriteset_map};
+use super::view::{self, spriteset_battle, spriteset_map};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
 
@@ -330,9 +330,11 @@ pub fn update(game: &mut Game) {
     }
     let is_first = !std::mem::replace(&mut game.transition.started, true);
     if game.transition.kind != Type::None && is_first {
-        if game.scenes.shown == SceneKind::Map {
-            // `UpdateGraphics` of the scene
-            spriteset_map::update(game);
+        // `UpdateGraphics` of the scene
+        match game.scenes.shown {
+            SceneKind::Map => spriteset_map::update(game),
+            SceneKind::Battle => spriteset_battle::update(game),
+            _ => {}
         }
         let (width, height) = (game.env.screen_width, game.env.screen_height);
         let scene = view::draw_scene(game);

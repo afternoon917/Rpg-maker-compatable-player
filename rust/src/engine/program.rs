@@ -7,6 +7,7 @@ use super::game::Game;
 use super::input::{self, Button};
 use super::map::Map;
 use super::scene::{self, SceneEntry, SceneKind, SceneRequest};
+use super::scene_battle::{self, BattleArgs};
 use super::variables::Op;
 use super::view::list;
 use super::view::{self, message_overlay, quit_window};
@@ -270,11 +271,17 @@ pub fn setup_new_game(game: &mut Game) {
     scene::push(game, SceneRequest::Map { from_save_id: 0 });
 }
 
-/// `Player::SetupBattleTest`: a battle with the party of the database for it. What the scene
-/// needs to know besides comes in M5.
+/// `Player::SetupBattleTest`: a battle with the party of the database for it
 pub fn setup_battle_test(game: &mut Game, test: &BattleTest) {
     let background = &game.env.db.system.battletest_background;
     let troop_id = test.troop_id;
+    let mut args = BattleArgs {
+        troop_id,
+        background: background.clone(),
+        // 2000 does not ask for it
+        terrain_id: 1,
+        ..Default::default()
+    };
     if game.env.is_rpg2k3() {
         let (formation, condition) = (test.formation, test.condition);
         let terrain_id = match formation {
@@ -285,6 +292,12 @@ pub fn setup_battle_test(game: &mut Game, test: &BattleTest) {
             "BattleTest Mode 2k3 troop=({troop_id}) background=({background}) \
              formation=({formation}) condition=({condition}) terrain=({terrain_id})"
         ));
+        args = BattleArgs {
+            formation,
+            condition,
+            terrain_id,
+            ..args
+        };
     } else {
         output::debug(format_args!(
             "BattleTest Mode 2k troop=({troop_id}) background=({background})"
@@ -298,7 +311,8 @@ pub fn setup_battle_test(game: &mut Game, test: &BattleTest) {
     }
     setup_test_party(game);
     game.env.debug_flag = true;
-    scene::push(game, SceneRequest::Battle);
+    let request = scene_battle::create(game, args);
+    scene::push(game, request);
 }
 
 /// `Game_Party::SetupBattleTest`

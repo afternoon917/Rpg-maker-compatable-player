@@ -4,7 +4,8 @@ use super::actors::{self, Actor};
 use super::algo;
 use super::env::{Env, FPS};
 use super::game::Game;
-use super::{output, player};
+use super::scene::SceneKind;
+use super::{output, player, scene_battle_2k3};
 use crate::lcf::{self, Item, SaveInventory, Skill, State};
 
 #[derive(Default)]
@@ -358,6 +359,7 @@ pub fn add_actor(game: &mut Game, actor_id: i32) {
     }
     game.party.data.party.push(actor_id as i16);
     player::reset_graphic(game);
+    on_party_changed(game, actor_id, true);
 }
 
 pub fn remove_actor(game: &mut Game, actor_id: i32) {
@@ -367,6 +369,17 @@ pub fn remove_actor(game: &mut Game, actor_id: i32) {
     };
     party.remove(index);
     player::reset_graphic(game);
+    if game.actors.get(actor_id).is_some() {
+        on_party_changed(game, actor_id, false);
+    }
+}
+
+/// `OnPartyChanged` of a battle, also with another scene above it. Only the one of 2003 does
+/// something.
+fn on_party_changed(game: &mut Game, actor_id: i32, added: bool) {
+    if game.scenes.contains(SceneKind::Battle) && !game.env.has_rpg2k_battle_system() {
+        scene_battle_2k3::on_party_changed(game, actor_id, added);
+    }
 }
 
 /// `GetEquippedItemCount`: by the members of the party.
@@ -392,6 +405,30 @@ pub fn is_any_active(game: &mut Game) -> bool {
     }
     game.rand.number(0, active - 1);
     true
+}
+
+/// `GetFatigue`: how worn out the party is, from 0 to 100. A third of it is the SP.
+pub fn fatigue(game: &Game) -> i32 {
+    let mut members = (game.party.actor_ids())
+        .filter_map(|id| game.actors.get(id))
+        .peekable();
+    if members.peek().is_none() {
+        return 0;
+    }
+    let (mut hp, mut total_hp, mut sp, mut total_sp) = (0i32, 0i32, 0i32, 0i32);
+    for actor in members {
+        hp = hp.wrapping_add(actor.hp());
+        total_hp = total_hp.wrapping_add(actor.max_hp(&game.env));
+        sp = sp.wrapping_add(actor.sp());
+        total_sp = total_sp.wrapping_add(actor.max_sp(&game.env));
+    }
+    if total_sp == 0 {
+        total_sp = 1;
+    }
+    let part =
+        (f64::from(hp) / f64::from(total_hp) * 2.0 + f64::from(sp) / f64::from(total_sp)) / 3.0;
+    // `lrint`
+    100i32.wrapping_sub((100.0 * part).round_ties_even() as i32)
 }
 
 pub fn inc_steps(game: &mut Game) {
@@ -528,4 +565,33 @@ pub fn setup_from_save(game: &mut Game, save: SaveInventory) {
     *ids = items.iter().map(|item| item.0).collect();
     *counts = items.iter().map(|item| item.1).collect();
     *usage = items.iter().map(|item| item.2).collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::testing;
+
+    #[test]
+    fn fatigue_is_two_thirds_of_the_hit_points_and_one_of_the_sp() {
+        let mut database = testing::database();
+        database.actors = vec![lcf::Actor {
+            id: 1,
+            ..Default::default()
+        }];
+        let mut game = testing::game_with(database, testing::map_with(Vec::new()));
+        game.party.data.party.clear();
+        assert_eq!(fatigue(&game), 0);
+        game.party.data.party = vec![1];
+        let env = &game.env;
+        let actor = game.actors.get_mut(1).unwrap();
+        let (max_hp, max_sp) = (actor.max_hp(env), actor.max_sp(env));
+        actor.data.current_hp = max_hp;
+        actor.data.current_sp = max_sp;
+        // Without SP to have, the SP count as none
+        assert_eq!(fatigue(&game), if max_sp == 0 { 33 } else { 0 });
+        game.actors.get_mut(1).unwrap().data.current_hp = 0;
+        game.actors.get_mut(1).unwrap().data.current_sp = 0;
+        assert_eq!(fatigue(&game), 100);
+    }
 }

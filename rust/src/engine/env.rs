@@ -163,6 +163,8 @@ pub struct Env {
     /// Character before the letter of a command in texts: `\`, `¥` or `₩`
     pub escape_char: char,
     pub debug_flag: bool,
+    /// `Game_Battle::IsBattleRunning()`. Here because many rules ask for it.
+    pub is_battle_running: bool,
     pub screen_width: i32,
     pub screen_height: i32,
     /// `RPG_RT.ini` names a size. The player cannot choose another one then.
@@ -195,6 +197,7 @@ impl Env {
             has_language_folder: false,
             escape_char: '\\',
             debug_flag: false,
+            is_battle_running: false,
             screen_width: SCREEN_SIZE.0,
             screen_height: SCREEN_SIZE.1,
             has_custom_resolution: false,

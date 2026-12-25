@@ -6,6 +6,7 @@ pub mod files;
 pub mod lcf;
 pub mod ops;
 pub mod play;
+pub mod rules;
 pub mod sound;
 pub mod text;
 

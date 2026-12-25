@@ -226,12 +226,14 @@ fn read_args(settings: &mut PlayerSettings, args: &[String]) -> Option<String> {
             choose_arg(&mut video.scaling, &arg);
         } else if let Some(arg) = parser.next(&["--game-resolution"], 1) {
             choose_arg(&mut video.resolution, &arg);
-        } else if parser.next(&["--autobattle-algo"], 1).is_some()
-            || parser.next(&["--enemyai-algo"], 1).is_some()
-            || parser.next(&["--soundfont-path"], 1).is_some()
+        } else if let Some(arg) = parser.next(&["--autobattle-algo"], 1) {
+            text(&mut settings.auto_battle, &arg);
+        } else if let Some(arg) = parser.next(&["--enemyai-algo"], 1) {
+            text(&mut settings.enemy_ai, &arg);
+        } else if parser.next(&["--soundfont-path"], 1).is_some()
             || parser.next(&["--font-path"], 1).is_some()
         {
-            // Battles and fonts from files come later
+            // Fonts from files come later
         } else if let Some(arg) = parser.next(&["--music-volume"], 1) {
             number(&mut audio.music_volume, &arg, 0..=100);
         } else if let Some(arg) = parser.next(&["--sound-volume"], 1) {
@@ -445,7 +447,7 @@ mod tests {
     fn options_come_after_the_file() {
         let args = "--log-file a --log-file b.log --no-vsync --fps-limit 0 --scaling nearest \
                     --game-resolution ultrawide --stretch --show-fps x --music-volume 101 \
-                    --sound-volume 7";
+                    --sound-volume 7 --autobattle-algo attack --enemyai-algo RPG_RT+";
         let args: Vec<_> = args.split_whitespace().map(str::to_owned).collect();
         let loaded = load(Ui::Android, &args, &Storages::default());
         assert_eq!(loaded.log_file.as_deref(), Some("b.log"));
@@ -457,6 +459,8 @@ mod tests {
         assert_eq!(video.resolution.width(), 560);
         let audio = &loaded.settings.audio;
         assert_eq!((audio.music_volume, audio.sound_volume), (100, 7));
+        assert_eq!(loaded.settings.auto_battle, "attack");
+        assert_eq!(loaded.settings.enemy_ai, "RPG_RT+");
     }
 
     #[test]

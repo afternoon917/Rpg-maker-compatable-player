@@ -395,10 +395,6 @@ fn update_battle_animation(game: &mut Game) {
     }
     let is_done = animation.is_done();
     game.screen.animation = Some(animation);
-    if let Some(mut sprite) = game.view.battle_animation.take() {
-        sprite.update(game);
-        game.view.battle_animation = Some(sprite);
-    }
     // In a battle it stays for its flash and sound
     if is_done && !game.is_battle_running() {
         cancel_battle_animation(game);

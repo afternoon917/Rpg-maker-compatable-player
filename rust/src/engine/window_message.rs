@@ -137,8 +137,10 @@ fn is_transparent(game: &Game) -> bool {
 /// `Game_Message::GetRealPosition`: 0 for the top, 1 for the middle, 2 for the bottom
 fn real_position(game: &Game) -> i32 {
     if game.is_battle_running() {
-        // M5: at the top for battles of RPG Maker 2003
-        return 2;
+        return match game.env.has_rpg2k_battle_system() {
+            true => 2,
+            false => 0,
+        };
     }
     let data = &game.system.data;
     if data.message_prevent_overlap == 0 {
@@ -189,19 +191,31 @@ impl WindowMessage {
         if !self.pending_message.is_active() {
             return;
         }
-        // Long lines are only wrapped in battles: M5
         let mut lines = 0;
-        for line in &self.pending_message.texts {
+        let text = &mut self.text;
+        let mut append = |line: &str| {
             let without_end = line.strip_suffix('\x0C');
-            self.text.extend(without_end.unwrap_or(line).chars());
+            text.extend(without_end.unwrap_or(line).chars());
             // The end of a page alone is no line of its own, but counts as one.
-            if line.is_empty() || self.text.last() != Some(&'\n') {
-                self.text.push('\n');
+            if line.is_empty() || text.last() != Some(&'\n') {
+                text.push('\n');
             }
             lines += 1;
             if lines == LINES_PER_PAGE || without_end.is_some() {
-                self.text.push('\x0C');
+                text.push('\x0C');
                 lines = 0;
+            }
+        };
+        if self.pending_message.word_wrapped {
+            // The font of the game, also before the first page has one
+            let font = font::Font::current(&game.env, &game.system.data);
+            let limit = self.window.width - 24;
+            for line in &self.pending_message.texts {
+                text_draw::word_wrap(&font, line, limit, &mut append);
+            }
+        } else {
+            for line in &self.pending_message.texts {
+                append(line);
             }
         }
         if self.text.last() != Some(&'\x0C') {
@@ -651,6 +665,19 @@ pub fn create(game: &mut Game) {
     }
 }
 
+/// `Scene_Battle::CreateUi`: the window of a battle, which takes the place of that of the map
+/// until [`Message::leave_battle`](super::message::Message::leave_battle). Clears the face.
+pub fn create_in_battle(game: &mut Game) {
+    system::clear_message_face(game);
+    let mut window = WindowMessage::new(game);
+    // Where the screen of 240 lines ends, until the first page places it
+    window.window.y = game.env.menu_offset.1 + 240 - HEIGHT;
+    game.message.enter_battle(window);
+    for id in [Id::MessageWindow, Id::NumberInputWindow, Id::GoldWindow] {
+        game.view.list.add(id);
+    }
+}
+
 /// Calls a method of the window with the rest of the game.
 fn with_window<T>(
     game: &mut Game,
@@ -764,5 +791,86 @@ fn input_number(game: &mut Game, decision: bool) {
         game.variables.op(variable_id, Op::Set, number);
         game.map.set_need_refresh(true);
         interpreter::on_variable_changed(game, variable_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::testing;
+    use crate::text::Encoding;
+
+    /// The lines of `tests/wordwrap.cpp`
+    fn wrap(line: &str, limit: i32) -> Vec<String> {
+        let font = font::Font::new(Encoding::for_name("1252").unwrap(), false);
+        let mut lines = Vec::new();
+        text_draw::word_wrap(&font, line, limit, |line| lines.push(line.to_owned()));
+        lines
+    }
+
+    #[test]
+    fn words_are_wrapped_as_in_the_original() {
+        const LIMIT: i32 = 320 - 20;
+        assert!(wrap("", LIMIT).is_empty());
+        assert!(wrap("", 0).is_empty());
+        assert_eq!(wrap("a", 0), ["a"]);
+        for line in ["a", "Skeleton Attacks!", "Alex takes 300 damage!"] {
+            assert_eq!(wrap(line, LIMIT), [line]);
+        }
+        let base = "Skeleton".repeat(6);
+        let line = format!("{base}XYZ");
+        assert_eq!(wrap(&line, LIMIT), [line.as_str()]);
+        assert_eq!(wrap(&format!("{base} XYZ"), LIMIT), [base.as_str(), "XYZ"]);
+
+        let full = "0123456789".repeat(5);
+        for line in [full.clone(), format!("{full}X"), full.repeat(2)] {
+            assert_eq!(wrap(&line, LIMIT), [line.as_str()]);
+        }
+        for space in [" ", "  "] {
+            let lines = wrap(&format!("{full}{space}{full}"), LIMIT);
+            assert_eq!(lines, [full.as_str(), &full]);
+        }
+        let short = &full[..full.len() - 1];
+        assert_eq!(wrap(&format!("{short} {full}"), LIMIT), [short, &full]);
+    }
+
+    #[test]
+    fn long_lines_of_a_wrapped_message_make_new_lines_and_pages() {
+        let mut game = testing::game(Vec::new());
+        create(&mut game);
+        let word = "0123456789".repeat(4);
+        let line = [word.as_str(); 5].join(" ");
+        for (word_wrapped, expected) in [
+            (false, format!("{line}\n\x0C")),
+            (
+                true,
+                format!("{word}\n{word}\n{word}\n{word}\n\x0C{word}\n\x0C"),
+            ),
+        ] {
+            let message = PendingMessage {
+                texts: vec![line.clone()],
+                word_wrapped,
+                ..Default::default()
+            };
+            start_message_processing(&mut game, message);
+            let window = game.message.window.as_ref().unwrap();
+            assert_eq!(window.text.iter().collect::<String>(), expected);
+        }
+    }
+
+    #[test]
+    fn a_battle_has_its_own_window_at_the_top_in_2003() {
+        for (ldb_id, position) in [(2000, 2), (2003, 0)] {
+            let database = testing::database_of(ldb_id);
+            let mut game = testing::game_with(database, testing::map_with(Vec::new()));
+            create(&mut game);
+            game.message.window.as_mut().unwrap().speed = 7;
+            game.env.is_battle_running = true;
+            create_in_battle(&mut game);
+            assert_eq!(game.message.window.as_ref().unwrap().speed, 1);
+            assert_eq!(real_position(&game), position);
+            game.message.leave_battle();
+            assert_eq!(game.message.window.as_ref().unwrap().speed, 7);
+        }
     }
 }

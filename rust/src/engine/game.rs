@@ -9,6 +9,7 @@ use std::fmt;
 
 use super::actors::Actors;
 use super::audio::Audio;
+use super::battle::Battle;
 use super::env::Env;
 use super::event::Event;
 use super::input::Input;
@@ -56,6 +57,8 @@ pub enum InterpreterId {
     Event(usize),
     /// Index in `map.common_events`
     Common(usize),
+    /// `Game_Battle::GetInterpreter()`
+    Battle,
 }
 
 pub struct Game {
@@ -99,7 +102,8 @@ pub struct Game {
     pub windows: Windows,
     pub player: Player,
     pub map: Map,
-    /// The message window; the original keeps it in the map scene.
+    pub battle: Battle,
+    /// The message window; the original keeps it in the scene of the map or of the battle.
     pub message: Message,
 
     pub report: Report,
@@ -150,6 +154,7 @@ impl Game {
             windows: Windows::default(),
             player: Player::default(),
             map: Map::new(&env),
+            battle: Battle::default(),
             message: Message::default(),
             report: Report::default(),
             env,
@@ -235,6 +240,7 @@ impl Game {
             InterpreterId::Common(index) => {
                 self.map.common_events[index].interpreter.as_ref().unwrap()
             }
+            InterpreterId::Battle => &self.battle.interpreter.interpreter,
         }
     }
 
@@ -246,6 +252,7 @@ impl Game {
             InterpreterId::Common(index) => {
                 self.map.common_events[index].interpreter.as_mut().unwrap()
             }
+            InterpreterId::Battle => &mut self.battle.interpreter.interpreter,
         }
     }
 
@@ -257,6 +264,7 @@ impl Game {
             InterpreterId::Common(index) => {
                 InterpreterKey::Common(self.map.common_events[index].id)
             }
+            InterpreterId::Battle => InterpreterKey::Battle,
         }
     }
 
@@ -275,12 +283,13 @@ impl Game {
                 events[index].interpreter.as_ref()?;
                 Some(InterpreterId::Common(index))
             }
+            InterpreterKey::Battle => Some(InterpreterId::Battle),
         }
     }
 
-    /// `Game_Battle::IsBattleRunning()`. M5 answers this from the scene stack.
+    /// `Game_Battle::IsBattleRunning()`: from the start of a battle until its scene is gone.
     pub fn is_battle_running(&self) -> bool {
-        false
+        self.env.is_battle_running
     }
 }
 

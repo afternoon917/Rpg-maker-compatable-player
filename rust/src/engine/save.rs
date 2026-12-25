@@ -3,6 +3,7 @@
 
 use std::time::SystemTime;
 
+use super::battler::{self, BattlerId};
 use super::game::Game;
 use super::output;
 use super::scene::SceneKind;
@@ -197,7 +198,8 @@ pub fn trace_state(game: &Game, with_chunks: bool) -> String {
     let scene = game.scenes.current().name();
     let rng = game.rand.clone().next_u32();
     let mut line = format!(" scene={scene} rng={rng:x}");
-    if !game.scenes.contains(SceneKind::Map) {
+    // A test battle has no map
+    if !game.scenes.contains(SceneKind::Map) && !game.is_battle_running() {
         return line;
     }
     let (counter, player) = (game.system.data.frame_count, &game.player.data.base);
@@ -208,7 +210,59 @@ pub fn trace_state(game: &Game, with_chunks: bool) -> String {
             line += &format!(" {id:x}={hash:x}");
         }
     }
+    if game.is_battle_running() {
+        for id in game.party.actor_ids() {
+            line += &format!(" a{id}={}", battler_trace(game, BattlerId::Actor(id)));
+        }
+        for (index, enemy) in game.battle.enemies.iter().enumerate() {
+            let values = battler_trace(game, BattlerId::Enemy(index));
+            line += &format!(" e{}={values}/{}", index + 1, enemy.enemy_id);
+        }
+    }
     line
+}
+
+/// `TraceBattler` in `play.cpp`, which explains the values
+fn battler_trace(game: &Game, id: BattlerId) -> String {
+    let env = &game.env;
+    let battler = game.battler(id);
+    let data = battler.data();
+    let states: Vec<u8> = { battler.states().iter() }
+        .flat_map(|turns| turns.to_le_bytes())
+        .collect();
+    let attributes: String = (1..=env.db.attributes.len() as i32)
+        .map(|id| (id, battler.attribute_rate_shift(id)))
+        .filter(|(_, shift)| *shift != 0)
+        .map(|(id, shift)| format!("{id}:{shift},"))
+        .collect();
+    let action = data.algorithm.as_ref().map_or(String::new(), |action| {
+        let targets = { action.original_targets().iter() }.map(|target| {
+            let side = if target.is_enemy() { 'e' } else { 'a' };
+            format!("{side}{}", battler::party_index(game, *target))
+        });
+        let targets: String = targets.collect();
+        format!("{}{targets}", action.type_number())
+    });
+    let (x, y) = battler.display_position(env, &game.screen);
+    format!(
+        "{}/{}/{}/{}/{:x}/{}/{}{}{}/{},{},{},{}/{attributes}/{},{},{}/{x},{y}/{action}",
+        battler.hp(),
+        battler.sp(),
+        data.atb_gauge(),
+        u8::from(data.hidden),
+        fnv1a(&states) & 0xFFFF_FFFF,
+        data.battle_turn,
+        u8::from(data.defending),
+        u8::from(data.charged),
+        u8::from(data.direction_flipped),
+        data.atk_modifier,
+        data.def_modifier,
+        data.spi_modifier,
+        data.agi_modifier,
+        data.combo_command_id,
+        data.battle_combo_times(),
+        data.last_battle_action,
+    )
 }
 
 /// A number in the format of the files: 7 bits in each byte.

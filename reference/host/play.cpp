@@ -32,6 +32,7 @@
 #include "game_actor.h"
 #include "game_actors.h"
 #include "game_battle.h"
+#include "game_battlealgorithm.h"
 #include "game_enemy.h"
 #include "game_enemyparty.h"
 #include "game_interpreter_map.h"
@@ -194,27 +195,47 @@ void TraceSave() {
 	trace << std::dec;
 }
 
-void TraceBattler(const char* tag, int id, const Game_Battler& b) {
+// hp/sp/gauge/hidden/hash of the states, then what only a battle has: turn, bits (defending,
+// charged, looks to the other side), changes of atk,def,spi,agi and of attributes (id:shift),
+// combo and last command, place on the screen, kind of the chosen action with its targets.
+void TraceBattler(const char* tag, int id, Game_Battler& b) {
 	Fnv st;
 	for (int16_t v : b.GetStates()) st.Add(&v, sizeof v);
 	trace << ' ' << tag << id << '=' << b.GetHp() << '/' << b.GetSp() << '/' << b.GetAtbGauge()
 		<< '/' << b.IsHidden() << '/' << std::hex << (st.h & 0xffffffff) << std::dec;
+	trace << '/' << b.GetBattleTurn() << '/' << b.IsDefending() << b.IsCharged() << b.IsDirectionFlipped()
+		<< '/' << b.GetAtkModifier() << ',' << b.GetDefModifier() << ',' << b.GetSpiModifier() << ',' << b.GetAgiModifier() << '/';
+	for (int i = 1; i <= static_cast<int>(lcf::Data::attributes.size()); ++i) {
+		if (int shift = b.GetAttributeRateShift(i)) trace << i << ':' << shift << ',';
+	}
+	trace << '/' << b.GetBattleComboCommand() << ',' << b.GetBattleComboTimes() << ',' << b.GetLastBattleAction()
+		<< '/' << b.GetDisplayX() << ',' << b.GetDisplayY() << '/';
+	if (auto algo = b.GetBattleAlgorithm()) {
+		trace << static_cast<int>(algo->GetType());
+		for (auto* t : algo->GetOriginalTargets()) trace << (t->GetType() == Game_Battler::Type_Ally ? 'a' : 'e') << t->GetPartyIndex();
+	}
 }
 
 void TraceState(int frame) {
 	auto rng = Rand::GetRNG();
 	trace << " scene=" << (Scene::instance ? Scene::scene_names[Scene::instance->type] : "-");
 	trace << " rng=" << std::hex << rng() << std::dec;
-	if (!Main_Data::game_system || !Main_Data::game_player || !Scene::Find(Scene::Map)) return;
+	if (!Main_Data::game_system || !Main_Data::game_player) return;
+	// A test battle has no map
+	const bool in_battle = Game_Battle::IsBattleRunning();
+	if (!Scene::Find(Scene::Map) && !in_battle) return;
 
 	trace << " gf=" << Main_Data::game_system->GetFrameCounter();
 	trace << " map=" << Game_Map::GetMapId() << ':' << Main_Data::game_player->GetX() << ',' << Main_Data::game_player->GetY();
 	if (frame % state_every == 0) TraceSave();
 
-	if (Scene::instance && Scene::instance->type == Scene::Battle) {
+	if (in_battle) {
 		for (auto* a : Main_Data::game_party->GetActors()) TraceBattler("a", a->GetId(), *a);
 		int i = 0;
-		for (auto* e : Main_Data::game_enemyparty->GetEnemies()) TraceBattler("e", ++i, *e);
+		for (auto* e : Main_Data::game_enemyparty->GetEnemies()) {
+			TraceBattler("e", ++i, *e);
+			trace << '/' << e->GetId();
+		}
 	}
 }
 

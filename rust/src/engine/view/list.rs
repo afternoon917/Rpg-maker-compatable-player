@@ -1,5 +1,6 @@
 //! The order in which things are drawn: `src/drawable.h`, `drawable_list.cpp`.
 
+use crate::engine::battler::{BattlerId, Side};
 use crate::engine::game::Game;
 use crate::engine::scene::{self, SceneKind};
 
@@ -87,13 +88,30 @@ pub enum Id {
     Screen,
     Frame,
 
+    // Battles, `view.battle`
+    BattleBackground,
+    BattleTimer(usize),
+    BattleScreen,
+    /// The picture of an enemy or actor
+    Battler(BattlerId),
+    /// The pose of this actor is a battle animation.
+    PoseAnimation(i32),
+    /// What this actor holds
+    Weapon(i32),
+    /// Index in `SpritesetBattle::ranged_weapons`
+    RangedWeapon(usize),
+    /// The animation at targets of this side
+    TargetAnimation(Side),
+    FloatText(u32),
+
     // Game objects
     Weather,
+    /// On the map
     BattleAnimation,
     /// ID of the picture
     Picture(i32),
 
-    // `game.message.window`
+    // `game.message.window`, on the map and in battles
     MessageWindow,
     NumberInputWindow,
     GoldWindow,
@@ -151,6 +169,10 @@ impl List {
 
     pub fn remove_all(&mut self, is_wanted: impl Fn(Id) -> bool) {
         self.0.retain(|(_, id)| !is_wanted(*id));
+    }
+
+    pub fn contains(&self, id: Id) -> bool {
+        self.0.iter().any(|(_, other)| *other == id)
     }
 
     pub fn is_empty(&self) -> bool {

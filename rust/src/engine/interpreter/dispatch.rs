@@ -1,11 +1,11 @@
-//! The table of event commands: `ExecuteCommand` of `src/game_interpreter_map.cpp` and
-//! `src/game_interpreter.cpp`.
+//! The table of event commands: `ExecuteCommand` of `src/game_interpreter_map.cpp`,
+//! `src/game_interpreter_battle.cpp` and `src/game_interpreter.cpp`.
 
 use super::command::Command;
 use super::{
-    commands_character, commands_flow, commands_map, commands_message, commands_party,
-    commands_patch, commands_picture, commands_scene, commands_screen, commands_system,
-    commands_values, key_input,
+    commands_battle, commands_character, commands_flow, commands_map, commands_message,
+    commands_party, commands_patch, commands_picture, commands_scene, commands_screen,
+    commands_system, commands_values, key_input,
 };
 use crate::engine::game::{Game, InterpreterId};
 use crate::lcf::EventCommand;
@@ -19,11 +19,18 @@ use crate::lcf::EventCommand;
 pub type Handler = fn(&mut Game, InterpreterId, &Command) -> bool;
 
 /// The function for a command and the least number of parameters: missing ones are 0.
-/// Unknown commands do nothing.
+/// Unknown commands do nothing. Some exist only on the map or only in battles.
 #[inline]
-pub fn handler(code: i32, is_rpg2k: bool) -> Option<(Handler, usize)> {
+pub fn handler(code: i32, id: InterpreterId, is_rpg2k: bool) -> Option<(Handler, usize)> {
+    common_handler(code).or_else(|| match id {
+        InterpreterId::Battle => battle_handler(code),
+        _ => map_handler(code, is_rpg2k),
+    })
+}
+
+/// `Game_Interpreter_Map`
+fn map_handler(code: i32, is_rpg2k: bool) -> Option<(Handler, usize)> {
     let handler: (Handler, usize) = match code {
-        // Game_Interpreter_Map
         EventCommand::RECALL_TO_LOCATION => (commands_map::command_recall_to_location, 3),
         EventCommand::ENEMY_ENCOUNTER => (
             commands_scene::command_enemy_encounter,
@@ -59,7 +66,46 @@ pub fn handler(code: i32, is_rpg2k: bool) -> Option<(Handler, usize)> {
         EventCommand::EASYRPG_TRIGGER_EVENT_AT => (commands_patch::easyrpg, 4),
         EventCommand::EASYRPG_WAIT_FOR_SINGLE_MOVEMENT => (commands_patch::easyrpg, 6),
         EventCommand::EASYRPG_PATHFINDER => (commands_patch::easyrpg, 13),
-        // Game_Interpreter
+        _ => return None,
+    };
+    Some(handler)
+}
+
+/// `Game_Interpreter_Battle`
+fn battle_handler(code: i32) -> Option<(Handler, usize)> {
+    let handler: (Handler, usize) = match code {
+        EventCommand::CALL_COMMON_EVENT => (commands_battle::command_call_common_event, 1),
+        EventCommand::FORCE_FLEE => (commands_battle::command_force_flee, 3),
+        EventCommand::ENABLE_COMBO => (commands_battle::command_enable_combo, 3),
+        EventCommand::CHANGE_MONSTER_HP => (commands_battle::command_change_monster_hp, 5),
+        EventCommand::CHANGE_MONSTER_MP => (commands_battle::command_change_monster_mp, 4),
+        EventCommand::CHANGE_MONSTER_CONDITION => {
+            (commands_battle::command_change_monster_condition, 3)
+        }
+        EventCommand::SHOW_HIDDEN_MONSTER => (commands_battle::command_show_hidden_monster, 1),
+        EventCommand::CHANGE_BATTLE_BG => (commands_battle::command_change_battle_bg, 0),
+        EventCommand::SHOW_BATTLE_ANIMATION_B => {
+            (commands_battle::command_show_battle_animation, 3)
+        }
+        EventCommand::TERMINATE_BATTLE => (commands_battle::command_terminate_battle, 0),
+        EventCommand::CONDITIONAL_BRANCH_B => {
+            (commands_battle::command_conditional_branch_battle, 5)
+        }
+        EventCommand::ELSE_BRANCH_B => (commands_battle::command_else_branch_battle, 0),
+        EventCommand::END_BRANCH_B => (commands_battle::command_end_branch_battle, 0),
+        EventCommand::MANIAC_CONTROL_BATTLE => (commands_patch::maniac, 4),
+        EventCommand::MANIAC_CONTROL_ATB_GAUGE => (commands_patch::maniac, 7),
+        EventCommand::MANIAC_CHANGE_BATTLE_COMMAND_EX => (commands_patch::maniac, 2),
+        EventCommand::MANIAC_GET_BATTLE_INFO => (commands_patch::maniac, 5),
+        _ => return None,
+    };
+    Some(handler)
+}
+
+/// `Game_Interpreter`
+#[inline]
+fn common_handler(code: i32) -> Option<(Handler, usize)> {
+    let handler: (Handler, usize) = match code {
         EventCommand::SHOW_MESSAGE => (commands_message::command_show_message, 0),
         EventCommand::MESSAGE_OPTIONS => (commands_message::command_message_options, 4),
         EventCommand::CHANGE_FACE_GRAPHIC => (commands_message::command_change_face_graphic, 3),

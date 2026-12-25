@@ -94,6 +94,19 @@ impl Session {
         panic!("{scene:?} never came");
     }
 
+    /// Reads everything in a battle until it is over.
+    fn fight(&mut self) {
+        self.until(SceneKind::Battle);
+        for _ in 0..100 {
+            if self.game().scenes.current() != SceneKind::Battle {
+                return;
+            }
+            self.hold(Key::RETURN, 2);
+            self.pictures(10);
+        }
+        panic!("the battle has no end");
+    }
+
     /// Leaves the scenes until this one is back.
     fn back_to(&mut self, scene: SceneKind) {
         for _ in 0..100 {
@@ -134,8 +147,31 @@ fn recording(frames: &[(i32, &str)]) -> String {
     log
 }
 
+/// With a battle that an actor wins at once, as nobody else is there
 fn database_with_troop() -> Database {
     let mut database = testing::database();
+    database.system.ldb_id = 2003;
+    let mut actor = lcf::Actor {
+        id: 1,
+        initial_level: 1,
+        final_level: 1,
+        battler_animation: 1,
+        ..Default::default()
+    };
+    actor.parameters.maxhp = vec![10];
+    database.actors = vec![actor];
+    database.battleranimations = vec![lcf::BattlerAnimation {
+        id: 1,
+        poses: vec![Default::default(); 12],
+        ..Default::default()
+    }];
+    database.system.party = vec![1];
+    let member = lcf::TestBattler {
+        actor_id: 1,
+        level: 1,
+        ..Default::default()
+    };
+    database.system.battletest_data = vec![member];
     database.troops = vec![lcf::Troop {
         id: 1,
         ..Default::default()
@@ -554,8 +590,7 @@ fn events_go_on_after_other_scenes() {
 
 #[test]
 fn a_battle_ends_pictures() {
-    let mut database = database_with_troop();
-    database.system.ldb_id = 2003;
+    let database = database_with_troop();
     for (flags, stays) in [(1, true), (2, false)] {
         let mut picture = [0; 30];
         picture[..7].copy_from_slice(&[1, 0, 160, 120, 0, 100, 0]);
@@ -584,9 +619,7 @@ fn a_battle_ends_pictures() {
         session.pictures(50);
         let shown = row(&session);
         assert!(shown != empty);
-        while session.game().party.data.battles == 0 {
-            session.pictures(1);
-        }
+        session.fight();
         session.until(SceneKind::Map);
         let last = row(&session);
         let expected = if stays { shown } else { empty };
@@ -602,14 +635,17 @@ fn encounters_on_the_way_are_won() {
     case.tree.maps[1].encounters = vec![lcf::Encounter { id: 1, troop_id: 1 }];
     let mut session = Session::new(&case, &["--new-game"]);
     session.until(SceneKind::Map);
-    for _ in 0..20 {
-        session.hold(Key::RIGHT, 60);
-        session.hold(Key::LEFT, 60);
+    for _ in 0..8 {
+        let mut keys = [Key::RIGHT, Key::LEFT].into_iter().cycle();
+        while session.game().scenes.current() == SceneKind::Map {
+            session.hold(keys.next().unwrap(), 20);
+        }
+        session.fight();
+        session.until(SceneKind::Map);
     }
-    session.until(SceneKind::Map);
     let party = &session.game().party.data;
-    assert!(party.battles > 3 && party.battles == party.victories);
-    assert!(party.steps > 20);
+    assert_eq!([party.battles, party.victories], [8; 2]);
+    assert!(party.steps > 8);
 }
 
 #[test]
@@ -669,7 +705,12 @@ fn battle_test() {
     let database = database_with_troop();
     let case = Case::new("app-battle-test", &database, vec![map_with(vec![])]);
     let mut session = Session::new(&case, &["--battle-test", "1"]);
-    assert!(session.ends());
+    session.until(SceneKind::Battle);
+    let has_ended = (0..600).any(|number| {
+        session.app.devices.keys.set(Key::RETURN, number % 10 < 2);
+        !session.picture()
+    });
+    assert!(has_ended);
 }
 
 #[test]
