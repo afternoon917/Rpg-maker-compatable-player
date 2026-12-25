@@ -1,0 +1,62 @@
+stop
+stop
+bgm 100 100 0 50 sample/sound/odd data empty.wav
+decode 735 7
+se 60 257 48 sample/sound/loud 7.wav
+se 100 115 53 sample/sound/loud 3.wav
+decode 735 1
+pause
+decode 735 6
+resume
+se 100 366 90 sample/sound/odd mu law.wav
+se 99 100 50 sample/sound/odd mu law.wav
+se 62 10 11 sample/sound/tone 2.wav
+se 72 100 50 sample/sound/odd ms adpcm 2.wav
+se -5 100 54 sample/sound/odd ms adpcm 2.wav
+se 100 184 50 sample/sound/tone 0.wav
+se 0 100 50 sample/sound/tone 2.wav
+se 26 100 50 sample/sound/tone 4.wav
+se 73 100 100 sample/sound/tone 4.wav
+se 100 100 100 sample/sound/tone 9.wav
+se 61 249 50 sample/sound/odd ms adpcm 2.wav
+se 100 10 74 sample/sound/tone 4.wav
+se 100 100 36 sample/sound/tone 9.wav
+se 97 208 0 sample/sound/odd a law.wav
+se 88 162 50 sample/sound/tone 8.wav
+se 0 110 50 sample/sound/tone 2.wav
+se 77 400 50 sample/sound/tone 8.wav
+se 100 100 50 sample/sound/odd a law.wav
+se 100 10 56 sample/sound/tone 2.wav
+se 66 170 28 sample/sound/loud 7.wav
+se 100 100 50 sample/sound/odd mu law.wav
+se 100 100 50 sample/sound/tone 9.wav
+se 87 100 100 sample/sound/odd ms adpcm 2.wav
+se 62 10 88 sample/sound/tone 2.wav
+se 100 100 0 sample/sound/tone 8.wav
+se 35 100 50 sample/sound/tone 6.wav
+se 0 100 0 sample/sound/odd a law.wav
+se 100 51 50 sample/sound/tone 9.wav
+se 94 10 50 sample/sound/tone 8.wav
+se 100 100 50 sample/sound/odd mu law.wav
+se 100 100 38 sample/sound/loud 7.wav
+se 59 100 77 sample/sound/odd ms adpcm 2.wav
+se 0 100 50 sample/sound/loud 7.wav
+se 100 100 57 sample/sound/loud 7.wav
+se 61 100 12 sample/sound/odd data empty.wav
+se 35 100 26 sample/sound/odd ms adpcm 2.wav
+se 100 100 0 sample/sound/tone 2.wav
+se 100 10 50 sample/sound/odd mu law.wav
+se 100 100 42 sample/sound/odd float.wav
+se 60 10 50 sample/sound/odd data size huge.wav
+se 10 100 50 sample/sound/loud 7.wav
+se 100 100 50 sample/sound/tone 8.wav
+se 100 100 50 sample/sound/tone 2.wav
+se 13 100 50 sample/sound/odd ms adpcm 2.wav
+se 95 100 65 sample/sound/tone 6.wav
+decode 735 9
+stop
+bgm 100 100 0 50 sample/sound/odd no notes.mid
+decode 735 5
+se 100 151 50 sample/sound/tone 9.wav
+volume 100
+decode 735 32

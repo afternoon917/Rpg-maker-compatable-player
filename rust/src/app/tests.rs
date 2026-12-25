@@ -16,6 +16,7 @@ use crate::files::{View, zip_for_tests as zip};
 use crate::gfx::image::Image;
 use crate::lcf::{self, Database, EventCommand, EventPage};
 use crate::probe::play;
+use crate::sound::speaker::Speaker;
 
 /// Somebody who plays
 struct Session {
@@ -320,6 +321,38 @@ fn a_mistake_of_the_engine_is_in_the_log() {
         "{errors:?}"
     );
     assert_eq!(errors_with(|_| None), ["apk://a was not found."]);
+}
+
+/// The music waits while the program is in the background, and ends with the game.
+#[test]
+fn music_waits_for_the_player() {
+    let database = testing::database();
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    let play = testing::text_command(EventCommand::PLAY_BGM, 0, "music", &[0, 100, 100, 50]);
+    let map = map_with(vec![event(1, 8, 3, trigger, vec![play, erase_event()])]);
+    let mut case = Case::new("app-music", &database, vec![map]);
+    case.files = vec![("Music/music.wav", testing::wave(22050, 2, 60000))];
+    let mut session = Session::new(&case, &["--new-game"]);
+    let speaker = Speaker::new(44100);
+    session.app.speaker = Some(speaker.clone());
+    let is_heard = || {
+        let mut samples = [0; 2000];
+        speaker.play(&mut samples);
+        samples.iter().any(|&sample| sample != 0)
+    };
+    session.until(SceneKind::Map);
+    session.pictures(10);
+    // The volume begins at 0, and the first samples are made with it
+    is_heard();
+    assert!(is_heard());
+    session.app.pause();
+    assert!(!is_heard());
+    session.app.resume();
+    session.pictures(1);
+    assert!(is_heard());
+    assert!(session.app.settings().has_audio);
+    session.app.fail("the end");
+    assert!(!is_heard());
 }
 
 /// "Logging" of the settings counts at once.

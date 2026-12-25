@@ -1,0 +1,10 @@
+soundfont sample/sound/font.sf2
+stop
+bgm 100 100 300 50 sample/sound/song 4.mid
+decode 735 120
+volume 60
+pitch 140
+balance 20
+decode 735 60
+fade 700
+decode 735 60

@@ -14,8 +14,9 @@ fn main() -> ExitCode {
         Some("ops") => probe::ops::run,
         Some("exe") => probe::exe::run,
         Some("play") => probe::play::run,
+        Some("sound") => probe::sound::run,
         _ => {
-            eprintln!("usage: headless lcf|text|files|ops|exe|play ...");
+            eprintln!("usage: headless lcf|text|files|ops|exe|play|sound ...");
             return ExitCode::from(2);
         }
     };

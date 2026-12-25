@@ -1,8 +1,8 @@
 # State of the port
 
 This crate is the engine of EasyRPG Player in Rust. It is not finished, and **no game can be
-really played to its end with it**: battles and sound are missing. Maps, events, messages,
-pictures, menus, shops and saved games work and are drawn. The `headless` program runs a game without a window, so that its
+really played to its end with it**: battles are missing. Maps, events, messages, pictures,
+menus, shops, saved games, music and sounds work. The `headless` program runs a game without a window, so that its
 state and its pictures can be compared with the original frame by frame.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes how it is built.
 
@@ -16,7 +16,7 @@ state and its pictures can be compared with the original frame by frame.
 | Party, items, levels, timers, pictures, screen effects, transitions, weather, battle animations on the map | done |
 | Images (PNG, BMP, XYZ), texts with the built-in fonts and ExFont | done. Fonts in the folder of a game are not used |
 | Run Time Package (RTP) | found with `--rtp-path` or in `RPG2K_RTP_PATH`, `RPG2K3_RTP_PATH` and `RPG_RTP_PATH`, also under the names of another language. The app uses the `rtp` folder of its settings |
-| Sound and music | missing, only a sound file of an unknown format gives its warning |
+| Music and sounds: WAV, MP3, Ogg Vorbis, Opus, MIDI with the built-in synthesizer or a soundfont | done. Tracker modules (MOD, XM and others) and MIDI with GUS patches are missing |
 | Saving and loading, with the lists of saved games | done |
 | Menus, settings, shop, inn, name input, game over | done |
 | Debug menu | missing. `headless` ends when a game opens it, the app leaves it at once |

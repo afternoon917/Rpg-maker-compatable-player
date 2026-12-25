@@ -185,8 +185,8 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
 
 | stage | what is prepared | what happens now |
 |---|---|---|
-| M4-2 sound | `Audio` is one struct with the calls that ask it something; everything that plays a sound calls `system` | sounds only give their warning |
 | M5 battle | `prepare_encounter` takes the random numbers | `Battle` is a missing scene, see `missing_scene`; `game.is_battle_running()` is false |
+| M6 sound | `Decoder::open` chooses the decoder, `SoundFonts::synth` who plays MIDI files | tracker modules (MOD, XM and others) are an unknown format; GUS patches (WildMidi) are not looked for |
 | M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
 
 Keep the branches for later stages that the original has in ported functions, for example
@@ -201,7 +201,7 @@ Keep the branches for later stages that the original has in ported functions, fo
 - `command_missing` marks commands and operands of M6. The first use of each writes
   `Command ... is not ported yet` to the log. That is no warning: those are on the screen.
 - Some parts of patches do nothing yet and tell nobody: the scripts of the KeyPatch
-  (`autorun.script`, `.link` and `.script` files) and what the Destiny patch loads at the start.
+  (`autorun.script` and `.script` files) and what the Destiny patch loads at the start.
   A comment in `program::create_game_objects` marks the place.
 
 Some functions are ported but have no caller yet, and most of them no test. They are not dead
@@ -209,7 +209,6 @@ code:
 
 | stage | functions |
 |---|---|
-| M4 | `player::reserve_teleport_to`, `player::force_get_off_vehicle`, parameters and equipment in `view/window_base.rs`, `WindowCommandHorizontal`, movement and margins of `Window`, `WindowHelp::set_animation`, text with colors in `WindowHelp` |
 | M5 | `system::se_play_animation`, `Screen::is_battle_animation_waiting`, `cache::backdrop`, `battle_charset`, `battle_weapon`, `monster`, `system2` with `set_system2_name`, `priority::for_battle_layer`; in `view/battle_animation.rs` `invert` and `target_offset` for other heights |
 | M6 | `map_data::index_to_chip_id`, `passability::check_way` |
 
@@ -445,3 +444,44 @@ Everything else, such as a new name, is written into the game at once by the sce
 4. Cases with pixels: `engine/tests/scene_menu.rs` has a database with names and images for
    everything that menus show (`menu_database`, `menu_case`) and `presses` for a list of keys.
    Compare 2000, 2003 and English 2003 (`ENGINES`), and a larger screen once.
+
+## 14. Sound
+
+`sound/` turns files into samples and knows nothing of games. `engine::audio::Audio` is what
+`Audio()` is in the original, and the rules (which music, when it stops, what is remembered) are in
+`engine::system`: everything that wants a sound calls `bgm_play`, `bgm_fade`, `se_play` and so on.
+
+```text
+Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Speaker::play
+       -> midi::Player (sequencer, synth)    volume,    rate and     33 channels, one sum
+                                             loop       pitch        with a limit
+```
+
+- All samples are `i16`, as everything of the original is that Android uses. Music has two
+  channels, so that a new piece does not wait until the old one is gone, and sounds have 31.
+- **Two threads.** `Speaker` is shared by the game and by the thread of the system that asks for
+  samples. Hold `speaker.mixer()` only for short changes: opening a file, decoding a whole sound and
+  the tables of a resampler come before it (`Sounding::music`, `Sounding::sound`), or the sound
+  stutters. If `Speaker::play` panics, all sounds end and the game goes on.
+- Without a speaker (`--no-audio`, and in `headless` without `--audio`) `Audio` is `EmptyAudio` of
+  the original: music never plays, but counts as played once after 5 seconds.
+- `Kind` is the type of a file, found in its first bytes and never in its name.
+- MIDI files are played with a soundfont, if the settings or the game have one, or else with the
+  built-in FM synthesizer. The soundfont is read once for each game.
+- **Comparing.** `headless sound FILE` decodes one file, `play --audio --layers sound` adds the hash
+  of all that is heard in a frame to its line, and `Case { sound: true, .. }` does that in a test.
+  `play` asks for the samples of each frame after it, so both programs change sounds at the same
+  sample. In the app the system asks when it wants to. `reference/compare_sound.sh` compares lists
+  of sound commands (`reference/sound_cases.py` writes them) without a game.
+- **What does not sound the same as in the original.** Everything else has the same samples on x86.
+  - Vorbis and MP3 are at most 1 of 32768 away, Opus at most 9: other code computes them, and their
+    last digits are rounded elsewhere. The sum of many sounds can be a little further away.
+  - Every song gets a new soundfont synthesizer. The original goes on with the old one, so from the
+    second song on its noise (2 of 32768) and the start of its blocks (1.5 ms) are others.
+  - A second MIDI file next to the first one is heard. In the original it is silent with a
+    soundfont.
+  - MIDI in a file for a sound, which has to be named as a WAV file for that, is played at its
+    speed. The original decodes it at a hundredth of the speed, which takes minutes.
+  - A MIDI file that is cut off plays what is there. The original can hang.
+  - An MP3 file whose channels change on the way goes on as it should. The original plays the rest at
+    half or double speed. The frames of damaged MP3 files can sound differently.

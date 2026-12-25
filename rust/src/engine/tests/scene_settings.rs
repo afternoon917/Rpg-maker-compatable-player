@@ -75,7 +75,7 @@ fn audio() {
     let game = compare_with_original(&Case {
         frames: 420,
         options: &options,
-        config: Some("[Audio]\nMusicVolume=50\nSoundVolume=7\nNativeMidi=0\n"),
+        config: Some("[Audio]\nMusicVolume=50\nSoundVolume=7\nFluidsynth=0\n"),
         keys: |frame| {
             use Button::{N0, N5};
             // Typed: more than the largest, then less. Around the ends with the sides
@@ -302,7 +302,7 @@ fn file() {
     let database = menu_database(2000);
     let config = "[Video]\nFps=overlay\nVsync=0\nGameResolution=widescreen\n\
                   ScalingMode=integer\nWindowX=3\n\
-                  [Audio]\nMusicVolume=abc\nSoundVolume=200\nNativeMidi=no\nSoundfont=x\n\
+                  [Audio]\nMusicVolume=abc\nSoundVolume=200\nFluidsynth=no\nSoundfont=x\n\
                   [input]\nSHIFT=Q,TAB,Q\nUP=\nDOWN=nothing,,S\nSpeedModifierA=101\n\
                   SpeedModifierB=0x20\nGamepadSwapAbxy=Yes\n\
                   [Player]\nSettingsAutosave=on\nStartupLangSelect=Never\nStartupLogos=all\n\

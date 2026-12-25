@@ -1,0 +1,12 @@
+stop
+bgm 100 161 1547 26 sample/sound/odd very short.mid
+pause
+decode 735 1
+resume
+decode 735 1
+pitch 100
+decode 735 19
+fade 0
+se 100 55 62 sample/sound/odd 32 bit.wav
+se 73 100 50 sample/sound/odd no channels.wav
+decode 735 39

@@ -11,6 +11,7 @@ use easyrpg::app::layout;
 use easyrpg::engine::player_settings::{Scaling, VideoSettings};
 use easyrpg::files::{Packed, Stream};
 use easyrpg::gfx::bitmap::Bitmap;
+use easyrpg::sound::speaker::Speaker;
 use sdl3_sys::everything as ffi;
 
 use crate::keys;
@@ -66,6 +67,92 @@ fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', " ")).unwrap_or_default()
 }
 
+/// The loudspeaker of the phone, see `src/platform/sdl/sdl3_audio.cpp`. Dropping it ends the sound.
+pub struct Loudspeaker {
+    stream: NonNull<ffi::SDL_AudioStream>,
+    /// SDL gives it to [`play_sound`], which runs in a thread of its own.
+    player: NonNull<SoundPlayer>,
+}
+
+struct SoundPlayer {
+    speaker: Speaker,
+    samples: Vec<i16>,
+}
+
+impl Loudspeaker {
+    /// Frames in a second, as the original asks for them. SDL changes them for the device.
+    const RATE: u32 = 44100;
+
+    pub fn new() -> Result<(Self, Speaker), String> {
+        // SAFETY: this may be called at any time.
+        let started = unsafe { ffi::SDL_InitSubSystem(ffi::SDL_INIT_AUDIO) };
+        check(started, "Couldn't init audio")?;
+        let speaker = Speaker::new(Self::RATE);
+        let player = Box::new(SoundPlayer {
+            speaker: speaker.clone(),
+            samples: Vec::new(),
+        });
+        let player = NonNull::from(Box::leak(player));
+        let spec = ffi::SDL_AudioSpec {
+            format: ffi::SDL_AUDIO_S16,
+            channels: 2,
+            freq: Self::RATE as c_int,
+        };
+        // SAFETY: `player` stays valid until the stream is gone, see the drop.
+        let stream = unsafe {
+            let device = ffi::SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+            let player = player.as_ptr().cast();
+            ffi::SDL_OpenAudioDeviceStream(device, &spec, Some(play_sound), player)
+        };
+        let Some(stream) = NonNull::new(stream) else {
+            let error = last_error();
+            // SAFETY: it comes from `Box::leak`, and nobody has it without a stream.
+            drop(unsafe { Box::from_raw(player.as_ptr()) });
+            return Err(format!("Couldn't open audio: {error}"));
+        };
+        let loudspeaker = Self { stream, player };
+        // SAFETY: the stream is open.
+        let started = unsafe { ffi::SDL_ResumeAudioStreamDevice(stream.as_ptr()) };
+        check(started, "Couldn't start audio")?;
+        Ok((loudspeaker, speaker))
+    }
+}
+
+impl Drop for Loudspeaker {
+    fn drop(&mut self) {
+        // SAFETY: both were made in `new` and are not used afterwards. SDL waits here until
+        // `play_sound` has returned and does not call it again.
+        unsafe {
+            ffi::SDL_DestroyAudioStream(self.stream.as_ptr());
+            drop(Box::from_raw(self.player.as_ptr()));
+        }
+    }
+}
+
+/// `sdl_audio_callback`: SDL needs `size` more bytes.
+unsafe extern "C" fn play_sound(
+    player: *mut c_void,
+    stream: *mut ffi::SDL_AudioStream,
+    size: c_int,
+    _total: c_int,
+) {
+    // SAFETY: it is the one of `Loudspeaker::new`, and SDL locks the stream, so only one call
+    // runs at a time.
+    let player = unsafe { &mut *player.cast::<SoundPlayer>() };
+    let frames = usize::try_from(size).unwrap_or(0).div_ceil(4);
+    if frames == 0 {
+        return;
+    }
+    player.samples.resize(frames * 2, 0);
+    player.speaker.play(&mut player.samples);
+    let samples = player.samples.as_slice();
+    // SAFETY: SDL copies the samples. If it cannot, some of the sound is missing.
+    unsafe {
+        let size = size_of_val(samples) as c_int;
+        ffi::SDL_PutAudioStreamData(stream, samples.as_ptr().cast(), size);
+    }
+}
+
 /// Writes a line to the log of the system.
 pub fn log(message: &str) {
     let message = c_string(message);
@@ -76,6 +163,9 @@ pub fn log(message: &str) {
 /// An open file of SDL
 #[derive(Debug)]
 struct Asset(NonNull<ffi::SDL_IOStream>);
+
+// SAFETY: a file may be used in any thread, only not in two at once. Nobody else has the pointer.
+unsafe impl Send for Asset {}
 
 /// Opens a file. On Android a path without a slash in front is that of an asset in the APK.
 pub fn open_file(path: &str) -> Option<Stream> {

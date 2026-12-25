@@ -93,6 +93,7 @@ pub fn main_loop(game: &mut Game) -> Frame {
 
 /// One frame without its picture. The app draws only the last of several frames.
 pub fn next_frame(game: &mut Game) -> Frame {
+    game.time = game.time.wrapping_add(1);
     game.images.next_frame();
     update_input(game);
     scene::main_function(game);
@@ -134,6 +135,7 @@ pub fn update(game: &mut Game, mut update_scene: bool) {
         game.reset_flag = false;
         if scene::return_to_title(game) {
             system::bgm_fade(game, 800, false);
+            game.audio.stop_sounds();
             // Not before it was set up
             update_scene = false;
         }

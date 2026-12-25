@@ -1,9 +1,8 @@
 //! Values that `Control variables` can read: `src/game_interpreter_control_variables.cpp`.
 
 use super::get_character;
-use crate::engine::audio::FREQUENCY;
 use crate::engine::game::{CharId, Game, InterpreterId};
-use crate::engine::{character, output, party};
+use crate::engine::{character, output, party, system};
 use crate::lcf::EventCommand;
 
 /// Between two numbers in any order.
@@ -99,7 +98,8 @@ pub fn other(game: &mut Game, op: i32) -> i32 {
         5 => party.data.victories,
         6 => party.data.defeats,
         7 => party.data.escapes,
-        8 => bgm_ticks(game),
+        // M6: the KeyPatch has its own
+        8 => system::bgm_ticks(game),
         9 => party.timer_seconds(1),
         // Date and time: M6
         10 | 11 if maniac => {
@@ -117,12 +117,6 @@ pub fn other(game: &mut Game, op: i32) -> i32 {
             0
         }
     }
-}
-
-/// `Game_System::BgmGetTicks`. Without sound it is the time in seconds. M4 has the ticks of a
-/// MIDI file, M6 those of the KeyPatch.
-fn bgm_ticks(game: &Game) -> i32 {
-    game.audio.bgm_ticks(game.frames) / FREQUENCY
 }
 
 /// M5. Without a battle there is no enemy.

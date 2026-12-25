@@ -165,9 +165,8 @@ pub struct AudioSettings {
     /// Percent
     pub music_volume: i32,
     pub sound_volume: i32,
+    /// Plays MIDI files with a soundfont if there is one.
     pub fluidsynth: bool,
-    pub wildmidi: bool,
-    pub native_midi: bool,
     /// Path of a file, empty to search for one
     pub soundfont: String,
 }
@@ -178,8 +177,6 @@ impl Default for AudioSettings {
             music_volume: 100,
             sound_volume: 100,
             fluidsynth: true,
-            wildmidi: true,
-            native_midi: true,
             soundfont: String::new(),
         }
     }

@@ -162,8 +162,7 @@ fn is_condition_met(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
             let frame = game.interpreter(id).frame();
             frame.is_some_and(|frame| frame.data.triggered_by_decision_key)
         }
-        // Without sound the music has no type, and those that never repeat are not known: M4
-        9 => game.audio.bgm_played_once(game.frames),
+        9 => system::bgm_played_once(game),
         10 => env.is_rpg2k3_commands() && timer(1),
         // Since RPG Maker 2003 1.11
         11 if env.is_rpg2k3e_commands() => match com.param(1) {

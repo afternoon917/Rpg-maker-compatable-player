@@ -20,7 +20,7 @@ use easyrpg::app::{App, Request, log, panic};
 use easyrpg::engine::output::{self, Level};
 use easyrpg::files::Storages;
 use jni::{JavaVM, jni_sig, jni_str};
-use sdl::{Event, Screen};
+use sdl::{Event, Loudspeaker, Screen};
 
 /// What was chosen in the drawer menu since the last picture. Android keeps the process and
 /// its statics alive when an activity ends, so every start has to reset them.
@@ -53,6 +53,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     app.rtp_folder = rtp_folder();
     let mut has_log = open_log(&app);
     let mut screen = Screen::new("EasyRPG Player", &app.settings().video)?;
+    // Dropped before the screen, which shuts down all of SDL
+    let _loudspeaker = open_loudspeaker(&mut app);
     let start = Instant::now();
     loop {
         let now = start.elapsed();
@@ -73,6 +75,17 @@ fn run(args: Vec<String>) -> Result<(), String> {
             thread::sleep(next.saturating_sub(start.elapsed()));
         }
     }
+}
+
+/// Without one the game goes on in silence.
+fn open_loudspeaker(app: &mut App) -> Option<Loudspeaker> {
+    if !app.settings().has_audio {
+        return None;
+    }
+    let opened = Loudspeaker::new().inspect_err(|error| output::warning(format_args!("{error}")));
+    let (loudspeaker, speaker) = opened.ok()?;
+    app.speaker = Some(speaker);
+    Some(loudspeaker)
 }
 
 /// Opens or closes the log as the settings say. False if they want none
@@ -107,6 +120,7 @@ fn handle_events(app: &mut App, screen: &mut Screen, now: Duration) -> bool {
             Event::ToggleFullscreen => app.settings_mut().toggle_fullscreen(),
             Event::EnterForeground => app.resume(),
             Event::FocusLost if app.settings().video.pause_when_focus_lost => {
+                app.pause();
                 loop {
                     match screen.wait() {
                         Event::Quit => return false,

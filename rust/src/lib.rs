@@ -10,4 +10,5 @@ pub mod gfx;
 pub mod lcf;
 pub mod probe;
 pub mod setup;
+pub mod sound;
 pub mod text;

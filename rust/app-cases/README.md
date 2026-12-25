@@ -1,7 +1,7 @@
 # Recorded behaviour of the original
 
 What the driver of the original engine (`reference/host`, commands `lcf`, `text`,
-`files`, `ops`, `exe` and `play`) printed, wrote and returned for the cases of
+`files`, `ops`, `exe`, `play` and `sound`) printed, wrote and returned for the cases of
 `reference/make_cases.py`. A build of the Rust port is compared with it, no C++ build
 is needed.
 
@@ -35,6 +35,7 @@ written file. A difference shows at which line of the trace, so in which frame, 
 Only when the cases change. It needs the driver of the original (`reference/build.sh`)
 and must not be done with the Rust program.
 
+    # With an engine that has the libraries for sound, as reference/build.sh makes it
     mkdir -p rust/target/reference
     ln -sf /path/to/original/headless rust/target/reference/headless
     python3 reference/make_cases.py rust/target/cases.jsonl --stage sample
@@ -72,6 +73,10 @@ looks at them, but other tools report an error.
 The games in `files/sample/play` are random games of `reference/random_maps.py`, each in
 one ZIP archive, which the engine opens like a folder. All their data is made by that
 script. Together they have the six kinds of engines, western, Japanese and Korean text,
-games whose encoding the engine has to find, and one run that ends with an error because a
-map is missing. The programs in `files/sample/exe` are written by `make_cases.py`: headers,
-sections and resources only, nothing that could run.
+games whose encoding the engine has to find, and one run that ends with an error because
+a map is missing. Three of them have music and sounds, and are played with sound as
+well. The files in `files/sample/sound` are for the cases of `sound`. There are only WAV
+and MIDI files and one soundfont, all made by `make_cases.py` and `sound_cases.py`: the
+samples of OGG and MP3 files are not all the same in both programs. The programs in
+`files/sample/exe` are written by `make_cases.py`: headers, sections and resources only,
+nothing that could run.

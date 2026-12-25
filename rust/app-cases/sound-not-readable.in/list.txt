@@ -1,0 +1,43 @@
+open sample/sound/odd riff size wrong.wav
+open sample/sound/odd cut at 4.wav
+open sample/sound/odd cut at 8.wav
+open sample/sound/odd cut at 12.wav
+open sample/sound/odd cut at 20.wav
+open sample/sound/odd cut at 30.wav
+open sample/sound/odd cut at 36.wav
+open sample/sound/odd cut at 40.wav
+open sample/sound/odd cut at 43.wav
+open sample/sound/odd cut at 44.wav
+open sample/sound/odd cut at 45.wav
+open sample/sound/odd no fmt.wav
+open sample/sound/odd no data.wav
+open sample/sound/odd rate 0.wav
+open sample/sound/odd no channels.wav
+open sample/sound/odd unknown format.wav
+open sample/sound/odd 60 channels.wav
+open sample/sound/odd 300 channels.wav
+open sample/sound/odd rate 384000.wav
+open sample/sound/odd rate huge.wav
+open sample/sound/odd block 0.wav
+open sample/sound/odd block 3.wav
+open sample/sound/odd block 7.wav
+open sample/sound/odd 12 bit.wav
+open sample/sound/odd 0 bit.wav
+open sample/sound/odd 64 bit.wav
+open sample/sound/odd no tracks.mid
+open sample/sound/bad empty.wav
+open sample/sound/bad one byte.wav
+open sample/sound/bad three bytes.ogg
+open sample/sound/bad text.wav
+open sample/sound/bad text.mp3
+open sample/sound/bad random 1.mp3
+open sample/sound/bad random 3.mp3
+open sample/sound/bad riff.wav
+open sample/sound/bad avi.wav
+open sample/sound/bad ogg.ogg
+open sample/sound/bad ogg short.ogg
+open sample/sound/bad opus.opus
+open sample/sound/bad wma.wav
+open sample/sound/bad flac.wav
+open sample/sound/bad aiff.wav
+open sample/sound/bad png.mp3

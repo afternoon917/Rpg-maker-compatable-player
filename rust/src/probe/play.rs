@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::{Failure, Outcome};
+use super::{Failure, Outcome, fnv1a};
 use crate::app::fps_overlay::FpsOverlay;
 use crate::engine::config_file;
 use crate::engine::env::FPS;
@@ -24,10 +24,14 @@ use crate::engine::scene::SceneKind;
 use crate::files::Storages;
 use crate::gfx::bitmap::Bitmap;
 use crate::setup::{self, Folders, GameSetup, command_line};
+use crate::sound::speaker::Speaker;
 
 /// `time()` is always 2020-01-01 in the driver of the original. It is also the seed if none is
 /// given.
 const FIXED_TIME: i32 = 1_577_836_800;
+
+/// As on Android
+const SOUND_RATE: u32 = 44100;
 
 /// Options of the driver itself. All others belong to the player.
 #[derive(Debug, PartialEq)]
@@ -45,6 +49,10 @@ pub struct Options {
     /// processor instead, and there it includes the drawing.
     pub timing: Option<PathBuf>,
     pub log: Option<PathBuf>,
+    /// Everything that is heard: stereo samples of 16 bits
+    pub sound_out: Option<PathBuf>,
+    /// Frames of the sound in a second
+    pub sound_rate: u32,
     pub player_args: Vec<String>,
 }
 
@@ -54,6 +62,8 @@ pub struct Layers {
     pub state: bool,
     /// Size and hash of the picture, at the end of the line
     pub pixels: bool,
+    /// The hash of what the loudspeaker gets for this frame. That is silence without `--audio`.
+    pub sound: bool,
     /// The hashes of the saved game only in each n-th frame
     pub state_every: i32,
 }
@@ -63,9 +73,18 @@ impl Default for Layers {
         Self {
             state: true,
             pixels: false,
+            sound: false,
             state_every: 1,
         }
     }
+}
+
+/// A line of the trace, without its end
+#[derive(Debug, Default)]
+pub struct Line {
+    pub text: String,
+    /// What is heard in this frame, if the layer is wanted
+    pub samples: Vec<i16>,
 }
 
 /// How a run ended
@@ -81,9 +100,9 @@ pub enum End {
     MissingScene(&'static str),
 }
 
-/// Plays until the end or for `max_frames`. `write` gets each line of the trace without its
-/// end, the game as it is after that frame, and the time that the engine needed for the
-/// frame, without the state for the trace.
+/// Plays until the end or for `max_frames`. `write` gets each line of the trace, the game as it
+/// is after that frame, and the time that the engine needed for the frame, without the sound and
+/// the state for the trace.
 ///
 /// The frame with an error has the line `ERROR <text>` instead of its own, and nothing comes
 /// after it. The original ends its process there, so `END` is missing too.
@@ -91,14 +110,18 @@ pub fn play(
     game: &mut Game,
     max_frames: i32,
     layers: Layers,
-    mut write: impl FnMut(&mut Game, i32, &str, Duration),
+    mut write: impl FnMut(&mut Game, i32, &Line, Duration),
 ) -> End {
     let mut frame = 0;
     let mut used = Duration::ZERO;
+    let without_sound = |text: String| Line {
+        text,
+        samples: Vec::new(),
+    };
     loop {
         if frame >= max_frames {
-            write(game, frame, "FRAME LIMIT", used);
-            write(game, frame, &format!("END {frame}"), used);
+            write(game, frame, &without_sound("FRAME LIMIT".into()), used);
+            write(game, frame, &without_sound(format!("END {frame}")), used);
             return End::FrameLimit;
         }
         let begin = Instant::now();
@@ -107,11 +130,11 @@ pub fn play(
         match kind {
             Frame::Error => {
                 let error = game.report.error.clone().unwrap_or_default();
-                write(game, frame, &format!("ERROR {error}"), used);
+                write(game, frame, &without_sound(format!("ERROR {error}")), used);
                 return End::Error(error);
             }
             Frame::Over => {
-                write(game, frame, &format!("END {frame}"), used);
+                write(game, frame, &without_sound(format!("END {frame}")), used);
                 return End::Left;
             }
             Frame::Done | Frame::MissingScene => {}
@@ -126,8 +149,9 @@ pub fn play(
 }
 
 /// The line of a frame
-fn line(game: &Game, frame: i32, layers: Layers) -> String {
+fn line(game: &Game, frame: i32, layers: Layers) -> Line {
     let mut line = format!("F {frame}");
+    let mut samples = Vec::new();
     if layers.state {
         line += &save::trace_state(game, frame % layers.state_every == 0);
     }
@@ -138,7 +162,20 @@ fn line(game: &Game, frame: i32, layers: Layers) -> String {
         let hash = hash_of_pixels(&screen);
         line += &format!(" px={width}x{height}:{hash:x}");
     }
-    line
+    if layers.sound {
+        let speaker = game.audio.speaker();
+        let rate = speaker.map_or(SOUND_RATE, Speaker::rate);
+        samples = vec![0; (rate / FPS as u32) as usize * 2];
+        if let Some(speaker) = speaker {
+            speaker.play(&mut samples);
+        }
+        let bytes: Vec<_> = samples.iter().flat_map(|one| one.to_le_bytes()).collect();
+        line += &format!(" snd={:x}", fnv1a(&bytes));
+    }
+    Line {
+        text: line,
+        samples,
+    }
 }
 
 /// The picture that the headless original shows: with the counter of pictures if the settings
@@ -205,11 +242,11 @@ fn create(path: &Path) -> std::io::Result<BufWriter<File>> {
 }
 
 fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
-    let mut game = match load(&options.player_args) {
+    let mut game = match load_at_rate(&options.player_args, options.sound_rate) {
         Ok(game) => game,
         Err((first_frame, error)) => {
             if let Some(game) = first_frame {
-                writeln!(trace, "{}", line(&game, 1, options.layers))?;
+                writeln!(trace, "{}", line(&game, 1, options.layers).text)?;
             }
             output::log(Level::Error, format_args!("{error}"));
             writeln!(trace, "ERROR {error}")?;
@@ -220,6 +257,7 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
         game.report.coverage = Some(BTreeMap::new());
     }
     let mut timing = options.timing.as_deref().map(create).transpose()?;
+    let mut sound_out = options.sound_out.as_deref().map(create).transpose()?;
     let mut written = Ok(());
     let end = play(
         &mut game,
@@ -227,9 +265,14 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
         options.layers,
         |game, frame, line, used| {
             let mut write = || {
-                writeln!(trace, "{line}")?;
-                if !line.starts_with("F ") {
+                writeln!(trace, "{}", line.text)?;
+                if !line.text.starts_with("F ") {
                     return Ok(());
+                }
+                if let Some(file) = &mut sound_out {
+                    for sample in &line.samples {
+                        file.write_all(&sample.to_le_bytes())?;
+                    }
                 }
                 if let Some(timing) = &mut timing {
                     let used = used.as_secs_f64() * 1e6;
@@ -268,8 +311,8 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
         }
         file.flush()?;
     }
-    if let Some(timing) = &mut timing {
-        timing.flush()?;
+    for file in [&mut timing, &mut sound_out].into_iter().flatten() {
+        file.flush()?;
     }
     Ok(end)
 }
@@ -277,6 +320,10 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
 /// `Player::Init` and `Run`. `Err` has the text of the error of the original, and what it was
 /// after the frame before: the original shows its logo before it reads the game.
 pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
+    load_at_rate(args, SOUND_RATE)
+}
+
+fn load_at_rate(args: &[String], sound_rate: u32) -> Result<Game, (Option<Box<Game>>, String)> {
     let mut command_line = command_line::parse(args);
     // The front end of the original driver switches it off
     command_line.test_play = false;
@@ -298,6 +345,10 @@ pub fn load(args: &[String]) -> Result<Game, (Option<Box<Game>>, String)> {
     game.player_settings = config_file::load(Ui::Libretro, args, &Storages::default()).settings;
     // The driver of the original adds `--no-audio` without this
     game.player_settings.has_audio = args.iter().any(|arg| arg == "--audio");
+    if game.player_settings.has_audio {
+        let speaker = Speaker::new(sound_rate);
+        game.audio.connect(speaker, &game.player_settings.audio);
+    }
     Ok(game)
 }
 
@@ -312,6 +363,8 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
         coverage: None,
         timing: None,
         log: None,
+        sound_out: None,
+        sound_rate: SOUND_RATE,
         player_args: Vec::new(),
     };
     let mut args = args.iter();
@@ -326,6 +379,8 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             "--coverage",
             "--timing",
             "--log",
+            "--sound-out",
+            "--sound-rate",
         ];
         if !known.contains(&arg.as_str()) {
             options.player_args.push(arg.clone());
@@ -344,6 +399,8 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             "--coverage" => options.coverage = path(),
             "--timing" => options.timing = path(),
             "--log" => options.log = path(),
+            "--sound-out" => options.sound_out = path(),
+            "--sound-rate" => options.sound_rate = number()?.max(0) as u32,
             "--state-every" => options.layers.state_every = number()?.max(1),
             "--max-frames" => options.max_frames = number()?,
             "--dump-frame" => {
@@ -355,6 +412,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             _ => {
                 options.layers.state = value.contains("state");
                 options.layers.pixels = value.contains("pixels");
+                options.layers.sound = value.contains("sound");
             }
         }
     }

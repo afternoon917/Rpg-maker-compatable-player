@@ -111,8 +111,16 @@ impl GameFiles {
         self.open("Music", name, MUSIC)
     }
 
+    pub fn open_music_with_name(&self, name: &str) -> io::Result<(String, Stream)> {
+        self.open_with_name("Music", name, MUSIC)
+    }
+
     pub fn open_sound(&self, name: &str) -> io::Result<Stream> {
         self.open("Sound", name, SOUND)
+    }
+
+    pub fn open_sound_with_name(&self, name: &str) -> io::Result<(String, Stream)> {
+        self.open_with_name("Sound", name, SOUND)
     }
 
     pub fn open_font(&self, name: &str) -> io::Result<Stream> {

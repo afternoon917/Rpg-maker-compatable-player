@@ -1,0 +1,134 @@
+D e499bf780d09ba8e ticks=661 once=0 playing=1 type=wav format=8000/1
+D 11dda5b54afdd3c9 ticks=871 once=0 playing=1 type=wav format=8000/1
+D 6a756a3fd5f1aa9b ticks=1080 once=0 playing=1 type=wav format=8000/1
+D fa197eeb3b282984 ticks=1289 once=0 playing=1 type=wav format=8000/1
+D 5206847b060a35c4 ticks=1499 once=0 playing=1 type=wav format=8000/1
+D eaeb1b8e93f76481 ticks=1708 once=0 playing=1 type=wav format=8000/1
+D 16b4e937fbc8b39a ticks=1917 once=0 playing=1 type=wav format=8000/1
+LOG 3 Couldn't play sample/sound/odd extensible.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd 24 bit.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd mu law.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd extensible.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd extensible.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd data size odd.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd 24 bit.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/loud 3.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd 32 bit.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/loud 3.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/loud 7.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd 24 bit.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd extensible.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd data size huge.wav SE. No free channel available
+D 439849f819eba9c1 ticks=2127 once=0 playing=1 type=wav format=8000/1
+D a374b3e0a7a3af5c ticks=2336 once=0 playing=1 type=wav format=8000/1
+D a9a30765cee7f666 ticks=2545 once=0 playing=1 type=wav format=8000/1
+D bc0d817b19ba2a56 ticks=2755 once=0 playing=1 type=wav format=8000/1
+D b9ddc598876fb5a1 ticks=2964 once=0 playing=1 type=wav format=8000/1
+D b0b6ff5ce55ef38f ticks=3173 once=0 playing=1 type=wav format=8000/1
+D 596de5dce3979b63 ticks=3383 once=0 playing=1 type=wav format=8000/1
+D 5181ad1c80f44e15 ticks=3592 once=0 playing=1 type=wav format=8000/1
+D 3dc6999c6d603b24 ticks=3801 once=0 playing=1 type=wav format=8000/1
+D f422902774bef13a ticks=4011 once=0 playing=1 type=wav format=8000/1
+D c30319d41eb4e5a8 ticks=4220 once=0 playing=1 type=wav format=8000/1
+D d365b955cb8bb176 ticks=4429 once=0 playing=1 type=wav format=8000/1
+D f27102f24ea6fca9 ticks=4639 once=0 playing=1 type=wav format=8000/1
+D c191afe01f7edd8b ticks=4848 once=0 playing=1 type=wav format=8000/1
+D c1074dbd88eb409d ticks=5057 once=0 playing=1 type=wav format=8000/1
+D 2ef85f5f0d7e20ba ticks=5267 once=0 playing=1 type=wav format=8000/1
+D b6db803daf3be672 ticks=5476 once=0 playing=1 type=wav format=8000/1
+D 2d569e07d4797683 ticks=5685 once=0 playing=1 type=wav format=8000/1
+D 55d562a49ef0fd3c ticks=5895 once=0 playing=1 type=wav format=8000/1
+D 573c3c7be0b3586b ticks=6104 once=0 playing=1 type=wav format=8000/1
+D e3a6c94ef96aee2a ticks=6313 once=0 playing=1 type=wav format=8000/1
+D 502962bf20562af5 ticks=6523 once=0 playing=1 type=wav format=8000/1
+D fc6d27c6e7de7153 ticks=6732 once=0 playing=1 type=wav format=8000/1
+D 294f215fa1ee030f ticks=6941 once=0 playing=1 type=wav format=8000/1
+D 294f485ca0659831 ticks=7151 once=0 playing=1 type=wav format=8000/1
+D 9309effe6700caf3 ticks=7360 once=0 playing=1 type=wav format=8000/1
+D 903b4ea96648500d ticks=7569 once=0 playing=1 type=wav format=8000/1
+D 83ea8c349e7fea41 ticks=7779 once=0 playing=1 type=wav format=8000/1
+D 89cbb06b01419b7f ticks=7988 once=0 playing=1 type=wav format=8000/1
+D b810ef5b086cc3c5 ticks=5 once=1 playing=1 type=wav format=8000/1
+D af364fdb3ed2a604 ticks=215 once=1 playing=1 type=wav format=8000/1
+D de78a51c4b5358a0 ticks=424 once=1 playing=1 type=wav format=8000/1
+D dd175509dd2cb0ed ticks=633 once=1 playing=1 type=wav format=8000/1
+D d163ad746df22a7f ticks=843 once=1 playing=1 type=wav format=8000/1
+D c533e977dbd05886 ticks=1052 once=1 playing=1 type=wav format=8000/1
+D 97f1ef20f2281888 ticks=1261 once=1 playing=1 type=wav format=8000/1
+D 1e97adb324664525 ticks=1471 once=1 playing=1 type=wav format=8000/1
+D 3a46b3ff3cf6d900 ticks=1680 once=1 playing=1 type=wav format=8000/1
+D 7f9699d7be4d2532 ticks=1889 once=1 playing=1 type=wav format=8000/1
+D 5235f7ecefa2c76a ticks=2099 once=1 playing=1 type=wav format=8000/1
+D 210b6ec80516f63c ticks=2308 once=1 playing=1 type=wav format=8000/1
+D 5ab2cae20b5c5e73 ticks=2517 once=1 playing=1 type=wav format=8000/1
+D bb04fbd036ba3523 ticks=2727 once=1 playing=1 type=wav format=8000/1
+D 16ea7ae5e3d636df ticks=2936 once=1 playing=1 type=wav format=8000/1
+D 8338f850de670b17 ticks=3145 once=1 playing=1 type=wav format=8000/1
+D fcfca1d26e2b7145 ticks=3355 once=1 playing=1 type=wav format=8000/1
+D 39105c57953e98df ticks=3564 once=1 playing=1 type=wav format=8000/1
+D f4d4cba5152f87b9 ticks=3773 once=1 playing=1 type=wav format=8000/1
+D ba4c93ab98670aed ticks=3983 once=1 playing=1 type=wav format=8000/1
+D 5a0e115f417a7841 ticks=4192 once=1 playing=1 type=wav format=8000/1
+D eedaf78cbe8d6331 ticks=4401 once=1 playing=1 type=wav format=8000/1
+D 1c18b6339fe53e9e ticks=4611 once=1 playing=1 type=wav format=8000/1
+D c897326915151419 ticks=4820 once=1 playing=1 type=wav format=8000/1
+D 100e81e3dca5c4a7 ticks=5029 once=1 playing=1 type=wav format=8000/1
+D b7ba56512a5cb088 ticks=5239 once=1 playing=1 type=wav format=8000/1
+D b378f5437f71cad4 ticks=5448 once=1 playing=1 type=wav format=8000/1
+D 1fb54c6f676402cc ticks=5657 once=1 playing=1 type=wav format=8000/1
+D 0e713f4541e11a6d ticks=5867 once=1 playing=1 type=wav format=8000/1
+D f0761ef3568e53ed ticks=6076 once=1 playing=1 type=wav format=8000/1
+D 2f0b87f86c5f63ad ticks=6285 once=1 playing=1 type=wav format=8000/1
+D 97012b326a957849 ticks=6495 once=1 playing=1 type=wav format=8000/1
+D fdb8f0f61560a7fc ticks=6704 once=1 playing=1 type=wav format=8000/1
+D 867242cd4d6673fe ticks=6913 once=1 playing=1 type=wav format=8000/1
+D 7a25fff5b1d10cb1 ticks=7123 once=1 playing=1 type=wav format=8000/1
+D b8dca3c45bb52ac9 ticks=7332 once=1 playing=1 type=wav format=8000/1
+D e0631493091acbf1 ticks=7541 once=1 playing=1 type=wav format=8000/1
+D efd74e97f119dc5a ticks=7751 once=1 playing=1 type=wav format=8000/1
+D 186dfd0f7a389696 ticks=7960 once=1 playing=1 type=wav format=8000/1
+D 15fb808427aba1c9 ticks=8169 once=1 playing=1 type=wav format=8000/1
+D 346fe3e6c7fc801c ticks=187 once=1 playing=1 type=wav format=8000/1
+D 9905de7e64668bb6 ticks=396 once=1 playing=1 type=wav format=8000/1
+D bcdd450a7af30b63 ticks=605 once=1 playing=1 type=wav format=8000/1
+D a1396ef4cc599368 ticks=815 once=1 playing=1 type=wav format=8000/1
+D 3c0277d37400f7bc ticks=1024 once=1 playing=1 type=wav format=8000/1
+D 1d59bca0d0579982 ticks=1233 once=1 playing=1 type=wav format=8000/1
+D 224d95e39ba47d1c ticks=1443 once=1 playing=1 type=wav format=8000/1
+D 66a76c8c140ab1af ticks=1652 once=1 playing=1 type=wav format=8000/1
+D 16936956e0026f2f ticks=1861 once=1 playing=1 type=wav format=8000/1
+D 06ea8dd283ee51b1 ticks=2071 once=1 playing=1 type=wav format=8000/1
+D a59bb8f6dd185236 ticks=2280 once=1 playing=1 type=wav format=8000/1
+D ed4c9e6db38d463e ticks=2489 once=1 playing=1 type=wav format=8000/1
+D cb626b2cd1a6f2ce ticks=2699 once=1 playing=1 type=wav format=8000/1
+D 49c9c9ad7d444344 ticks=2908 once=1 playing=1 type=wav format=8000/1
+D 3ea2138ef5276fc7 ticks=3117 once=1 playing=1 type=wav format=8000/1
+D 4cea1c93ed52340f ticks=3327 once=1 playing=1 type=wav format=8000/1
+D 1f3801ed7e41202f ticks=3536 once=1 playing=1 type=wav format=8000/1
+D deee88528d8468a7 ticks=3745 once=1 playing=1 type=wav format=8000/1
+D 82f927ea2fc5d1bc ticks=3955 once=1 playing=1 type=wav format=8000/1
+D d3823ed4f0b61db9 ticks=4164 once=1 playing=1 type=wav format=8000/1
+D ce85116b5a3b49b4 ticks=4373 once=1 playing=1 type=wav format=8000/1
+D e1a1ed0215ae4978 ticks=4583 once=1 playing=1 type=wav format=8000/1
+D 0d830bbdcf4f39fa ticks=4792 once=1 playing=1 type=wav format=8000/1
+D e2f9308f1bf8a804 ticks=5001 once=1 playing=1 type=wav format=8000/1
+D 4146035694884960 ticks=5211 once=1 playing=1 type=wav format=8000/1
+D ea6ee2b943127022 ticks=5420 once=1 playing=1 type=wav format=8000/1
+D c48892ebaa04fc65 ticks=5629 once=1 playing=1 type=wav format=8000/1
+D 0a50aece0efa55eb ticks=5839 once=1 playing=1 type=wav format=8000/1
+D 77645d78361a01b9 ticks=6048 once=1 playing=1 type=wav format=8000/1
+D 435b056b96b8e2f4 ticks=6257 once=1 playing=1 type=wav format=8000/1
+D a5c77e537a0f9f7c ticks=6467 once=1 playing=1 type=wav format=8000/1
+D f48ff85d4a4e7127 ticks=6676 once=1 playing=1 type=wav format=8000/1
+D 878df54f5071db14 ticks=6885 once=1 playing=1 type=wav format=8000/1
+D 1cfafcb327f60b9c ticks=7095 once=1 playing=1 type=wav format=8000/1
+D ab352d00147cef8c ticks=7304 once=1 playing=1 type=wav format=8000/1
+D d8fb0e8032c7395b ticks=7513 once=1 playing=1 type=wav format=8000/1
+D 225b93a031d6dac4 ticks=7723 once=1 playing=1 type=wav format=8000/1
+D 599ee17c9a0d6fa1 ticks=7932 once=1 playing=1 type=wav format=8000/1
+D af5f95de9bc004a4 ticks=8141 once=1 playing=1 type=wav format=8000/1
+D e2dec8d681376fd3 ticks=159 once=1 playing=1 type=wav format=8000/1
+D f150765a0e6ab144 ticks=368 once=1 playing=1 type=wav format=8000/1
+D f940692fec5b299b ticks=577 once=1 playing=1 type=wav format=8000/1
+D 0c70029c980291e6 ticks=787 once=1 playing=1 type=wav format=8000/1
+D 7f54049258773c4b ticks=996 once=1 playing=1 type=wav format=8000/1

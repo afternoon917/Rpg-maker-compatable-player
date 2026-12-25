@@ -1,0 +1,25 @@
+stop
+bgm 68 400 0 53 sample/sound/odd fmt longer.wav
+decode 735 1
+fade 0
+decode 735 13
+stop
+bgm 85 100 0 50 sample/sound/odd data too short.wav
+decode 735 6
+volume 100
+decode 735 34
+stop
+balance 0
+balance 100
+decode 735 9
+fade 484
+decode 735 3
+pitch 10
+se 100 100 45 sample/sound/loud 7.wav
+se 90 100 0 sample/sound/loud 7.wav
+se 60 113 38 sample/sound/loud 7.wav
+se 90 10 50 sample/sound/loud 3.wav
+stop
+decode 735 52
+balance 0
+decode 735 2

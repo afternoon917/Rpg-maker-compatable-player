@@ -1,0 +1,54 @@
+open sample/sound/tone 0.wav
+read 4096 6
+open sample/sound/tone 1.wav
+read 4096 6
+open sample/sound/tone 2.wav
+read 4096 6
+open sample/sound/loud 3.wav
+read 4096 6
+open sample/sound/tone 4.wav
+read 4096 6
+open sample/sound/tone 5.wav
+read 4096 6
+open sample/sound/tone 6.wav
+read 4096 6
+open sample/sound/loud 7.wav
+read 4096 6
+open sample/sound/tone 8.wav
+read 4096 6
+open sample/sound/tone 9.wav
+read 4096 6
+open sample/sound/odd data too short.wav
+read 4096 6
+open sample/sound/odd data size huge.wav
+read 4096 6
+open sample/sound/odd data size odd.wav
+read 4096 6
+open sample/sound/odd data empty.wav
+read 4096 6
+open sample/sound/odd data smaller than file.wav
+read 4096 6
+open sample/sound/odd more chunks.wav
+read 4096 6
+open sample/sound/odd fmt longer.wav
+read 4096 6
+open sample/sound/odd extensible.wav
+read 4096 6
+open sample/sound/odd 24 bit.wav
+read 4096 6
+open sample/sound/odd 32 bit.wav
+read 4096 6
+open sample/sound/odd float.wav
+read 4096 6
+open sample/sound/odd a law.wav
+read 4096 6
+open sample/sound/odd mu law.wav
+read 4096 6
+open sample/sound/odd ms adpcm 1.wav
+read 4096 6
+open sample/sound/odd ima adpcm 1.wav
+read 4096 6
+open sample/sound/odd ms adpcm 2.wav
+read 4096 6
+open sample/sound/odd ima adpcm 2.wav
+read 4096 6

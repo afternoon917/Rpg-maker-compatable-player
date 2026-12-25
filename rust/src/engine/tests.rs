@@ -23,6 +23,7 @@ mod scene_settings;
 mod scene_shop;
 mod scene_status;
 mod scenes;
+mod sound;
 mod state;
 mod world;
 

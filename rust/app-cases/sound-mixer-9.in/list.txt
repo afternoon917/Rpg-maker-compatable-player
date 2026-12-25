@@ -1,0 +1,57 @@
+stop
+bgm 100 100 0 50 sample/sound/odd float.wav
+stop
+bgm 100 157 0 50 sample/sound/odd a law.wav
+se 75 100 50 sample/sound/tone 2.wav
+decode 735 7
+se 100 100 50 sample/sound/tone 9.wav
+se 100 172 50 sample/sound/odd extensible.wav
+se 100 100 100 sample/sound/odd extensible.wav
+se 100 39 13 sample/sound/tone 2.wav
+se 100 59 50 sample/sound/odd extensible.wav
+se 83 182 0 sample/sound/odd extensible.wav
+se 100 147 50 sample/sound/loud 7.wav
+se 100 101 50 sample/sound/odd a law.wav
+se 12 80 50 sample/sound/loud 3.wav
+se 100 100 50 sample/sound/loud 3.wav
+se 74 100 0 sample/sound/tone 5.wav
+se 100 63 50 sample/sound/odd ms adpcm 2.wav
+se 83 100 50 sample/sound/odd ms adpcm 2.wav
+se 100 106 50 sample/sound/odd data smaller than file.wav
+se 100 100 50 sample/sound/odd data smaller than file.wav
+se 0 54 50 sample/sound/loud 3.wav
+se 100 100 50 sample/sound/loud 3.wav
+se 74 193 100 sample/sound/odd 24 bit.wav
+se 100 100 50 sample/sound/loud 3.wav
+se 0 89 50 sample/sound/loud 3.wav
+se 100 100 62 sample/sound/odd extensible.wav
+se 69 281 50 sample/sound/odd extensible.wav
+se 100 400 12 sample/sound/odd data smaller than file.wav
+se 100 100 130 sample/sound/odd ms adpcm 2.wav
+se 100 100 50 sample/sound/odd extensible.wav
+se 100 100 0 sample/sound/odd extensible.wav
+se 101 100 78 sample/sound/odd data smaller than file.wav
+se 100 100 50 sample/sound/odd extensible.wav
+se 0 100 100 sample/sound/odd a law.wav
+se 45 177 50 sample/sound/loud 7.wav
+se 0 61 50 sample/sound/odd 24 bit.wav
+se 100 100 0 sample/sound/odd extensible.wav
+se 100 10 100 sample/sound/odd 24 bit.wav
+se 14 100 27 sample/sound/odd mu law.wav
+se 100 169 50 sample/sound/odd extensible.wav
+se 100 100 50 sample/sound/odd extensible.wav
+se 100 10 29 sample/sound/odd data size odd.wav
+se 72 100 50 sample/sound/odd 24 bit.wav
+se 53 400 50 sample/sound/loud 3.wav
+se 100 100 50 sample/sound/odd 32 bit.wav
+se 100 100 0 sample/sound/loud 3.wav
+se 88 107 29 sample/sound/loud 7.wav
+se 9 116 100 sample/sound/odd 24 bit.wav
+se 48 100 50 sample/sound/odd extensible.wav
+se 100 100 50 sample/sound/odd data size huge.wav
+resume
+decode 735 1
+volume 100
+decode 735 55
+resume
+decode 735 57

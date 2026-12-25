@@ -1,0 +1,67 @@
+stop
+bgm 0 100 159 50 sample/sound/odd data size odd.wav
+pause
+decode 735 54
+resume
+decode 735 15
+stop
+bgm 31 195 0 100 sample/sound/tone 4.wav
+decode 735 5
+decode 735 1
+reset
+stop
+decode 735 4
+se 81 102 62 sample/sound/tone 5.wav
+se 95 100 50 sample/sound/odd ms adpcm 1.wav
+se 61 100 100 sample/sound/odd ms adpcm 1.wav
+se 100 100 78 sample/sound/odd ms adpcm 1.wav
+se 100 368 71 sample/sound/odd ms adpcm 1.wav
+se 3 112 9 sample/sound/odd ms adpcm 1.wav
+se 100 100 0 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 100 10 50 sample/sound/odd ms adpcm 1.wav
+se 73 141 50 sample/sound/odd ms adpcm 1.wav
+se 1000 100 50 sample/sound/odd ms adpcm 1.wav
+se 68 100 50 sample/sound/odd ms adpcm 1.wav
+se 85 100 25 sample/sound/odd ms adpcm 1.wav
+se 96 108 50 sample/sound/odd ms adpcm 1.wav
+se 0 393 50 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 32 100 50 sample/sound/odd ms adpcm 1.wav
+se 100 10 50 sample/sound/odd ms adpcm 1.wav
+se 88 93 130 sample/sound/odd ms adpcm 1.wav
+se 71 100 100 sample/sound/odd ms adpcm 1.wav
+se 71 100 100 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 52 280 0 sample/sound/odd ms adpcm 1.wav
+se 51 100 50 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 100 167 50 sample/sound/odd ms adpcm 1.wav
+se 68 163 50 sample/sound/odd ms adpcm 1.wav
+se 100 10 18 sample/sound/odd ms adpcm 1.wav
+se 1000 266 68 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 100 100 50 sample/sound/odd ms adpcm 1.wav
+se 52 100 50 sample/sound/odd ms adpcm 1.wav
+decode 1024 2
+se-stop
+se 100 197 50 sample/sound/tone 8.wav
+decode 735 16
+fade 43733
+decode 735 1
+pause
+decode 735 7
+resume
+stop
+bgm 100 100 0 50 sample/sound/odd ms adpcm 2.wav
+decode 4096 1
+stop
+bgm 86 100 0 50 sample/sound/odd very short.mid
+decode 735 149
+stop
+bgm 100 100 0 50 sample/sound/tone 6.wav
+pitch 290
+decode 735 10
+music-volume 51
+decode 735 30

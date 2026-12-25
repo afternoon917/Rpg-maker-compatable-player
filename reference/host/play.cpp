@@ -25,6 +25,7 @@
  *                      give them one line at a time when --replay-input names a pipe.
  */
 #include "host.h"
+#include "platform/libretro/audio.h"
 #include "platform/libretro/ui.h"
 #include "platform/libretro/clock.h"
 #include "bitmap.h"
@@ -80,15 +81,17 @@ extern "C" time_t time(time_t* out) noexcept {
 
 // Set by reference/patches/0001-reference-hooks.patch
 extern void (*g_reference_command_hook)(int code);
+// Samples in a second, see reference/patches/0004-sound.patch
+extern int g_reference_audio_rate;
 
 namespace {
 constexpr int64_t kFrameUsec = 16666;
 constexpr int kExitFrameLimit = 3;
 
-std::ofstream trace, timing, log_out;
+std::ofstream trace, timing, log_out, sound_out;
 std::map<int, uint64_t> coverage;
 bool shutdown_requested = false;
-bool layer_state = true, layer_pixels = false;
+bool layer_state = true, layer_pixels = false, layer_sound = false;
 int state_every = 1;
 std::string trace_path, coverage_path;
 char config_dir[] = "/tmp/rpg-headless-XXXXXX";
@@ -226,6 +229,15 @@ void TracePixels() {
 	trace << " px=" << screen.w << 'x' << screen.h << ':' << std::hex << f.h << std::dec;
 }
 
+// What the loudspeaker gets for this frame
+size_t PlaySound(const int16_t* data, size_t frames) {
+	Fnv f;
+	f.Add(data, frames * 4);
+	trace << " snd=" << std::hex << f.h << std::dec;
+	if (sound_out) sound_out.write(reinterpret_cast<const char*>(data), frames * 4);
+	return frames;
+}
+
 void Dump(int frame) {
 	auto base = trace_path + "." + std::to_string(frame);
 	// A test battle has no map
@@ -296,6 +308,7 @@ void Finish() {
 	trace.flush();
 	timing.flush();
 	log_out.flush();
+	sound_out.flush();
 	if (!coverage_path.empty()) {
 		std::ofstream out(coverage_path);
 		for (auto& [code, n] : coverage) out << code << ' ' << n << '\n';
@@ -306,7 +319,7 @@ void Finish() {
 }
 
 int Usage(const char* why) {
-	std::fprintf(stderr, "headless: %s\nusage: headless play --trace FILE [--layers state,pixels] [player options]\n", why);
+	std::fprintf(stderr, "headless: %s\nusage: headless play --trace FILE [--layers state,pixels,sound] [player options]\n", why);
 	return 2;
 }
 } // namespace
@@ -327,6 +340,7 @@ int PlayMain(int argc, char** argv) {
 			auto v = value();
 			layer_state = v.find("state") != std::string::npos;
 			layer_pixels = v.find("pixels") != std::string::npos;
+			layer_sound = v.find("sound") != std::string::npos;
 		}
 		else if (a == "--state-every") state_every = std::max(1, std::atoi(value().c_str()));
 		else if (a == "--max-frames") max_frames = std::atoi(value().c_str());
@@ -335,6 +349,8 @@ int PlayMain(int argc, char** argv) {
 		else if (a == "--coverage") coverage_path = value();
 		else if (a == "--timing") timing.open(value());
 		else if (a == "--log") log_out.open(value());
+		else if (a == "--sound-out") sound_out.open(value(), std::ios::binary);
+		else if (a == "--sound-rate") g_reference_audio_rate = std::atoi(value().c_str());
 		else if (a == "--follow") follow = true;
 		else args.push_back(a);
 	}
@@ -348,7 +364,7 @@ int PlayMain(int argc, char** argv) {
 		if (!mkdtemp(config_dir)) return Usage("cannot create a configuration folder");
 		args.insert(args.end(), {"--config-path", config_dir});
 	}
-	// --audio keeps the sound, for the settings of the audio
+	// --audio keeps the sound, for the layer `sound` and the settings of the audio
 	auto audio = std::find(args.begin(), args.end(), "--audio");
 	if (audio != args.end()) args.erase(audio);
 	else args.push_back("--no-audio");
@@ -358,6 +374,8 @@ int PlayMain(int argc, char** argv) {
 	LibretroUi::input_poll_cb = InputPoll;
 	LibretroUi::SetRetroVideoCallback(Video);
 	LibretroUi::SetRetroInputStateCallback(InputState);
+	LibretroAudio::SetRetroAudioCallback(PlaySound);
+	LibretroAudio::EnableAudio(layer_sound);
 	Output::SetLogCallback(Log);
 	Output::IgnorePause(true);
 	g_reference_command_hook = [](int code) { ++coverage[code]; };
@@ -382,6 +400,7 @@ int PlayMain(int argc, char** argv) {
 		trace << "F " << frame;
 		if (layer_state) TraceState(frame);
 		if (layer_pixels) TracePixels();
+		LibretroAudio::AudioThreadCallback();
 		trace << '\n';
 		if (follow) Follow(frame);
 		if (timing) timing << frame << ' ' << Scene::scene_names[Scene::instance->type] << ' ' << used << '\n';

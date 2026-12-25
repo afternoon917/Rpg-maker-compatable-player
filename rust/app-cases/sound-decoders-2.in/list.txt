@@ -1,0 +1,10 @@
+open sample/sound/odd values too large.mid
+read 16384 2
+open sample/sound/tone 4.wav
+loop 1
+read 1 5
+read 1470 5
+read 1470 3
+read 101 5
+read 1470 3
+read 1470 6

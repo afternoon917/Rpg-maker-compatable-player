@@ -1,11 +1,18 @@
 //! Music, sounds, graphics and settings of the system: `src/game_system.cpp`.
 
+use std::io::{Read, Seek};
+use std::ops::RangeInclusive;
+
 use super::env::Env;
 use super::game::Game;
 use super::view::{cache, spriteset_map};
-use super::{audio, output, transition};
+use super::{output, transition};
+use crate::files::{Stream, path};
 use crate::gfx::color::Color;
 use crate::lcf::{Animation, Music, SaveSystem, Sound};
+use crate::sound::Kind;
+use crate::sound::mixer::Sounding;
+use crate::sound::resampler::Resampler;
 
 /// `sys_bgm`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -281,44 +288,143 @@ pub fn bgm_play(game: &mut Game, music: &Music) {
     let previous = std::mem::replace(&mut data.current_music, music.clone());
     let current = &mut data.current_music;
     for (what, value, range) in [
-        ("volume", &mut current.volume, 0..=100),
+        ("volume", &mut current.volume, VOLUME),
         ("fadein", &mut current.fadein, 0..=10000),
-        ("tempo", &mut current.tempo, 10..=400),
-        ("balance", &mut current.balance, 0..=100),
+        ("tempo", &mut current.tempo, TEMPO),
+        ("balance", &mut current.balance, BALANCE),
     ] {
-        if !range.contains(value) {
-            let name = &music.name;
-            output::debug(format_args!("BGM {name} has invalid {what} {value}"));
-            *value = (*value).clamp(*range.start(), *range.end());
-        }
+        clamp(("BGM", &music.name), what, value, range);
     }
-
+    let is_stopping = std::mem::take(&mut data.music_stopping);
     if is_stop_name(&music.name) {
         bgm_stop(game);
-    } else if data.music_stopping || previous.name != music.name {
-        game.audio.bgm_stop();
-        if game.files.open_music(&music.name).is_ok() {
-            game.audio.bgm_play(game.frames);
-        } else if !is_in_parentheses(&music.name) {
-            output::debug(format_args!("Music not found: {}", music.name));
-        }
+    } else if is_stopping || previous.name != music.name {
+        game.audio.stop_music();
+        load_bgm(game);
+    } else {
+        // Only what has changed: setting it again would end a fade
+        let current = &data.current_music;
+        game.audio.change_music(|music| {
+            if previous.volume != current.volume {
+                music.decoder_mut().set_volume(current.volume);
+            }
+            if previous.tempo != current.tempo {
+                music.set_pitch(current.tempo);
+            }
+            if previous.balance != current.balance {
+                music.decoder_mut().set_balance(current.balance);
+            }
+        });
     }
-    // Else only the volume, tempo and balance change (M4)
-    game.system.data.music_stopping = false;
+}
+
+const VOLUME: RangeInclusive<i32> = 0..=100;
+/// 50 to 200 in the editor, but Yume 2kki uses more.
+const TEMPO: RangeInclusive<i32> = 10..=400;
+const BALANCE: RangeInclusive<i32> = 0..=100;
+
+fn clamp((kind, name): (&str, &str), what: &str, value: &mut i32, range: RangeInclusive<i32>) {
+    if !range.contains(value) {
+        output::debug(format_args!("{kind} {name} has invalid {what} {value}"));
+        *value = (*value).clamp(*range.start(), *range.end());
+    }
+}
+
+/// `OnBgmReady`: plays the file of the current music.
+fn load_bgm(game: &mut Game) {
+    if game.exit_flag {
+        return;
+    }
+    let music = &game.system.data.current_music;
+    let mut file = match game.files.open_music_with_name(&music.name) {
+        Ok(file) => Some(file),
+        Err(_) => {
+            if !is_in_parentheses(&music.name) {
+                output::debug(format_args!("Music not found: {}", music.name));
+            }
+            return;
+        }
+    };
+    if let Some(path) = file
+        .as_mut()
+        .and_then(|file| read_link(game, &music.name, file))
+    {
+        file = game.files.folder().open_with_name(&path, &[]).ok();
+    }
+    let how = Sounding {
+        volume: music.volume,
+        pitch: music.tempo,
+        balance: music.balance,
+    };
+    let settings = (&game.player_settings.audio, &game.files);
+    (game.audio).play_music(file, (how, music.fadein), game.frames, settings);
+}
+
+/// `InelukiReadLink`: the KeyPatch plays MP3 files with a small text file in their place, which
+/// has the path of the sound. `None` if this is another file.
+fn read_link(game: &Game, name: &str, (path, file): &mut (String, Stream)) -> Option<String> {
+    const TOO_LARGE: usize = 500;
+    if !game.env.is_patch_key_patch() || !name.ends_with(".link") {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let size = file.take(TOO_LARGE as u64).read_to_end(&mut bytes).ok()?;
+    if size == TOO_LARGE {
+        file.rewind().ok()?;
+        return None;
+    }
+    let line = bytes.split(|byte| matches!(byte, b'\r' | b'\n')).next();
+    if bytes.is_empty() {
+        output::warning(format_args!("Ineluki MP3: Link file is empty: {path}"));
+    }
+    let line = game.env.encoding.decode(line.unwrap_or_default());
+    output::debug(format_args!("Ineluki MP3: Link file: {path} -> {line}"));
+    Some(path::canonical(&line))
 }
 
 pub fn bgm_stop(game: &mut Game) {
     game.system.data.current_music.name = "(OFF)".into();
-    game.audio.bgm_stop();
+    game.audio.stop_music();
 }
 
 /// The music fades out in `duration` milliseconds. For events it still plays until then.
-pub fn bgm_fade(game: &mut Game, _duration: i32, clear_current_music: bool) {
+pub fn bgm_fade(game: &mut Game, duration: i32, clear_current_music: bool) {
+    let fade = |music: &mut Resampler| music.decoder_mut().fade(0, duration);
+    game.audio.change_music(fade);
     let data = &mut game.system.data;
     if clear_current_music {
         data.current_music.name = "(OFF)".into();
     }
     data.music_stopping = true;
+}
+
+/// `BgmPlayedOnce`: the music has begun again.
+pub fn bgm_played_once(game: &Game) -> bool {
+    game.audio.has_music_played_once(game.frames)
+        && (game.env.has_easyrpg_extensions()
+            || match game.audio.music_kind() {
+                // The original engine does not tell it
+                Some(Kind::Wav) => false,
+                // Nor do newer versions of this patch
+                Some(Kind::Ogg) => game.env.config.patch_maniac < 210_519,
+                _ => true,
+            })
+}
+
+/// `BgmGetTicks`: the position in the music. Mostly in seconds, but for MIDI in the unit of the
+/// file.
+pub fn bgm_ticks(game: &Game) -> i32 {
+    let ticks = game.audio.music_ticks(game.frames);
+    let in_samples = game.env.is_patch_maniac() && !game.env.has_easyrpg_extensions();
+    match game.audio.music_kind() {
+        Some(Kind::Midi) => ticks,
+        Some(Kind::Ogg) if in_samples => ticks,
+        _ => {
+            let format = game.audio.music_format();
+            let rate = format.and_then(|format| i32::try_from(format.rate).ok());
+            ticks.checked_div(rate.unwrap_or(0)).unwrap_or(0)
+        }
+    }
 }
 
 pub fn memorize_bgm(game: &mut Game) {
@@ -351,26 +457,62 @@ pub fn toggle_atb_mode(game: &mut Game) {
     };
 }
 
-/// `SePlay` and `OnSeReady`. The sound itself comes with M4; the messages are here already.
-pub fn se_play(game: &mut Game, sound: &Sound, _stop_sounds: bool) {
+/// `SePlay` and `OnSeReady`. With `stop_sounds` a sound with the name "(OFF)" ends all others.
+pub fn se_play(game: &mut Game, sound: &Sound, stop_sounds: bool) {
     let name = &sound.name;
+    if name.is_empty() {
+        return;
+    }
+    if name == "(OFF)" {
+        if stop_sounds {
+            game.audio.stop_sounds();
+        }
+        return;
+    }
+    // Yume Nikki plays hundreds of sounds without volume at its start
+    if sound.volume == 0 {
+        return;
+    }
+    let mut how = Sounding {
+        volume: sound.volume,
+        pitch: sound.tempo,
+        balance: sound.balance,
+    };
+    clamp(("SE", name), "volume", &mut how.volume, VOLUME);
+    clamp(("SE", name), "tempo", &mut how.pitch, TEMPO);
+    clamp(("SE", name), "balance", &mut how.balance, BALANCE);
     // M6: `Game_Ineluki::Execute`
     let is_script = game.env.is_patch_key_patch() && name.ends_with(".script");
-    if is_stop_name(name) || sound.volume == 0 || game.exit_flag || is_script {
+    if game.exit_flag || is_script {
         return;
     }
-    if game.audio.sounds.contains(name) {
+
+    if game.audio.play_known_sound(name, how, game.time) {
         return;
     }
-    let Ok(file) = game.files.open_sound(name) else {
+    let Ok(mut file) = game.files.open_sound_with_name(name) else {
         if !is_in_parentheses(name) {
             output::debug(format_args!("Sound not found: {name}"));
+        } else if stop_sounds {
+            game.audio.stop_sounds();
         }
         return;
     };
-    if audio::is_sound(file) {
-        game.audio.sounds.insert(name.clone());
-    } else {
+    match read_link(game, name, &mut file) {
+        None => play_sound_file(game, name, Some(file.1), how),
+        Some(path) if !game.audio.play_known_sound(&path, how, game.time) => {
+            let file = game.files.folder().open(&path, &[]).ok();
+            play_sound_file(game, &path, file, how);
+        }
+        Some(_) => {}
+    }
+}
+
+fn play_sound_file(game: &mut Game, name: &str, file: Option<Stream>, how: Sounding) {
+    let settings = (&game.player_settings.audio, &game.files);
+    let is_supported =
+        file.is_some_and(|file| (game.audio).play_sound((name, file), how, game.time, settings));
+    if !is_supported {
         output::warning(format_args!("Sound {name}: Format not supported"));
     }
 }

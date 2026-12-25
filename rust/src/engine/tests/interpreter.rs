@@ -52,19 +52,19 @@ fn parallel(id: i32, commands: Vec<EventCommand>) -> Event {
 }
 
 /// Numbers for commands that try many values
-struct Numbers(u32);
+pub struct Numbers(pub u32);
 
 impl Numbers {
-    fn below(&mut self, count: u32) -> u32 {
+    pub fn below(&mut self, count: u32) -> u32 {
         self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12345);
         (self.0 >> 16) % count
     }
 
-    fn one_of(&mut self, values: &[i32]) -> i32 {
+    pub fn one_of(&mut self, values: &[i32]) -> i32 {
         values[self.below(values.len() as u32) as usize]
     }
 
-    fn between(&mut self, first: i32, last: i32) -> i32 {
+    pub fn between(&mut self, first: i32, last: i32) -> i32 {
         first + self.below((last - first + 1) as u32) as i32
     }
 }

@@ -1,0 +1,189 @@
+O wav 16000/1
+R 245c38874ba1160a 4096 ticks=4096 finished=0 loops=0
+R 92efed8c6fcac98f 1336 ticks=5432 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5432 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5432 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5432 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5432 finished=1 loops=0
+O wav 8000/2
+R 42acf205b6b05140 4096 ticks=2048 finished=0 loops=0
+R 2739b073af7881f5 4096 ticks=4096 finished=0 loops=0
+R ed26696ccbaef430 4096 ticks=6144 finished=0 loops=0
+R 941f78eef3ad36e5 2816 ticks=7552 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=7552 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=7552 finished=1 loops=0
+O wav 22050/1
+R 3232095034a13982 1686 ticks=1686 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1686 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1686 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1686 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1686 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1686 finished=1 loops=0
+O wav 11025/2
+R 292acfe89bca4325 4096 ticks=2048 finished=0 loops=0
+R 292acfe89bca4325 4096 ticks=4096 finished=0 loops=0
+R 292acfe89bca4325 4096 ticks=6144 finished=0 loops=0
+R b6379a354d15c080 882 ticks=6585 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6585 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6585 finished=1 loops=0
+O wav 48000/2
+R 37675b8cbaf8c37d 4014 ticks=2007 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2007 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2007 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2007 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2007 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2007 finished=1 loops=0
+O wav 16000/2
+R a9ce5481aea14285 3298 ticks=1649 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1649 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1649 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1649 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1649 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1649 finished=1 loops=0
+O wav 16000/2
+R cc2d9346f0e13d1e 3396 ticks=1698 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1698 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1698 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1698 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1698 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1698 finished=1 loops=0
+O wav 48000/1
+R ef702510dbd3f325 4096 ticks=4096 finished=0 loops=0
+R 722213575078cadd 1319 ticks=5415 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5415 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5415 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5415 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5415 finished=1 loops=0
+O wav 16000/1
+R 7f6b8e79865bcb2e 2101 ticks=2101 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2101 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2101 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2101 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2101 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2101 finished=1 loops=0
+O wav 16000/2
+R c7e7f8bc28add041 4096 ticks=2048 finished=0 loops=0
+R a245116dc75dfedb 3634 ticks=3865 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3865 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3865 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3865 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3865 finished=1 loops=0
+O wav 22050/2
+R 0586918ec5cd680f 2500 ticks=1250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1250 finished=1 loops=0
+O wav 22050/2
+R 583249bf42e06fe9 2000 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+O wav 22050/2
+R 583249bf42e06fe9 2000 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=1000 finished=1 loops=0
+O wav 22050/2
+R b9d103fd6854a325 0 ticks=0 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=0 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=0 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=0 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=0 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=0 finished=1 loops=0
+O wav 22050/2
+R ee302c0fb214cb79 500 ticks=250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=250 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=250 finished=1 loops=0
+O wav 22050/2
+R ae4aded644f2e9e4 4096 ticks=2048 finished=0 loops=0
+R 131600ad18259a08 1904 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+O wav 22050/2
+R ae4aded644f2e9e4 4096 ticks=2048 finished=0 loops=0
+R 131600ad18259a08 1904 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+O wav 22050/2
+R ae4aded644f2e9e4 4096 ticks=2048 finished=0 loops=0
+R 131600ad18259a08 1904 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=3000 finished=1 loops=0
+O wav 32000/2
+R a0fb6ab92954cb47 4000 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+O wav 32000/2
+R 00bd35cd3fc78d8d 4000 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=2000 finished=1 loops=0
+O wav 44100/1
+R 0e57ac6a649cfd35 4096 ticks=4096 finished=0 loops=0
+R 2d99d90cc63108d9 904 ticks=5000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=5000 finished=1 loops=0
+O wav 8000/1
+R 951433678966ea51 4096 ticks=4096 finished=0 loops=0
+R ed503135ad283b35 4096 ticks=8192 finished=0 loops=0
+R b9d103fd6854a325 0 ticks=8192 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=8192 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=8192 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=8192 finished=1 loops=0
+O wav 11025/2
+R e57cd845bd84661f 4096 ticks=2048 finished=0 loops=0
+R 74a32ec4e90b02b1 4096 ticks=4096 finished=0 loops=0
+R b9d103fd6854a325 0 ticks=4096 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=4096 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=4096 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=4096 finished=1 loops=0
+O wav 22050/1
+R f616b24862a68c62 4096 ticks=4096 finished=0 loops=0
+R de85f121831c5783 1904 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+O wav 22050/1
+R b248046b843b08b1 4096 ticks=4096 finished=0 loops=0
+R c9579ac0d0b6f11c 1964 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0
+O wav 22050/2
+R 8994e1eec02ecdfa 4096 ticks=2048 finished=0 loops=0
+R 5d8576d102af648e 4096 ticks=4096 finished=0 loops=0
+R 6a586461173c42f6 3808 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6000 finished=1 loops=0
+O wav 22050/2
+R 06d06a078a437fb2 4096 ticks=2048 finished=0 loops=0
+R 332493c921c17d45 4096 ticks=4096 finished=0 loops=0
+R 359d15d8bc052cec 3928 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0
+R b9d103fd6854a325 0 ticks=6060 finished=1 loops=0

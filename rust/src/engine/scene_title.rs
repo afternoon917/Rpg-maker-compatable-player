@@ -148,6 +148,7 @@ impl Scene for SceneTitle {
         system::reset_system_graphic(game);
         if game.scenes.restart_title {
             game.images.clear_all();
+            game.audio.forget_sounds();
             program::reset_game_objects(game);
             *self = Self::start(game);
             game.view.list.add(Id::Window(0));

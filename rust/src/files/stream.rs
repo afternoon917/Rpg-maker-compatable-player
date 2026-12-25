@@ -16,8 +16,8 @@ pub enum Stream {
     Packed(BufReader<Box<dyn Packed>>),
 }
 
-/// A file in the app
-pub trait Packed: Read + Seek + Debug {}
+/// A file in the app. The thread of the sound can read it.
+pub trait Packed: Read + Seek + Debug + Send {}
 
 impl Stream {
     pub fn from_app(file: impl Packed + 'static) -> Self {

@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["play", "--trace", "trace.txt", "--project-path", "sample/play/r0002-2k3e.zip", "--save-path", ".", "--encoding", "1252", "--seed", "5", "--new-game", "--start-map-id", "3", "--start-position", "6", "12", "--replay-input", "input.log", "--audio", "--layers", "state,sound"]
+status.code = 0
+fs.sandbox = true
+fs.base = "play-r0002-2k3e-2-other-sound.in"

@@ -73,6 +73,8 @@ pub struct Game {
     pub player_settings: PlayerSettings,
     /// `Player::frames`: goes on over a new game, read only by the audio without sound.
     pub frames: i32,
+    /// `Game_Clock::GetFrameTime` in frames: goes on while the screen changes, too.
+    pub time: i32,
     pub exit_flag: bool,
     pub reset_flag: bool,
     pub scenes: Scenes,
@@ -128,6 +130,7 @@ impl Game {
             start: StartOptions::default(),
             player_settings: PlayerSettings::default(),
             frames: 0,
+            time: 0,
             exit_flag: false,
             reset_flag: false,
             scenes: Scenes::default(),

@@ -6,6 +6,7 @@ pub mod files;
 pub mod lcf;
 pub mod ops;
 pub mod play;
+pub mod sound;
 pub mod text;
 
 /// What a command returns: `Ok(())` ends with exit code 0.

@@ -58,7 +58,7 @@ pub enum Setting {
     ScreenScale,
     MusicVolume,
     SoundVolume,
-    NativeMidi,
+    FluidSynth,
     StartupLogos,
     SettingsAutosave,
     SettingsInTitle,
@@ -216,7 +216,10 @@ impl WindowSettings {
         let (action, value) = (option.action, option.current);
         match action {
             Some(Action::Push(mode, arg)) => self.push(game, mode, arg),
-            Some(Action::Change(setting)) => change(&mut game.player_settings, setting, value),
+            Some(Action::Change(setting)) => {
+                change(&mut game.player_settings, setting, value);
+                game.audio.apply(&game.player_settings.audio);
+            }
             Some(Action::Nothing) | None => {}
         }
     }
@@ -239,7 +242,7 @@ impl WindowSettings {
             Mode::Input => page.input(&game.player_settings),
             Mode::Video => page.video(game),
             Mode::Audio => page.audio(&game.player_settings),
-            Mode::AudioMidi => page.audio_midi(&game.player_settings),
+            Mode::AudioMidi => page.audio_midi(game),
             Mode::Engine => page.engine(game),
             Mode::License => page.license(game.player_settings.ui),
             Mode::ButtonCategory => page.button_category(),
@@ -315,7 +318,7 @@ fn change(settings: &mut PlayerSettings, setting: Setting, value: i32) {
         S::ScreenScale => settings.video.screen_scale = value,
         S::MusicVolume => settings.audio.music_volume = value,
         S::SoundVolume => settings.audio.sound_volume = value,
-        S::NativeMidi => flip(&mut settings.audio.native_midi),
+        S::FluidSynth => flip(&mut settings.audio.fluidsynth),
         S::StartupLogos => choose(&mut settings.startup_logos, value),
         S::SettingsAutosave => flip(&mut settings.settings_autosave),
         S::SettingsInTitle => flip(&mut settings.settings_in_title),
@@ -496,20 +499,27 @@ impl Page {
         self.item("MIDI drivers", "Configure MIDI playback", "", action);
     }
 
-    /// The players for MIDI files: the first one that works is used.
-    fn audio_midi(&mut self, settings: &PlayerSettings) {
-        // Only the headless original knows the MIDI of the system, which does not work there.
-        // The others need libraries or files that neither platform has.
-        if settings.ui == Ui::Libretro {
-            let on = settings.audio.native_midi;
-            let help = "Play MIDI through the operating system ";
-            let option = self.toggle("Native MIDI", help, Setting::NativeMidi, on);
+    /// The players for MIDI files: the first one that works is used. The original knows more, but
+    /// not on every platform.
+    fn audio_midi(&mut self, game: &mut Game) {
+        let settings = &game.player_settings.audio;
+        let (is_working, status) = game.audio.soundfonts.check(settings, &game.files);
+        let help = "Play MIDI using SF2 soundfonts";
+        let on = settings.fluidsynth;
+        let option = self.toggle("FluidSynth (SF2)", help, Setting::FluidSynth, on);
+        option.help2 = status;
+        if !is_working {
             option.text.push_str(" [Not working]");
             option.color = system_color::KNOCKOUT;
+        } else if on {
+            option.text.push_str(" [In use]");
         }
+        let name = match is_working && on {
+            true => "FmMidi",
+            false => "FmMidi [In use]",
+        };
         let help = "Play MIDI using the built-in MIDI synthesizer";
-        let option = self.item("FmMidi [In use]", help, "[Always ON]", Action::Nothing);
-        option.action = None;
+        self.item(name, help, "[Always ON]", Action::Nothing).action = None;
         let help = "The first active and working option is used for MIDI";
         let option = self.item("> Information <", help, "", Action::Nothing);
         "Changes take effect when a new MIDI file is played".clone_into(&mut option.help2);
@@ -668,6 +678,16 @@ impl Page {
                     "MIDI file parser and Yamaha YM2608 FM synthesizer",
                     "BSD",
                 ),
+                ("mpg123", "Decodes MPEG Audio Layer 1, 2 and 3", "LGPLv2.1+"),
+                ("ogg", "Ogg container format library", "BSD"),
+                ("vorbis", "Decodes the free Ogg Vorbis audio codec", "BSD"),
+                ("opus", "Decodes the free OPUS audio codec", "BSD"),
+                (
+                    "FluidSynth",
+                    "MIDI synthesizer supporting SoundFont 2",
+                    "LGPLv2.1+",
+                ),
+                ("speexdsp", "Audio resampler", "BSD"),
                 ("dr_wav", "Decodes sampled audio data (WAV)", "MIT-0"),
                 ("lhasa", "For parsing LHA (.lzh) archives", "ISC"),
                 ("nlohmann_json", "Processing of JSON files", "MIT"),

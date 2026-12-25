@@ -1,0 +1,31 @@
+stop
+bgm 100 8 0 50 sample/sound/tone 6.wav
+se-stop
+se 66 100 50 sample/sound/tone 5.wav
+decode 735 4
+se 100 175 50 sample/sound/odd extensible.wav
+se 100 191 50 sample/sound/odd 24 bit.wav
+decode 735 109
+stop
+bgm 100 100 0 50 sample/sound/odd float.wav
+decode 735 48
+fade 43963
+decode 735 60
+stop
+decode 735 19
+decode 735 4
+fade 23
+se 10 258 50 sample/sound/loud 7.wav
+se 70 66 50 sample/sound/odd 24 bit.wav
+se 29 100 50 sample/sound/bad png.mp3
+se 100 100 0 sample/sound/odd data size huge.wav
+se 100 400 50 sample/sound/odd ima adpcm 2.wav
+se 21 100 50 sample/sound/tone 5.wav
+se 100 100 51 sample/sound/loud 7.wav
+se 100 187 50 sample/sound/odd 24 bit.wav
+se 100 100 50 sample/sound/odd data too short.wav
+se 67 177 50 sample/sound/odd a law.wav
+pause
+decode 44100 1
+resume
+decode 735 1

@@ -1,0 +1,37 @@
+stop
+bgm 62 375 0 100 sample/sound/loud 3.wav
+fade 734
+se 68 156 50 sample/sound/odd mu law.wav
+se 100 100 -10 sample/sound/loud 7.wav
+se 100 100 50 sample/sound/tone 8.wav
+se 100 86 50 sample/sound/odd data empty.wav
+se 100 10 50 sample/sound/odd ms adpcm 2.wav
+se 100 100 79 sample/sound/odd a law.wav
+se 19 100 50 sample/sound/odd 32 bit.wav
+se 44 100 50 sample/sound/tone 1.wav
+se 100 38 0 sample/sound/tone 1.wav
+se 100 400 50 sample/sound/odd a law.wav
+se 49 247 50 sample/sound/tone 5.wav
+se 28 100 50 sample/sound/tone 1.wav
+se 0 100 50 sample/sound/odd ms adpcm 2.wav
+se 100 98 72 sample/sound/odd 32 bit.wav
+se 68 100 50 sample/sound/odd ima adpcm 1.wav
+se 100 10 50 sample/sound/odd ms adpcm 2.wav
+se 44 182 78 sample/sound/loud 3.wav
+se 73 210 100 sample/sound/tone 1.wav
+se 100 10 100 sample/sound/odd data smaller than file.wav
+se 100 100 61 sample/sound/odd data smaller than file.wav
+se 100 152 18 sample/sound/odd data smaller than file.wav
+se 100 55 100 sample/sound/tone 1.wav
+se 100 100 51 sample/sound/odd 32 bit.wav
+se 100 77 55 sample/sound/odd more chunks.wav
+se 62 110 50 sample/sound/odd data smaller than file.wav
+se 79 100 50 sample/sound/odd data empty.wav
+se 100 100 50 sample/sound/loud 7.wav
+se 100 100 0 sample/sound/odd 32 bit.wav
+se 61 385 100 sample/sound/loud 7.wav
+se 0 142 77 sample/sound/odd data too short.wav
+se 84 100 100 sample/sound/odd more chunks.wav
+decode 735 8
+resume
+decode 735 52

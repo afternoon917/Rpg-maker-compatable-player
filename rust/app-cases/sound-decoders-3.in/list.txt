@@ -1,0 +1,25 @@
+open sample/sound/odd no notes.mid
+loop 1
+read 1470 10
+read 1470 2
+read 1470 3
+read 5 2
+read 5 1
+read 1470 5
+read 1470 10
+read 44100 3
+read 101 3
+read 1470 10
+read 1470 10
+read 1470 20
+read 3 1
+read 44100 10
+read 1470 10
+read 1470 20
+read 100 5
+read 1470 2
+read 100 20
+read 1470 5
+read 1470 20
+read 1470 20
+read 100001 1

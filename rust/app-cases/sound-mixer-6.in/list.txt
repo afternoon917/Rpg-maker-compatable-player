@@ -1,0 +1,32 @@
+stop
+bgm 100 100 0 50 sample/sound/tone 5.wav
+se 0 100 50 sample/sound/odd ima adpcm 1.wav
+decode 735 3
+se 100 100 50 sample/sound/bad three bytes.ogg
+se 100 55 50 sample/sound/odd 24 bit.wav
+pitch 100
+decode 735 113
+volume 100
+fade 168
+decode 735 8
+stop
+bgm 100 400 0 100 sample/sound/odd data size odd.wav
+decode 735 10
+resume
+decode 735 40
+pitch 127
+decode 735 5
+music-volume 61
+decode 735 7
+decode 735 55
+stop
+bgm 42 100 0 50 sample/sound/odd ima adpcm 1.wav
+decode 735 1
+se 81 100 50 sample/sound/tone 2.wav
+se 0 268 50 sample/sound/odd data too short.wav
+se 100 100 43 sample/sound/odd data too short.wav
+decode 735 53
+stop
+bgm 100 100 0 58 sample/sound/odd a law.wav
+balance 50
+decode 735 5

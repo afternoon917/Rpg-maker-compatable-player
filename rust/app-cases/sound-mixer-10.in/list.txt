@@ -1,0 +1,20 @@
+stop
+bgm 89 101 0 50 sample/sound/odd track length 1.mid
+se 101 160 14 sample/sound/tone 1.wav
+decode 734 10
+se 100 100 50 sample/sound/tone 1.wav
+decode 735 68
+decode 735 3
+stop
+bgm 100 59 0 100 sample/sound/odd no notes.mid
+decode 735 1
+decode 735 1
+se 100 127 0 sample/sound/tone 6.wav
+decode 735 8
+decode 735 29
+pitch 100
+music-volume 100
+se 100 126 -10 sample/sound/tone 1.wav
+se 41 100 100 sample/sound/odd data size huge.wav
+se 73 100 50 sample/sound/odd data size huge.wav
+decode 735 1

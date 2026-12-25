@@ -1,0 +1,77 @@
+LOG 3 Audio Decoder: Recursion depth exceeded. Probably stream error.
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=1 type=
+D c18b83c26209be4d ticks=0 once=0 playing=1 type=
+D 59b54cf6f958c435 ticks=0 once=0 playing=1 type=
+D afa2860ca9309b26 ticks=0 once=0 playing=1 type=
+D 06c112cd715e1074 ticks=0 once=0 playing=1 type=
+D dd92c8f52c4fbaef ticks=0 once=0 playing=1 type=
+D af7d2f3545e1a170 ticks=0 once=0 playing=1 type=
+D 1dbff848bdc0b9c1 ticks=0 once=0 playing=1 type=
+LOG 3 Couldn't play sample/sound/loud 7.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd ms adpcm 2.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/loud 7.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/loud 7.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd data empty.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd ms adpcm 2.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/tone 2.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd mu law.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd float.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd data size huge.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/loud 7.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/tone 8.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/tone 2.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd ms adpcm 2.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/tone 6.wav SE. No free channel available
+D dcaf0f113177fba3 ticks=0 once=0 playing=1 type=
+D bcbe314d738bb9c7 ticks=0 once=0 playing=1 type=
+D cd9d7ba19d29f71b ticks=0 once=0 playing=1 type=
+D 926d3a1de71bd762 ticks=0 once=0 playing=1 type=
+D 4d373e534e60bef3 ticks=0 once=0 playing=1 type=
+D 5c0a95374a4b4ec6 ticks=0 once=0 playing=1 type=
+D bd59c2cfe99e87b8 ticks=0 once=0 playing=1 type=
+D f42447a76fbc9771 ticks=0 once=0 playing=1 type=
+D da469345e7cf2d09 ticks=0 once=0 playing=1 type=
+LOG 3 Fluidsynth: Could not load soundfont.
+D 8ed7f08f2b80debb ticks=0 once=1 playing=1 type=midi format=44100/2
+D d8493462347a54d8 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 5027d928e02af67f ticks=0 once=1 playing=1 type=midi format=44100/2
+D 064e74fea8ee322d ticks=0 once=1 playing=1 type=midi format=44100/2
+D 826a0c9ec7cb30b2 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 7d9ea7cfcd70f813 ticks=0 once=1 playing=1 type=midi format=44100/2
+D d89e66abf87945f0 ticks=0 once=1 playing=1 type=midi format=44100/2
+D fe4779c6fad6bf19 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 473f57f3f05a8231 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 26f76432eea80661 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 28989f8b2437a435 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 52c926126c6c7ed9 ticks=0 once=1 playing=1 type=midi format=44100/2
+D f78137915d8c6098 ticks=0 once=1 playing=1 type=midi format=44100/2
+D e28b9a748aa7b658 ticks=0 once=1 playing=1 type=midi format=44100/2
+D b231c72d327253c7 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 56a756152b610653 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 766bae2f944b5919 ticks=0 once=1 playing=1 type=midi format=44100/2
+D a9a69541eb80af94 ticks=0 once=1 playing=1 type=midi format=44100/2
+D ab7e740fe5776105 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 78e7338af6c6651d ticks=0 once=1 playing=1 type=midi format=44100/2
+D 033c412f99aa1cb9 ticks=0 once=1 playing=1 type=midi format=44100/2
+D f994bc048e214422 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 44af546fdfa08ba6 ticks=0 once=1 playing=1 type=midi format=44100/2
+D 168a27157d074163 ticks=0 once=1 playing=1 type=midi format=44100/2
+D fe5a39ca07a14971 ticks=0 once=1 playing=1 type=midi format=44100/2
+D c7fc0ba54b045738 ticks=0 once=1 playing=1 type=midi format=44100/2
+D c62a6a9a02edf280 ticks=0 once=1 playing=1 type=midi format=44100/2
+D e56200346e84a1a8 ticks=0 once=1 playing=1 type=midi format=44100/2
+D a7d42d365d178bc8 ticks=0 once=1 playing=1 type=midi format=44100/2
+D e06001f6cb35b667 ticks=0 once=1 playing=1 type=midi format=44100/2
+D a6063fa3bd94fb82 ticks=0 once=1 playing=1 type=midi format=44100/2
+D f6760d85120b3b5f ticks=0 once=1 playing=1 type=midi format=44100/2
+D 645e176ebf2bbaec ticks=0 once=1 playing=1 type=midi format=44100/2
+D e4c3cea4748fac48 ticks=0 once=1 playing=1 type=midi format=44100/2
+D d73c6c2b6859a6b4 ticks=0 once=1 playing=1 type=midi format=44100/2
+D aaf905be8d244ffe ticks=0 once=1 playing=1 type=midi format=44100/2
+D 7aeb3363dd85e3fa ticks=0 once=1 playing=1 type=midi format=44100/2

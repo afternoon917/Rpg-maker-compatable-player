@@ -1,0 +1,62 @@
+stop
+bgm 100 234 0 100 sample/sound/odd loop at the start.mid
+se 100 348 50 sample/sound/tone 8.wav
+decode 735 2
+decode 2 12
+bgm 100 100 402 50 sample/sound/song 4.mid
+se 100 100 42 sample/sound/odd data too short.wav
+se 100 10 50 sample/sound/tone 5.wav
+se 13 58 50 sample/sound/odd a law.wav
+se 100 390 50 sample/sound/tone 4.wav
+se 100 100 100 sample/sound/tone 4.wav
+se 100 100 99 sample/sound/tone 8.wav
+se 83 100 50 sample/sound/odd a law.wav
+se 100 100 50 sample/sound/odd a law.wav
+se 100 100 58 sample/sound/tone 8.wav
+se 95 346 50 sample/sound/tone 1.wav
+se 30 310 50 sample/sound/tone 4.wav
+se 100 69 50 sample/sound/odd mu law.wav
+se 100 100 0 sample/sound/tone 4.wav
+se 13 100 50 sample/sound/tone 8.wav
+se 0 100 50 sample/sound/odd ms adpcm 1.wav
+se 1 100 50 sample/sound/odd mu law.wav
+se 100 100 100 sample/sound/odd 24 bit.wav
+se 100 100 50 sample/sound/tone 8.wav
+se 61 162 50 sample/sound/tone 4.wav
+se 100 100 50 sample/sound/tone 8.wav
+se 71 400 50 sample/sound/tone 8.wav
+se 100 300 50 sample/sound/odd a law.wav
+se 100 100 50 sample/sound/tone 4.wav
+se 100 100 0 sample/sound/odd data too short.wav
+se 100 198 50 sample/sound/odd ima adpcm 1.wav
+se 100 100 50 sample/sound/odd a law.wav
+se 0 6 0 sample/sound/tone 8.wav
+se 91 100 18 sample/sound/odd more chunks.wav
+se 100 95 50 sample/sound/tone 8.wav
+se 100 100 50 sample/sound/odd a law.wav
+se 82 100 0 sample/sound/tone 8.wav
+se 6 100 49 sample/sound/odd a law.wav
+decode 735 13
+stop
+bgm 81 100 0 100 sample/sound/song 2.mid
+se 35 100 50 sample/sound/tone 8.wav
+decode 735 8
+se 47 100 56 sample/sound/tone 8.wav
+se 0 167 50 sample/sound/odd a law.wav
+decode 735 52
+stop
+bgm 100 329 0 50 sample/sound/odd ima adpcm 2.wav
+decode 735 1
+se 71 100 50 sample/sound/odd data size huge.wav
+se 100 10 85 sample/sound/tone 8.wav
+decode 2 6
+se 19 153 74 sample/sound/odd 24 bit.wav
+balance 50
+stop
+decode 735 12
+resume
+decode 735 150
+stop
+bgm 100 100 0 50 sample/sound/odd a law.wav
+pitch 57
+decode 735 2

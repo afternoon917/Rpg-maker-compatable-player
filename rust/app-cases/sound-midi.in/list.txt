@@ -1,0 +1,63 @@
+stop
+bgm 100 100 0 50 sample/sound/song 0.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/song 1.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/song 2.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/song 3.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/song 4.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/song 5.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd very short.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd no notes.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd loop at the end.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd loop at the start.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd starts late.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd smpte.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd format 2.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd header length.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd track length 1.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd track length 50.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd bytes after the end.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd values too large.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd other messages.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd sysex without end.mid
+decode 1470 60
+stop
+bgm 100 100 0 50 sample/sound/odd tempo short.mid
+decode 1470 60

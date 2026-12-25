@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["sound", "list.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "sound-mixer-11.in"

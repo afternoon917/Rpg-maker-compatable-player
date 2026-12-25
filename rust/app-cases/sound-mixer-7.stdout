@@ -1,0 +1,261 @@
+LOG 3 Fluidsynth: Could not load soundfont.
+D d7ef015484a9b866 ticks=7 once=0 playing=1 type=midi format=44100/2
+D 9a0596da67585185 ticks=14 once=0 playing=1 type=midi format=44100/2
+D 9b19f08ee4ae5c86 ticks=14 once=0 playing=1 type=midi format=44100/2
+D 40a3392639e79502 ticks=15 once=0 playing=1 type=midi format=44100/2
+D 792aa262f18dd9d4 ticks=15 once=0 playing=1 type=midi format=44100/2
+D 118a0dea104dc782 ticks=15 once=0 playing=1 type=midi format=44100/2
+D bd9285d5c579931a ticks=15 once=0 playing=1 type=midi format=44100/2
+D da95461896260467 ticks=15 once=0 playing=1 type=midi format=44100/2
+D 2f634a660b462b9d ticks=15 once=0 playing=1 type=midi format=44100/2
+D 34d263e8da82e6f9 ticks=15 once=0 playing=1 type=midi format=44100/2
+D e8a922cec75f4761 ticks=15 once=0 playing=1 type=midi format=44100/2
+D aafcf5b4f6f53591 ticks=15 once=0 playing=1 type=midi format=44100/2
+D c3603bb2f3c4910d ticks=15 once=0 playing=1 type=midi format=44100/2
+D 73b290ff8962f535 ticks=15 once=0 playing=1 type=midi format=44100/2
+LOG 3 Couldn't play sample/sound/tone 8.wav SE. No free channel available
+LOG 3 Couldn't play sample/sound/odd a law.wav SE. No free channel available
+D 34d29b0561a62246 ticks=25 once=0 playing=1 type=midi format=44100/2
+D 36cd175f85e3bd18 ticks=51 once=0 playing=1 type=midi format=44100/2
+D 92c69d1ec6134be5 ticks=76 once=0 playing=1 type=midi format=44100/2
+D 1c57a64dcc217f06 ticks=102 once=0 playing=1 type=midi format=44100/2
+D 9b80019007c50016 ticks=128 once=0 playing=1 type=midi format=44100/2
+D 73612fc718433036 ticks=154 once=0 playing=1 type=midi format=44100/2
+D a3d30e6d807f58e9 ticks=179 once=0 playing=1 type=midi format=44100/2
+D bfc0289efaf6be09 ticks=205 once=0 playing=1 type=midi format=44100/2
+D 91be9f92ccf46d6c ticks=231 once=0 playing=1 type=midi format=44100/2
+D 168bff6d881b5145 ticks=256 once=0 playing=1 type=midi format=44100/2
+D df120794e49664a1 ticks=282 once=0 playing=1 type=midi format=44100/2
+D 4bfebb9743199453 ticks=308 once=0 playing=1 type=midi format=44100/2
+D 40436a68e54f668c ticks=334 once=0 playing=1 type=midi format=44100/2
+D 39e8b6c7ef15ad2f ticks=31 once=0 playing=1 type=midi format=44100/2
+D 7585bad1ea387ff5 ticks=63 once=0 playing=1 type=midi format=44100/2
+D f683dcc6db030ec2 ticks=95 once=0 playing=1 type=midi format=44100/2
+D 410d5e6bea0dc145 ticks=127 once=0 playing=1 type=midi format=44100/2
+D c02a853e8c8cf7ce ticks=159 once=0 playing=1 type=midi format=44100/2
+D 99b140c7b6c26f18 ticks=191 once=0 playing=1 type=midi format=44100/2
+D b6d3cbbcdb6f165c ticks=223 once=0 playing=1 type=midi format=44100/2
+D 7711839ffcc84426 ticks=255 once=0 playing=1 type=midi format=44100/2
+D c1ae63800e6cff77 ticks=287 once=0 playing=1 type=midi format=44100/2
+D 379a7dd046162a2c ticks=319 once=0 playing=1 type=midi format=44100/2
+D 840abe7b4d3903df ticks=351 once=0 playing=1 type=midi format=44100/2
+D 7b513834083b0af5 ticks=383 once=0 playing=1 type=midi format=44100/2
+D 4c8bef696085f267 ticks=415 once=0 playing=1 type=midi format=44100/2
+D 10d4965548e33b76 ticks=447 once=0 playing=1 type=midi format=44100/2
+D 66e2a35db5f49f98 ticks=479 once=0 playing=1 type=midi format=44100/2
+D f3e7839ed19711db ticks=511 once=0 playing=1 type=midi format=44100/2
+D 5ec1dce10092c60a ticks=543 once=0 playing=1 type=midi format=44100/2
+D 4370e5795f27f38b ticks=575 once=0 playing=1 type=midi format=44100/2
+D c707f42e03e397ae ticks=607 once=0 playing=1 type=midi format=44100/2
+D f5bfaf2585fc5ec5 ticks=639 once=0 playing=1 type=midi format=44100/2
+D 7d9e4311dc04e3ce ticks=671 once=0 playing=1 type=midi format=44100/2
+D b09fa68981c86bb7 ticks=703 once=0 playing=1 type=midi format=44100/2
+D f61cca4557292209 ticks=735 once=0 playing=1 type=midi format=44100/2
+D 8c326f7b85210c81 ticks=767 once=0 playing=1 type=midi format=44100/2
+D d082ea77580b589d ticks=799 once=0 playing=1 type=midi format=44100/2
+D 4da6466cbec9bf17 ticks=831 once=0 playing=1 type=midi format=44100/2
+D 7781a2d08b492b82 ticks=863 once=0 playing=1 type=midi format=44100/2
+D 0befc735d9ac82ba ticks=895 once=0 playing=1 type=midi format=44100/2
+D 073a1dde3d8af350 ticks=927 once=0 playing=1 type=midi format=44100/2
+D 3dd5dcc7fba60fe5 ticks=959 once=0 playing=1 type=midi format=44100/2
+D d37ad186fb5cf94a ticks=991 once=0 playing=1 type=midi format=44100/2
+D 443036af14ca3674 ticks=1023 once=0 playing=1 type=midi format=44100/2
+D 6415d81e9e9fba53 ticks=1055 once=0 playing=1 type=midi format=44100/2
+D 9e94a37da0dd174f ticks=1087 once=0 playing=1 type=midi format=44100/2
+D b5476adc543af2a8 ticks=1119 once=0 playing=1 type=midi format=44100/2
+D 8da75bfc312dae72 ticks=1151 once=0 playing=1 type=midi format=44100/2
+D 1093d2059522fc2e ticks=1183 once=0 playing=1 type=midi format=44100/2
+D 2363759cefa089b9 ticks=1215 once=0 playing=1 type=midi format=44100/2
+D 3587653c5cdd7f05 ticks=1247 once=0 playing=1 type=midi format=44100/2
+D d2b3818a9859b005 ticks=1279 once=0 playing=1 type=midi format=44100/2
+D 1d446a2db093d00d ticks=1311 once=0 playing=1 type=midi format=44100/2
+D 0087327c67ffea79 ticks=1343 once=0 playing=1 type=midi format=44100/2
+D ea6752a2d0f62883 ticks=1375 once=0 playing=1 type=midi format=44100/2
+D bc13a921e8f0f01c ticks=1407 once=0 playing=1 type=midi format=44100/2
+D acc4082058420ac5 ticks=1439 once=0 playing=1 type=midi format=44100/2
+D 80681a05c0b379bf ticks=1471 once=0 playing=1 type=midi format=44100/2
+D 9a5fc6f1dc4b7807 ticks=1503 once=0 playing=1 type=midi format=44100/2
+D 8bcc97dfdc0c7afb ticks=1535 once=0 playing=1 type=midi format=44100/2
+D d4c6e165d500236f ticks=1567 once=0 playing=1 type=midi format=44100/2
+D 6d6131adb82eaf5c ticks=1599 once=0 playing=1 type=midi format=44100/2
+D 769a2fe44ad5ba24 ticks=1631 once=0 playing=1 type=midi format=44100/2
+D cb52e4bd8cff3488 ticks=1663 once=0 playing=1 type=midi format=44100/2
+D 510d4ad9555291c4 ticks=1695 once=0 playing=1 type=midi format=44100/2
+D 9b0299681b4ad445 ticks=1727 once=0 playing=1 type=midi format=44100/2
+D 45c9a601006913b1 ticks=1759 once=0 playing=1 type=midi format=44100/2
+D afb73e3bb2a8e7df ticks=1791 once=0 playing=1 type=midi format=44100/2
+D 7fba4a196bc1b8fb ticks=1823 once=0 playing=1 type=midi format=44100/2
+D dff93eee8d4ffb41 ticks=1855 once=0 playing=1 type=midi format=44100/2
+D 5e637ba2144ebb03 ticks=1887 once=0 playing=1 type=midi format=44100/2
+D 0909d3e96d357329 ticks=1919 once=0 playing=1 type=midi format=44100/2
+D 7d21794e48231dc7 ticks=1280 once=0 playing=1 type=wav format=22050/2
+D 18a98f3971f32778 ticks=1469 once=0 playing=1 type=wav format=22050/2
+D c7f82fc9ef007c0a ticks=1472 once=0 playing=1 type=wav format=22050/2
+D bd19c4ec221d4094 ticks=1475 once=0 playing=1 type=wav format=22050/2
+D 877a42ce60eba4a6 ticks=1478 once=0 playing=1 type=wav format=22050/2
+D 481d894ae33a6faf ticks=1482 once=0 playing=1 type=wav format=22050/2
+D 3503091531badfd9 ticks=1485 once=0 playing=1 type=wav format=22050/2
+D 46e3cc47c3e45551 ticks=0 once=0 playing=0 type=
+D 67a5d8af20e5a747 ticks=0 once=0 playing=0 type=
+D 1b4d19a4f3a012ec ticks=0 once=0 playing=0 type=
+D dee27b5e9a0e9a27 ticks=0 once=0 playing=0 type=
+D 846191c8b4c0c433 ticks=0 once=0 playing=0 type=
+D 382e7abc7076e1ff ticks=0 once=0 playing=0 type=
+D a720161be6af1f4b ticks=0 once=0 playing=0 type=
+D 138148d8ea40bc20 ticks=0 once=0 playing=0 type=
+D e92bb8544d51e154 ticks=0 once=0 playing=0 type=
+D 23f3a1a4a08a0aaa ticks=0 once=0 playing=0 type=
+D 310bea0ee04bb870 ticks=0 once=0 playing=0 type=
+D 20cb819e0ccc9aed ticks=0 once=0 playing=0 type=
+D a6978402e7e72fc3 ticks=0 once=0 playing=0 type=
+D d8860972ecc68a83 ticks=0 once=0 playing=0 type=
+D 28941f280f213daf ticks=0 once=0 playing=0 type=
+D c27da3f00dfa6e7a ticks=0 once=0 playing=0 type=
+D d0db63ab03535927 ticks=0 once=0 playing=0 type=
+D 9a6a4b5b338a9e22 ticks=0 once=0 playing=0 type=
+D f665a98dba43e9da ticks=0 once=0 playing=0 type=
+D 4fb1f5ad6434c27d ticks=0 once=0 playing=0 type=
+D e585679568c6c389 ticks=0 once=0 playing=0 type=
+D f66afd57155edba8 ticks=0 once=0 playing=0 type=
+D de7452ad8db9a6f5 ticks=0 once=0 playing=0 type=
+D 9f98488ba83e4863 ticks=0 once=0 playing=0 type=
+D 459b2d5dba7668db ticks=0 once=0 playing=0 type=
+D f1392d1a9115ca33 ticks=0 once=0 playing=0 type=
+D 36547ae467ebf0af ticks=0 once=0 playing=0 type=
+D 97eaf1426508b9d8 ticks=0 once=0 playing=0 type=
+D f74145b5c049f45a ticks=0 once=0 playing=0 type=
+D af1923bceed2182a ticks=0 once=0 playing=0 type=
+D f189b6cc4eb8dc18 ticks=0 once=0 playing=0 type=
+D dd88b6d80bc59d8e ticks=0 once=0 playing=0 type=
+D 924f27bc4aa27134 ticks=0 once=0 playing=0 type=
+D 45bf4391c428f9b3 ticks=0 once=0 playing=0 type=
+D c3ccc04ced2e0f8a ticks=0 once=0 playing=0 type=
+D 2cb37e6571114a72 ticks=0 once=0 playing=0 type=
+D 7f77c28031e73adf ticks=0 once=0 playing=0 type=
+D 48ac98e3fd3dd99a ticks=0 once=0 playing=0 type=
+D faa36caf341af04d ticks=0 once=0 playing=0 type=
+D 1714fac00369661f ticks=0 once=0 playing=0 type=
+D 8de5dae4bfbca67f ticks=0 once=0 playing=0 type=
+D 6fc5863464f88b78 ticks=0 once=0 playing=0 type=
+D 257f40d54b187bf1 ticks=0 once=0 playing=0 type=
+D 324f133426cc7026 ticks=0 once=0 playing=0 type=
+D 3fb525d07f645532 ticks=0 once=0 playing=0 type=
+D 886f7d333ce851a3 ticks=0 once=0 playing=0 type=
+D a00ffaa683e59f99 ticks=0 once=0 playing=0 type=
+D 161050971ed65b94 ticks=0 once=0 playing=0 type=
+D 4da45b0731315e0b ticks=0 once=0 playing=0 type=
+D 2cc11058bdeb31f4 ticks=0 once=0 playing=0 type=
+D 49b2ca71466cfeae ticks=0 once=0 playing=0 type=
+D 430dfaed6d1402db ticks=0 once=0 playing=0 type=
+D de0b3626989fff7a ticks=0 once=0 playing=0 type=
+D dda77ec765f3b666 ticks=0 once=0 playing=0 type=
+D a50d2636f5377eb8 ticks=0 once=0 playing=0 type=
+D da6be339b9b5a912 ticks=0 once=0 playing=0 type=
+D a205f49e4e473e0f ticks=0 once=0 playing=0 type=
+D 17e2313337efb729 ticks=0 once=0 playing=0 type=
+D e4098db48d8d3880 ticks=0 once=0 playing=0 type=
+D cf0d76ad43935eb9 ticks=0 once=0 playing=0 type=
+D af843e1a2a7fd65f ticks=0 once=0 playing=0 type=
+D f40fd351d911ee48 ticks=0 once=0 playing=0 type=
+D 632dd014170a37d3 ticks=0 once=0 playing=0 type=
+D e2dae6920da453b9 ticks=0 once=0 playing=0 type=
+D 5c58a76d5dffdc74 ticks=0 once=0 playing=0 type=
+D c0b46b514dd62a14 ticks=0 once=0 playing=0 type=
+D 4954a4398668ee96 ticks=0 once=0 playing=0 type=
+D d9694a172243fd30 ticks=0 once=0 playing=0 type=
+D 958c0a4fdb9c9a31 ticks=0 once=0 playing=0 type=
+D 2329e722bbaeb6eb ticks=0 once=0 playing=0 type=
+D 2391d2dbfcb68e50 ticks=0 once=0 playing=0 type=
+D 736af6a6b5ca57e1 ticks=0 once=0 playing=0 type=
+D c6724540f31530aa ticks=0 once=0 playing=0 type=
+D fccc2bab40da9b2a ticks=0 once=0 playing=0 type=
+D 5b28941844cd5cc6 ticks=0 once=0 playing=0 type=
+D 1369967f7fe6197f ticks=0 once=0 playing=0 type=
+D 014255fc9be5c765 ticks=0 once=0 playing=0 type=
+D a84df0a47c59fa75 ticks=0 once=0 playing=0 type=
+D f5ac5057abfba564 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D 2e4280b8aed65d55 ticks=0 once=0 playing=0 type=
+D ba271b020d65622c ticks=568 once=0 playing=1 type=wav format=8000/1
+D 884c3c7c2eebaed2 ticks=644 once=0 playing=1 type=wav format=8000/1

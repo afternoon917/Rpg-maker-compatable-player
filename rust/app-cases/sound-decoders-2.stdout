@@ -1,0 +1,36 @@
+LOG 3 Fluidsynth: Could not load soundfont.
+O midi 44100/2
+R 8f6955bf94ec2325 16384 ticks=0 finished=0 loops=0
+R 8f6955bf94ec2325 16384 ticks=0 finished=0 loops=0
+O wav 48000/2
+LOG 3 Audio Decoder: Recursion depth exceeded. Probably stream error.
+R 08328807b4eb6fed 0 ticks=0 finished=1 loops=10
+LOG 3 Audio Decoder: Recursion depth exceeded. Probably stream error.
+R 08328807b4eb6fed 0 ticks=0 finished=1 loops=20
+LOG 3 Audio Decoder: Recursion depth exceeded. Probably stream error.
+R 08328807b4eb6fed 0 ticks=0 finished=1 loops=30
+LOG 3 Audio Decoder: Recursion depth exceeded. Probably stream error.
+R 08328807b4eb6fed 0 ticks=0 finished=1 loops=40
+R 08328807b4eb6fed 0 ticks=0 finished=1 loops=50
+R 02cae0016375fbfd 1470 ticks=735 finished=0 loops=51
+R ce773a3cad4943e5 1470 ticks=1470 finished=0 loops=51
+R bc171ea14e85b24d 1470 ticks=198 finished=0 loops=52
+R c02009a66ae02c4d 1470 ticks=933 finished=0 loops=52
+R 3043a430ab919a55 1470 ticks=1668 finished=0 loops=52
+R 5f0b7ec8afe39ead 1470 ticks=396 finished=0 loops=53
+R 5ef2b917a3bcde2d 1470 ticks=1131 finished=0 loops=53
+R c86ab7a82d0d80c5 1470 ticks=1866 finished=0 loops=53
+R c0d3221b83f2172d 100 ticks=0 finished=1 loops=63
+R 18616637207382e5 100 ticks=0 finished=1 loops=73
+R 18616637207382e5 100 ticks=0 finished=1 loops=83
+R 18616637207382e5 100 ticks=0 finished=1 loops=93
+R 18616637207382e5 100 ticks=0 finished=1 loops=103
+R 02cae0016375fbfd 1470 ticks=735 finished=0 loops=104
+R ce773a3cad4943e5 1470 ticks=1470 finished=0 loops=104
+R bc171ea14e85b24d 1470 ticks=198 finished=0 loops=105
+R c02009a66ae02c4d 1470 ticks=933 finished=0 loops=105
+R 3043a430ab919a55 1470 ticks=1668 finished=0 loops=105
+R 5f0b7ec8afe39ead 1470 ticks=396 finished=0 loops=106
+R 5ef2b917a3bcde2d 1470 ticks=1131 finished=0 loops=106
+R c86ab7a82d0d80c5 1470 ticks=1866 finished=0 loops=106
+R e8bc4f8c5c5676dd 1470 ticks=594 finished=0 loops=107

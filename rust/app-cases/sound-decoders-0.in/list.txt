@@ -1,0 +1,14 @@
+open sample/sound/odd bytes after the end.mid
+read 100001 2
+open sample/sound/song 3.mid
+read 2 2
+read 100 5
+read 44100 2
+read 101 5
+read 1470 3
+read 4095 1
+read 1470 10
+read 1470 10
+read 4095 10
+read 1470 5
+read 1470 8

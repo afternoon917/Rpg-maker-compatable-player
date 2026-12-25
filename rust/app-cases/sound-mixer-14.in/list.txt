@@ -1,0 +1,42 @@
+stop
+bgm 100 51 3442 20 sample/sound/odd other messages.mid
+balance 5
+decode 735 1
+se 100 100 81 sample/sound/odd 32 bit.wav
+reset
+stop
+se 100 125 50 sample/sound/odd 32 bit.wav
+decode 735 9
+se 100 100 5 sample/sound/odd data empty.wav
+sound-volume 79
+resume
+stop
+bgm 101 100 3806 72 sample/sound/odd smpte.mid
+decode 1024 1
+volume 100
+se-stop
+se 90 84 34 sample/sound/loud 3.wav
+se 60 100 50 sample/sound/loud 3.wav
+decode 735 7
+stop
+bgm 26 79 0 50 sample/sound/odd float.wav
+se-stop
+se 90 100 50 sample/sound/loud 7.wav
+decode 735 3
+music-volume 100
+bgm 100 181 0 0 sample/sound/odd loop at the end.mid
+decode 735 1
+bgm 100 100 0 50 sample/sound/odd data smaller than file.wav
+decode 735 24
+stop
+bgm 100 60 0 50 sample/sound/tone 5.wav
+stop
+bgm 82 175 121 50 sample/sound/odd data size odd.wav
+se 100 100 100 sample/sound/tone 5.wav
+se-stop
+decode 735 44
+se 100 100 70 sample/sound/loud 3.wav
+se 100 123 0 sample/sound/loud 7.wav
+balance 50
+pause
+decode 735 90

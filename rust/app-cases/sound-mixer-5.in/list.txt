@@ -1,0 +1,60 @@
+stop
+bgm 5 100 0 50 sample/sound/odd ms adpcm 1.wav
+se 100 100 100 sample/sound/odd ms adpcm 2.wav
+se 100 100 50 sample/sound/tone 2.wav
+se 100 100 22 sample/sound/odd fmt longer.wav
+decode 735 48
+stop
+se 100 10 53 sample/sound/odd ms adpcm 2.wav
+se 74 100 0 sample/sound/tone 2.wav
+fade 4314
+decode 735 1
+stop
+bgm 100 13 0 50 sample/sound/odd ms adpcm 1.wav
+balance 0
+fade 305
+decode 735 16
+stop
+bgm 100 100 0 50 sample/sound/odd ima adpcm 1.wav
+decode 735 9
+stop
+bgm 100 100 0 92 sample/sound/odd no notes.mid
+balance 50
+decode 512 1
+se-stop
+decode 735 8
+se 46 100 50 sample/sound/tone 2.wav
+decode 735 7
+resume
+decode 735 1
+volume 100
+stop
+bgm 100 100 0 0 sample/sound/odd ms adpcm 2.wav
+se 100 100 50 sample/sound/odd mu law.wav
+se 100 100 50 sample/sound/odd mu law.wav
+stop
+decode 735 1
+se 74 136 50 sample/sound/odd ms adpcm 2.wav
+se 68 100 88 sample/sound/tone 2.wav
+balance 50
+decode 735 41
+pause
+decode 735 9
+pause
+decode 735 32
+resume
+decode 735 6
+decode 735 1
+se 6 204 50 sample/sound/tone 0.wav
+se 0 100 0 sample/sound/tone 0.wav
+se 21 10 50 sample/sound/tone 0.wav
+se 0 100 50 sample/sound/tone 0.wav
+se 0 100 47 sample/sound/tone 0.wav
+decode 735 31
+stop
+bgm 76 178 25217 5 sample/sound/odd ima adpcm 2.wav
+decode 735 6
+pause
+decode 735 1
+resume
+decode 11025 2

@@ -33,6 +33,7 @@ use crate::files::{Storages, Stream, View};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
 use crate::setup::{self, Folders, command_line};
+use crate::sound::speaker::Speaker;
 use crate::text::Encoding;
 
 use clock::Clock;
@@ -70,6 +71,8 @@ pub struct App {
     pub storages: Storages,
     /// For [`Folders::rtp`]
     pub rtp_folder: Option<String>,
+    /// Without one the game is silent. The platform plays it in a thread of its own.
+    pub speaker: Option<Speaker>,
     args: Vec<String>,
     open_asset: OpenAsset,
     stage: Stage,
@@ -96,12 +99,17 @@ impl App {
     /// `args` are those of the program without its own name.
     pub fn new(args: Vec<String>, open_asset: OpenAsset) -> Self {
         let loaded = config_file::load(Ui::Android, &args, &Storages::default());
+        let mut settings = loaded.settings;
+        settings.has_audio = !args
+            .iter()
+            .any(|arg| arg == "--no-audio" || arg == "--disable-audio");
         Self {
-            settings: loaded.settings,
+            settings,
             log_file: loaded.log_file,
             devices: Devices::default(),
             storages: Storages::default(),
             rtp_folder: None,
+            speaker: None,
             args,
             open_asset,
             stage: Stage::New,
@@ -170,6 +178,14 @@ impl App {
         }
     }
 
+    /// `Player::Pause`: the music waits until [`App::resume`]. The platform stops asking for
+    /// pictures itself.
+    pub fn pause(&self) {
+        if let Stage::Playing(game) = &self.stage {
+            game.audio.pause_music(true);
+        }
+    }
+
     /// `Player::Resume`, when the program was in the background: the time since then does not
     /// count, and everything is up. The original only forgets the keys: a stick or a finger
     /// that was let go meanwhile counts for ever.
@@ -177,6 +193,7 @@ impl App {
         self.devices = Devices::default();
         if let Stage::Playing(game) = &mut self.stage {
             game.input.reset();
+            game.audio.pause_music(false);
         }
         self.resets_clock = true;
     }
@@ -292,6 +309,10 @@ impl App {
         let mut game = program::start(setup, options, seed);
         game.input.source = replay;
         game.player_settings = self.settings.clone();
+        game.audio.soundfonts.storages = self.storages.clone();
+        if let Some(speaker) = &self.speaker {
+            (game.audio).connect(speaker.clone(), &game.player_settings.audio);
+        }
         Ok(game)
     }
 
@@ -331,6 +352,9 @@ impl App {
         };
         self.settings = self.settings().clone();
         self.stage = Stage::Failed;
+        if let Some(speaker) = &self.speaker {
+            speaker.mixer().clear();
+        }
         // Only what is pressed from now on counts
         self.devices = Devices::default();
         if self.picture.width() < WIDTH || self.picture.height() < HEIGHT {

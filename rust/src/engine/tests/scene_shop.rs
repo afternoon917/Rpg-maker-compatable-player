@@ -443,7 +443,7 @@ fn inn() {
                 45 if frame % 120 == 45 => vec![O],
                 _ => vec![],
             },
-            ..menu_case("inn", &database, commands)
+            ..menu_case("shop-inn", &database, commands)
         });
     }
 }

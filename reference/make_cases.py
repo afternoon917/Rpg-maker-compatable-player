@@ -17,7 +17,7 @@ from them. Without the two the files of the last recording are copied
 The cases of the command play run small random games (random_maps.py) that are packed
 into one ZIP archive each. Only they need --lcf2xml (part of liblcf) to be made again;
 without it the archives of the last recording are copied too. The programs that the
-command exe reads are written by this script.
+command exe reads and the sounds are written by this script.
 
 How to record and replay is described in rust/app-cases/README.md.
 """
@@ -25,6 +25,7 @@ import argparse
 import json
 import random
 import shutil
+import struct
 import sys
 import tempfile
 import unicodedata
@@ -41,6 +42,7 @@ import check_ops  # noqa: E402
 import check_text  # noqa: E402
 import random_maps  # noqa: E402
 import scenarios  # noqa: E402
+import sound_cases  # noqa: E402
 
 FOLDER = "sample"
 RECORDED = HERE.parent / "rust/app-cases/files" / FOLDER
@@ -192,6 +194,69 @@ def cut_database(data, kept):
     return result + b"\0"
 
 
+# The games of WALKS that have sound files. Their walks are also taken with sound.
+SOUND_GAMES = [2, 32, 75]
+
+
+def soundfont(rng):
+    """One instrument for everything: a short wave that repeats"""
+    chunk, name = sound_cases.chunk, lambda text: text.encode().ljust(20, b"\0")
+    numbers = lambda *values: struct.pack(f"<{len(values)}H", *values)
+    period = [rng.randint(-20000, 20000) for _ in range(20)]
+    wave = [period[i // 5 % 20] for i in range(500)]
+    preset = lambda title, zone: name(title) + numbers(0, 0, zone, 0, 0, 0, 0, 0, 0)
+    sample = name("wave") + struct.pack("<5I", 0, 500, 100, 400, 44100) + bytes([69, 0, 0, 0, 1, 0])
+    lists = [("phdr", preset("all", 0) + preset("EOP", 1)), ("pbag", numbers(0, 0, 1, 0)), ("pmod", bytes(10)),
+             ("pgen", numbers(41, 0, 0, 0)), ("inst", name("all") + numbers(0) + name("EOI") + numbers(1)),
+             ("ibag", numbers(0, 0, 3, 0)), ("imod", bytes(10)),
+             # Release of a second, loop, sample
+             ("igen", numbers(38, 0, 54, 1, 53, 0, 0, 0)), ("shdr", sample + name("EOS") + bytes(26))]
+    info = chunk(b"ifil", numbers(2, 1)) + chunk(b"INAM", b"test")
+    data = chunk(b"smpl", struct.pack("<500h", *wave) + bytes(92))
+    return chunk(b"RIFF", b"sfbk" + chunk(b"LIST", b"INFO" + info) + chunk(b"LIST", b"sdta" + data)
+                 + chunk(b"LIST", b"pdta" + b"".join(chunk(k.encode(), v) for k, v in lists)))
+
+
+def sound_files():
+    """Name, content, group (see sound_cases.Sound) and whether it surely opens. Only what both
+    programs decode to the same samples: no OGG and no MP3"""
+    rng = random.Random(7)
+    kinds = ["sine", "square", "noise", "full"]
+    for i in range(10):
+        rate, channels, bits = rng.choice(sound_cases.COMMON_RATES), rng.choice([1, 2]), rng.choice([8, 16])
+        frames = rng.randint(200, 16000) // channels // (bits // 8)
+        name = f"loud {i}.wav" if i % 4 == 3 else f"tone {i}.wav"
+        yield name, sound_cases.wav_bytes(rng, kinds[i % 4], frames, channels, rate, bits), "wav", True
+    for name, data, opens in sound_cases.odd_wavs(rng):
+        if len(data) < 25000:
+            yield f"odd {name}.wav", data, "wav" if opens else "bad", opens
+    for i in range(6):
+        yield f"song {i}.mid", sound_cases.midi_bytes(rng, rng.randint(2, 6), i % 2 == 1), "midi", True
+    for name, data, opens in sound_cases.odd_midis(rng):
+        group = "midi-tiny" if name in ("very short", "no notes") else "midi"
+        yield f"odd {name}.mid", data, group if opens else "bad", opens
+    for name, data in sound_cases.bad_files(rng):
+        if len(data) < 1000:
+            yield f"bad {name}", data, "bad", False
+
+
+def game_sounds():
+    """The files for the names that random_maps.py uses"""
+    rng = random.Random(8)
+    for i in range(4):
+        yield f"Sound/sound{i}.wav", sound_cases.wav_bytes(rng, "square", 3000 * i + 500, 1, 22050, 8)
+    yield "Music/music0.wav", sound_cases.wav_bytes(rng, "sine", 9000, 1, 11025, 16)
+    for i in range(1, 4):
+        yield f"Music/music{i}.mid", sound_cases.midi_bytes(rng, 2 * i, i == 2)
+
+
+def stage_sounds(folder):
+    (folder / "sound").mkdir(exist_ok=True)
+    for name, data, _, _ in sound_files():
+        (folder / "sound" / name).write_bytes(data)
+    (folder / "sound/font.sf2").write_bytes(soundfont(random.Random(9)))
+
+
 def play_games(folder, lcf2xml):
     """One archive for each game of WALKS."""
     for number in sorted({walk[0] for walk in WALKS}):
@@ -201,6 +266,8 @@ def play_games(folder, lcf2xml):
             game = Path(temporary) / name
             entries = [archives.zip_entry(p.relative_to(game).as_posix().encode(), p.read_bytes())
                        for p in sorted(game.rglob("*"), key=lambda p: p.relative_to(game).as_posix()) if p.is_file()]
+        if number in SOUND_GAMES:
+            entries += [archives.zip_entry(n.encode(), data) for n, data in game_sounds()]
         (folder / "play").mkdir(parents=True, exist_ok=True)
         (folder / "play" / f"{name}.zip").write_bytes(archives.zip_file(entries))
 
@@ -220,6 +287,7 @@ def stage(folder, testgame, saves, lcf2xml):
         (folder / "exe" / f"{name}.exe").write_bytes(data)
     if lcf2xml:
         play_games(folder, lcf2xml)
+    stage_sounds(folder)
 
 
 def stage_testgame(folder, testgame, saves):
@@ -593,6 +661,38 @@ def ops_cases(cases):
         cases.add(f"main-usage-{i}", args)
 
 
+def sound_lists(cases):
+    sounds = []
+    for name, data, group, opens in sound_files():
+        sound = sound_cases.Sound(Path(FOLDER, "sound", name), group, opens, 44100)
+        sound.bgm = "any" if opens else "never"
+        sound.lowest_pitch = sound_cases.lowest_pitch(data)
+        sound.keeps_pitch = sound_cases.keeps_pitch(data)
+        sounds.append(sound)
+
+    def add(name, lines):
+        cases.add(f"sound-{name}", ["sound", "list.txt"], files={"list.txt": joined(lines)})
+
+    files = [sound for sound in sounds if sound.group == "wav"]
+    add("wav", [line for sound in files for line in (f"open {sound.path}", "read 4096 6")])
+    files = [sound for sound in sounds if sound.group.startswith("midi")]
+    add("midi", [line for sound in files for line in ("stop", f"bgm 100 100 0 50 {sound.path}", "decode 1470 60")])
+    add("not-readable", [f"open {sound.path}" for sound in sounds if not sound.opens])
+    songs = [sound for sound in sounds if sound.path.name.startswith("song")]
+    # One song in each list: the noise of a second one is not that of the original
+    for i, song in enumerate(songs):
+        lines = [f"soundfont {FOLDER}/sound/font.sf2", "stop", f"bgm 100 100 300 50 {song.path}", "decode 735 120",
+                 "volume 60", "pitch 140", "balance 20", "decode 735 60", "fade 700", "decode 735 60"]
+        add(f"soundfont-{i}", lines)
+    for i in range(16):
+        rng = random.Random(f"sound {i}")
+        mixer = sound_cases.MixerList(rng, sounds)
+        mixer.total = sound_cases.RATE * rng.randint(1, 5)
+        add(f"mixer-{i}", mixer.make())
+    for i in range(4):
+        add(f"decoders-{i}", sound_cases.decoder_list(random.Random(f"decoders {i}"), sounds))
+
+
 def play_cases(cases):
     ends = json.loads(scenarios.ENDS.read_text())["random"]
     for number, place, frames, keys in WALKS:
@@ -612,6 +712,9 @@ def play_cases(cases):
                   ["play", "--trace", "trace.txt", "--project-path", f"{FOLDER}/play/{name}.zip", "--save-path", ".",
                    *encoding, "--seed", walk["seed"], *walk["args"], "--replay-input", "input.log"],
                   files={"input.log": log})
+        if number in SOUND_GAMES:
+            sound = [*cases.all[-1]["args"], "--audio", "--layers", "state,sound"]
+            cases.add(f"play-{name}-{place}-{keys}-sound", sound, files={"input.log": log})
 
 
 def exe_cases(cases):
@@ -645,7 +748,7 @@ def main():
         parser.error("--testgame and --save belong together and need --stage")
 
     cases = Cases()
-    for make in (lcf_cases, text_cases, files_cases, ops_cases, detect_cases, exe_cases, play_cases):
+    for make in (lcf_cases, text_cases, files_cases, ops_cases, detect_cases, exe_cases, play_cases, sound_lists):
         make(cases)
     text = "".join(json.dumps(case, ensure_ascii=True) + "\n" for case in cases.all)
     Path(options.output).write_bytes(text.encode("ascii"))

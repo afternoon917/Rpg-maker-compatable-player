@@ -4,6 +4,7 @@
 //! [`Continuation`] with the place to go on from.
 
 use super::async_op::{AsyncOp, MapUpdateAsyncContext, SuspendedAt};
+use super::env::FPS;
 use super::game::Game;
 use super::input::Button;
 use super::player::{TeleportTarget, TeleportType};
@@ -29,7 +30,8 @@ pub struct SceneMap {
     /// Number of the saved game that was loaded, 0 for a new game
     pub from_save_id: i32,
     pub screen_erased_by_event: bool,
-    pub inn_started: bool,
+    /// `Game::time` when the inn began
+    pub inn_start: Option<i32>,
     pub activate_inn: bool,
     pub music_before_inn: Music,
     /// What goes on after an inn or a quick teleport
@@ -320,7 +322,7 @@ fn on_async_suspend(
         AsyncOp::CallInn => {
             let map = &mut game.scenes.map;
             map.activate_inn = true;
-            map.inn_started = false;
+            map.inn_start = None;
             map.music_before_inn = game.system.data.current_music.clone();
             map.map_async_continuation = Some(then);
             system::bgm_fade(game, 800, false);
@@ -403,7 +405,7 @@ fn finish_inn(game: &mut Game) {
         }
     }
     game.scenes.map.activate_inn = false;
-    game.scenes.map.inn_started = false;
+    game.scenes.map.inn_start = None;
     go_on(game);
 }
 
@@ -413,13 +415,17 @@ fn update_inn(game: &mut Game) {
         message::update(game);
         return;
     }
-    if !game.scenes.map.inn_started {
+    let Some(start) = game.scenes.map.inn_start else {
         transition::init_erase(game, Type::FadeOut, None);
-        game.scenes.map.inn_started = true;
+        game.scenes.map.inn_start = Some(game.time);
         async_next(game, THIS, Continuation::MapStartInn);
         return;
-    }
-    if game.audio.is_bgm_playing() {
+    };
+    // Until the music has ended once, but not longer than 10 seconds
+    if game.audio.is_music_playing()
+        && !game.audio.has_music_played_once(game.frames)
+        && game.time.wrapping_sub(start) <= 10 * FPS
+    {
         return;
     }
     system::bgm_stop(game);

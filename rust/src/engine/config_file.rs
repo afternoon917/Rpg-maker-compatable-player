@@ -126,8 +126,6 @@ fn read_ini(settings: &mut PlayerSettings, ini: &Ini) {
     number(&mut audio.music_volume, "Audio", "MusicVolume", 0..=100);
     number(&mut audio.sound_volume, "Audio", "SoundVolume", 0..=100);
     flag(&mut audio.fluidsynth, "Audio", "Fluidsynth");
-    flag(&mut audio.wildmidi, "Audio", "WildMidi");
-    flag(&mut audio.native_midi, "Audio", "NativeMidi");
     text(&mut audio.soundfont, "Audio", "Soundfont");
 
     let input = &mut settings.input;
@@ -340,10 +338,8 @@ pub fn write(settings: &PlayerSettings) -> Vec<u8> {
     };
     file.line("MusicVolume", audio.music_volume);
     file.line("SoundVolume", audio.sound_volume);
-    // The libretro build can use the MIDI of the system
-    if !is_app {
-        file.flag("NativeMidi", audio.native_midi);
-    } else {
+    file.flag("Fluidsynth", audio.fluidsynth);
+    if is_app {
         // It and the fonts are chosen in the Java settings. The original loses them here
         file.line("Soundfont", &audio.soundfont);
     }

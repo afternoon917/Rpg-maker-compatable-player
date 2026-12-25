@@ -1,0 +1,41 @@
+stop
+se 100 293 0 sample/sound/odd ima adpcm 2.wav
+decode 735 58
+fade 0
+se -5 134 50 sample/sound/odd ima adpcm 2.wav
+se 100 136 50 sample/sound/odd ms adpcm 1.wav
+decode 1024 1
+fade 0
+decode 735 10
+decode 735 1
+se 100 348 50 sample/sound/odd data smaller than file.wav
+stop
+bgm 100 48 0 0 sample/sound/odd 32 bit.wav
+decode 735 1
+resume
+decode 735 9
+sound-volume 0
+decode 735 5
+volume 59
+decode 735 42
+se 79 100 37 sample/sound/tone 9.wav
+se 100 191 17 sample/sound/tone 1.wav
+stop
+bgm 100 112 0 100 sample/sound/odd sysex without end.mid
+decode 512 3
+stop
+bgm 100 77 3141 50 sample/sound/odd a law.wav
+pause
+decode 735 50
+resume
+decode 735 32
+balance 88
+decode 735 1
+pitch 296
+decode 735 33
+sound-volume 100
+balance 0
+decode 735 7
+balance 50
+decode 735 1
+decode 735 47

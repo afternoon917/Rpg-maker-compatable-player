@@ -155,6 +155,32 @@ pub fn move_command(command_id: i32) -> MoveCommand {
     }
 }
 
+/// A `.wav` file of 16 bits with a wave that gets higher
+pub fn wave(rate: u32, channels: u16, frames: u32) -> Vec<u8> {
+    let mut samples = Vec::new();
+    for frame in 0..frames {
+        let step = 100 + frame / 16 % 400;
+        for channel in 0..u32::from(channels) {
+            let height = (frame * (step + channel * 50)) % 20000;
+            samples.extend((height as i32 - 10000).to_le_bytes().into_iter().take(2));
+        }
+    }
+    let mut file = b"RIFF".to_vec();
+    file.extend((36 + samples.len() as u32).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    file.extend(1_u16.to_le_bytes());
+    file.extend(channels.to_le_bytes());
+    file.extend(rate.to_le_bytes());
+    file.extend((rate * u32::from(channels) * 2).to_le_bytes());
+    file.extend((channels * 2).to_le_bytes());
+    file.extend(16_u16.to_le_bytes());
+    file.extend(b"data");
+    file.extend((samples.len() as u32).to_le_bytes());
+    file.extend(samples);
+    file
+}
+
 /// Maps 1 to 9 without music. A new game starts on map 1 at 0, 0.
 pub fn tree() -> TreeMap {
     let maps = (0..=MAPS).map(|id| MapInfo {
@@ -247,6 +273,8 @@ pub struct Case<'a> {
     /// Also compares the picture of each frame, from this frame counter on. The map fades in
     /// while the counter is 1. With `title` it begins in the logo.
     pub pixels: Option<i32>,
+    /// Plays with sound and compares all that is heard.
+    pub sound: bool,
     /// More files: path in the folder of the game, content. [`Image`] makes small images.
     pub files: Vec<(&'a str, Vec<u8>)>,
     /// Options of the command line, for another engine or a patch:
@@ -277,6 +305,7 @@ impl<'a> Case<'a> {
             chunks: &ALL_CHUNKS,
             encoding: "1252",
             pixels: None,
+            sound: false,
             files: Vec::new(),
             options: &[],
             load: None,
@@ -310,6 +339,9 @@ impl<'a> Case<'a> {
         if self.config.is_some() {
             let folder = folder.join("config");
             arguments.extend(["--config-path".into(), folder.display().to_string()]);
+        }
+        if self.sound {
+            arguments.push("--audio".into());
         }
         arguments
     }
@@ -381,13 +413,16 @@ pub fn compare_with_original(case: &Case) -> Game {
         program,
         folder: &folder.0,
         arguments: &arguments,
-        layers: match case.pixels {
-            Some(_) => "state,pixels",
-            None => "state",
+        layers: match (case.pixels, case.sound) {
+            (Some(_), false) => "state,pixels",
+            (None, false) => "state",
+            (Some(_), true) => "state,pixels,sound",
+            (None, true) => "state,sound",
         },
     });
     let layers = Layers {
         pixels: case.pixels.is_some(),
+        sound: case.sound,
         ..Default::default()
     };
     let trace = original
@@ -415,6 +450,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         let (Some(original), Some(lines)) = (&original, &mut lines) else {
             return;
         };
+        let line = line.text.as_str();
         let mut theirs = lines.next().unwrap_or_default().to_owned();
         if theirs.starts_with("ERROR") {
             theirs.extend(lines.by_ref());
