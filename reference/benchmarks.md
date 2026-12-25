@@ -289,3 +289,19 @@ walks in turn, three times; of each frame the fastest of the three counts. Only 
 - Most of the time goes to blending rows of pixels: half transparent pictures, the tint of the whole
   screen, and flashes. An ordinary map takes 35 to 60 microseconds.
 - All of this is from a shared cloud machine (x86-64). The phone was not measured.
+
+The same for the frames of battles. "Troops" are battle tests of the test games with their own
+pictures, the others games of `battle_games.py`. The last columns are single frames: the one in the
+middle, and the one that only 1 of 100 is slower than (original / port).
+
+| Battles | frames | original | port | faster | median frame | 99 of 100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 16 games of 2003 | 29134 | 168.4 | 114.5 | 1.47x | 111 / 68 | 987 / 806 |
+| 16 games of 2003, English | 25436 | 427.4 | 304.8 | 1.40x | 90 / 65 | 4323 / 3730 |
+| 16 games of 2000 | 28732 | 144.0 | 83.0 | 1.74x | 91 / 54 | 790 / 419 |
+| 13 troops of 2003 | 10023 | 137.5 | 80.9 | 1.70x | 109 / 90 | 518 / 327 |
+| 13 troops of 2000 | 15003 | 145.2 | 72.6 | 2.00x | 131 / 61 | 342 / 480 |
+
+- The last number is slower than the original: a battle animation that flashes the whole background.
+  Each such frame draws the color through the alpha channel of the picture, about 0.14 milliseconds
+  more than in the original (`Bitmap::blend_blit`). An opaque picture would not need that.

@@ -11,7 +11,7 @@ be compared with the original frame by frame.
 | Game files (database, maps, map tree, saved games) | read and written |
 | Text encodings, INI files, folders, ZIP, LZH and TAR archives | done |
 | Start of a game: encoding, engine version, patches, options, `RPG_RT.exe` | done |
-| Logo, title and language choice | done |
+| Logo, title and language choice | done, but a chosen translation has no effect yet |
 | Maps, events, event commands, movement, vehicles, messages and choices | done. The commands of the Maniac patch and of EasyRPG itself are skipped with a warning |
 | Party, items, levels, timers, pictures, screen effects, transitions, weather, battle animations on the map | done |
 | Images (PNG, BMP, XYZ), texts with the built-in fonts and ExFont | done. Fonts in the folder of a game are not used |
@@ -23,7 +23,7 @@ be compared with the original frame by frame.
 | Battles of RPG Maker 2000 and 2003, and games of 2003 with the system of 2000 | done |
 | Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
 | Projects of the EasyRPG editor (XML) | refused with a message |
-| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, saving, loading after the app was stopped, settings, turning the phone, music and sound effects with their volumes, a soundfont, silence in the background), not on a phone yet. The emulator was too slow to play a soundfont without gaps |
+| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, battles of 2000 and 2003, saving, loading after the app was stopped, settings, turning the phone, music and sound effects with their volumes, a soundfont, silence in the background), not on a phone yet. The emulator was too slow to play a soundfont without gaps |
 
 "Done" means equal state and equal pictures in everything that is compared below. The places
 where the port differs on purpose have a comment in the code.
