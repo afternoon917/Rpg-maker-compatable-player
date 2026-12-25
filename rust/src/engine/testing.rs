@@ -503,9 +503,9 @@ pub fn compare_with_original(case: &Case) -> Game {
     let every = every.and_then(|number| number.parse::<i32>().ok());
     let end = play::play(&mut game, max_frames, layers, |game, frame, line, _| {
         if let (Some(true), Some(screen)) =
-            (every.map(|every| frame % every == 0), play::picture(game))
+            (every.map(|every| frame % every == 0), game.view.screen())
         {
-            keep_picture(&format!("{}.{frame:05}", case.name), &play::ppm(&screen));
+            keep_picture(&format!("{}.{frame:05}", case.name), &play::ppm(screen));
         }
         let (Some(original), Some(lines)) = (&original, &mut lines) else {
             return;
@@ -564,9 +564,9 @@ pub fn compare_with_original(case: &Case) -> Game {
         original.play(frame, &[("--dump-frame", frame)]);
         let dump = |extension| folder.0.join(format!("trace.{frame}.{extension}"));
         if let (true, Ok(theirs), Some(ours)) =
-            (with_pixels, std::fs::read(dump("ppm")), play::picture(game))
+            (with_pixels, std::fs::read(dump("ppm")), game.view.screen())
         {
-            let ours = play::ppm(&ours);
+            let ours = play::ppm(ours);
             print_pixel_differences(&theirs, &ours);
             keep_picture(&format!("{}.{frame}.original", case.name), &theirs);
             keep_picture(&format!("{}.{frame}.here", case.name), &ours);

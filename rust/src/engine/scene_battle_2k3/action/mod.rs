@@ -232,8 +232,8 @@ impl SceneBattle2k3 {
         self.show_notification(game, &text);
         if !text.is_empty() {
             match action.kind {
-                Kind::Skill { .. } => self.set_wait(15, 50),
-                _ => self.set_wait(10, 40),
+                Kind::Skill { .. } => self.base.set_wait(15, 50),
+                _ => self.base.set_wait(10, 40),
             }
         }
         self.go_on(ActionState::Combo, ActionReturn::Continue)

@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import archives  # noqa: E402
+import battle_games  # noqa: E402
 import check_detect  # noqa: E402
 import check_exe  # noqa: E402
 import check_files  # noqa: E402
@@ -105,6 +106,9 @@ WALKS = [
     (75, 0, 150, "other"),
     (95, 0, 190, "other"),
 ]
+# The other walks of the command play: numbers of battle tests in battle_games.py that are over
+# after 380 to 450 lines. All layers are compared: state, pixels and sound.
+BATTLES = [435, 450, 756, 846]  # 2003e, 2000, 2003, 2000
 
 
 def walk_folder(number):
@@ -258,18 +262,24 @@ def stage_sounds(folder):
 
 
 def play_games(folder, lcf2xml):
-    """One archive for each game of WALKS."""
-    for number in sorted({walk[0] for walk in WALKS}):
-        name = walk_folder(number)
-        with tempfile.TemporaryDirectory() as temporary:
-            random_maps.make_game(number, temporary, str(Path(lcf2xml).resolve()))
-            game = Path(temporary) / name
-            entries = [archives.zip_entry(p.relative_to(game).as_posix().encode(), p.read_bytes())
-                       for p in sorted(game.rglob("*"), key=lambda p: p.relative_to(game).as_posix()) if p.is_file()]
-        if number in SOUND_GAMES:
-            entries += [archives.zip_entry(n.encode(), data) for n, data in game_sounds()]
-        (folder / "play").mkdir(parents=True, exist_ok=True)
-        (folder / "play" / f"{name}.zip").write_bytes(archives.zip_file(entries))
+    """One archive for each game of WALKS and BATTLES."""
+    lcf2xml = str(Path(lcf2xml).resolve())
+    (folder / "play").mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temporary:
+        for number in sorted({walk[0] for walk in WALKS}):
+            random_maps.make_game(number, temporary, lcf2xml)
+            sounds = game_sounds() if number in SOUND_GAMES else []
+            pack(Path(temporary) / walk_folder(number), folder, sounds)
+        for number in BATTLES:
+            battle_games.make_game(number, False, temporary, lcf2xml)
+            pack(Path(temporary) / battle_games.case_of(number)["game"], folder)
+
+
+def pack(game, folder, more=()):
+    files = {p.relative_to(game).as_posix(): p for p in game.rglob("*") if p.is_file() and p.name != "generator.txt"}
+    entries = [archives.zip_entry(name.encode(), files[name].read_bytes()) for name in sorted(files)]
+    entries += [archives.zip_entry(n.encode(), data) for n, data in more]
+    (folder / "play" / f"{game.name}.zip").write_bytes(archives.zip_file(entries))
 
 
 def stage(folder, testgame, saves, lcf2xml):
@@ -715,6 +725,14 @@ def play_cases(cases):
         if number in SOUND_GAMES:
             sound = [*cases.all[-1]["args"], "--audio", "--layers", "state,sound"]
             cases.add(f"play-{name}-{place}-{keys}-sound", sound, files={"input.log": log})
+    for number in BATTLES:
+        walk = battle_games.case_of(number)
+        encoding = ["--encoding", walk["encoding"]] if walk["encoding"] else []
+        cases.add(f"play-battle-{walk['name']}",
+                  ["play", "--trace", "trace.txt", "--project-path", f"{FOLDER}/play/{walk['game']}.zip", "--save-path", ".",
+                   *encoding, "--seed", walk["seed"], *walk["args"], "--replay-input", "input.log",
+                   "--audio", "--layers", "state,pixels,sound"],
+                  files={"input.log": walk["log"]})
 
 
 def exe_cases(cases):

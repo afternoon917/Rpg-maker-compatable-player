@@ -16,6 +16,9 @@ pub struct WindowItem {
     pub list: Selectable,
     /// IDs of the items. 0 is an empty place.
     data: Vec<i32>,
+    /// IDs of what the actor of a battle wears and what can be used for its skill. It is in the
+    /// list too, and each one counts.
+    pub equipment: Vec<i32>,
 }
 
 /// Which items are in the list and which of them can be chosen
@@ -36,6 +39,7 @@ impl WindowItem {
             window: Window::new(game, x, y, width, height),
             list,
             data: Vec::new(),
+            equipment: Vec::new(),
         }
     }
 
@@ -64,18 +68,28 @@ impl WindowItem {
         );
     }
 
-    /// `Refresh`. Battles add the equipment that can be used.
+    /// `Refresh`
     pub fn refresh_with(
         &mut self,
         game: &Game,
         filter: Filter<impl Fn(i32, bool) -> bool, impl Fn(i32) -> bool>,
     ) {
         self.data.clear();
-        let items = game.party.data.item_ids.iter().map(|id| i32::from(*id));
-        for item_id in items.chain([0]) {
+        for item_id in game.party.data.item_ids.iter().map(|id| i32::from(*id)) {
             if (filter.includes)(item_id, self.data.is_empty()) {
                 self.data.push(item_id);
             }
+        }
+        for &item_id in &self.equipment {
+            let item = lcf::element(&game.env.db.items, item_id);
+            let index = self.data.partition_point(|id| *id < item_id);
+            if item.is_some_and(|item| item.skill_id > 0) && self.data.get(index) != Some(&item_id)
+            {
+                self.data.insert(index, item_id);
+            }
+        }
+        if (filter.includes)(0, self.data.is_empty()) {
+            self.data.push(0);
         }
         self.list.item_max = self.data.len() as i32;
         self.list.create_contents(&mut self.window);
@@ -101,7 +115,9 @@ impl WindowItem {
         (self.window).draw_text(game, at, color, &item.name, Align::Left);
         let separator = &game.env.db.terms.easyrpg_item_number_separator;
         let separator = Terms::term_or_default(separator, ":");
-        let number = format!("{separator}{:3}", game.party.item_count(item_id));
+        let worn = self.equipment.iter().filter(|id| **id == item_id).count() as i32;
+        let number = game.party.item_count(item_id) + worn;
+        let number = format!("{separator}{number:3}");
         let at = (rect.x + rect.width - 24, rect.y);
         (self.window).draw_text(game, at, color, &number, Align::Left);
     }

@@ -433,6 +433,37 @@ fn zoom_to_the_player() {
     }
 }
 
+/// The counter of pictures is on the picture with which a transition begins, in the font of the
+/// game. It gets a new font when it counts again.
+#[test]
+fn counter_and_transitions() {
+    for font_id in [0, 1] {
+        let mut database = database();
+        database.system.font_id = font_id;
+        let mut commands = vec![wait(10)];
+        for (number, kind) in (1..).zip([0, 1, 4, 11]) {
+            commands.push(command(HIDE_SCREEN, &[kind]));
+            commands.extend(scenery(number));
+            commands.push(command(SHOW_SCREEN, &[kind]));
+            commands.push(wait(0));
+        }
+        let change = EventCommand::CHANGE_SYSTEM_GRAPHICS;
+        commands.push(text_command(change, 0, "system", &[0, 1 - font_id]));
+        commands.push(wait(15));
+        commands.push(command(EventCommand::ERASE_EVENT, &[]));
+        let script = event(1, 0, 0, EventPage::TRIGGER_PARALLEL, commands);
+        let name = format!("counter-{font_id}");
+        let game = compare_with_original(&Case {
+            pixels: Some(1),
+            frames: 200,
+            files: picture_files(),
+            options: &["--show-fps"],
+            ..Case::new(&name, &database, vec![map_with(vec![script])])
+        });
+        assert!(!game.map.events[0].data.base.active, "too few frames");
+    }
+}
+
 /// Showing a screen that is there, hiding it twice, no transition at all, and the one that is
 /// set for teleports
 #[test]

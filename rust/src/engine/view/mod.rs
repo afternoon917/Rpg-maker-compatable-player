@@ -139,7 +139,7 @@ fn drop_scene(game: &mut Game, kind: SceneKind) {
         }
         SceneKind::Map => {
             game.view.map = None;
-            game.message.window = None;
+            game.message.leave_map();
         }
         _ => {}
     }
@@ -183,6 +183,11 @@ impl View {
     /// The finished picture of the last frame. `None` before the start.
     pub fn screen(&self) -> Option<&Bitmap> {
         self.screen.as_ref()
+    }
+
+    /// For what the program itself draws on it after [`draw`]
+    pub fn screen_mut(&mut self) -> Option<&mut Bitmap> {
+        self.screen.as_mut()
     }
 
     /// The `z` of something and whether it is visible, `None` if it does not exist (any more).

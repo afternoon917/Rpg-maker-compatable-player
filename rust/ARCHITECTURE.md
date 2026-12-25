@@ -185,7 +185,6 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
 
 | stage | what is prepared | what happens now |
 |---|---|---|
-| M5 battles of RPG Maker 2000 | the structure of `scene_battle_2k/` | `Battle` is a missing scene in games that use them, see `SceneRequest::is_ported` and `missing_scene` |
 | M6 sound | `Decoder::open` chooses the decoder, `SoundFonts::synth` who plays MIDI files | tracker modules (MOD, XM and others) are an unknown format; GUS patches (WildMidi) are not looked for |
 | M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
 
@@ -279,7 +278,9 @@ to `reference/host` and its twin to `probe`.
 ## 11. Drawing
 
 `engine::view` has one file for each thing that is drawn. It does not know the window of the
-system: the program asks `game.view.screen()` for the finished `Bitmap` after each frame.
+system: the program asks `game.view.screen()` for the finished `Bitmap` after each frame. Before
+that it draws its counter of pictures on it (`app/fps_overlay.rs`), as in the original, because the
+next transition begins with this picture.
 
 **Two moments.** As in the original, a thing takes over a part of the state when the scene
 updates it, and reads the rest when it is drawn. Which part is which decides pixels (a character
@@ -360,8 +361,8 @@ so tests play minutes in no time (`app/tests.rs`).
 - **Errors.** `Output::Error` and a panic both end in `App::fail`: a text over the last picture until
   a key is pressed. Nothing of the game runs any more then.
 - **Missing scenes.** The app sets `StartOptions::skip_missing_scenes`. Then a scene does not
-  end the program because it is not finished. `engine::missing_scene` takes the place of battles
-  and of the debug menu: a warning, and the player has left at once.
+  end the program because it is not finished. `engine::missing_scene` takes the place of the
+  debug menu: a warning, and the player has left at once.
 
 ## 13. Scenes
 
@@ -504,10 +505,11 @@ Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Sp
 | `battle.rs` | `game_battle.cpp`, `game_enemyparty.cpp`, `game_party_base.cpp` | the battle that goes on, both parties |
 | `enemy_ai.rs`, `auto_battle.rs` | `enemyai.cpp`, `autobattle.cpp` | who does what if nobody chooses |
 | `interpreter/battle.rs`, `commands_battle.rs` | `game_interpreter_battle.cpp` | events of battles |
-| `scene_battle.rs` | `scene_battle.cpp` | what both scenes share |
-| `scene_battle_2k3/` | `scene_battle_rpg2k3.cpp` | the scene of 2003; `action.rs` has the steps of an action |
+| `scene_battle.rs` | `scene_battle.cpp` | what both scenes share, also what the original has twice; `testing.rs` is for the tests of both |
+| `scene_battle_2k3/`, `scene_battle_2k/` | `scene_battle_rpg2k3.cpp`, `scene_battle_rpg2k.cpp` | the scenes of 2003 and 2000: `mod.rs` the frame, `actions.rs` what the player chooses, `ui.rs` the windows, `action` the steps of an action |
 | `view/spriteset_battle.rs`, `background.rs`, `sprite_actor.rs`, `sprite_enemy.rs`, `sprite_weapon.rs` | the same names | the pictures |
-| `view/window_battlestatus.rs` | `window_battlestatus.cpp` | |
+| `view/window_battlestatus.rs`, `window_battlemessage.rs` | the same names | the second one is for 2000 only |
+| `terms.rs` | `game_message_terms.cpp` | the sentences of battles of 2000 |
 
 **The life of a battle.** A command or a step fills `BattleArgs`. `scene_battle::create` is the
 constructor of the scene: music, sound and terms change at once. When the scene starts, it calls
@@ -540,7 +542,7 @@ to the picture therefore are free functions of `view/sprite_actor.rs`, `spritese
 They do nothing without a sprite: battles of 2000 have none for actors.
 
 **The message window** of a battle is another one than that of the map: `message.enter_battle`,
-`leave_battle`.
+`leave_battle`. It stays when a map is gone or was never there, as in a battle test: `leave_map`.
 
 **Comparing.** In a battle each line of the trace also has every battler; `TraceBattler` in
 `reference/host/play.cpp` explains the values.

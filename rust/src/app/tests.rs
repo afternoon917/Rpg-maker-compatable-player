@@ -471,6 +471,33 @@ fn the_log_follows_the_settings() {
     }
 }
 
+/// The counter and an error have the font that the game has chosen.
+#[test]
+fn texts_of_the_program_in_the_font_of_the_game() {
+    let pictures = [0, 1].map(|font_id| {
+        let mut database = testing::database();
+        database.system.font_id = font_id;
+        // Map 9 has no file
+        let teleport = command(EventCommand::TELEPORT, &[9, 5, 5]);
+        let commands = vec![testing::wait(20), teleport];
+        let mut session = Session::with_events("app-font", &database, commands);
+        session.app.settings_mut().video.fps = ShowFps::Overlay;
+        session.until(SceneKind::Map);
+        session.pictures(70);
+        let counter = session.app.picture().pixels().to_vec();
+        // A transition begins with what the player sees
+        assert!(session.game().view.screen().unwrap().pixels() == counter);
+        session.app.settings_mut().video.fps = ShowFps::Off;
+        while !session.has_failed() {
+            session.pictures(1);
+        }
+        [counter, session.app.picture().pixels().to_vec()]
+    });
+    let [gothic, mincho] = &pictures;
+    assert!(gothic[0] != mincho[0], "the counter");
+    assert!(gothic[1] != mincho[1], "the error");
+}
+
 #[test]
 fn an_error_is_shown_until_a_key_is_pressed() {
     let database = testing::database();

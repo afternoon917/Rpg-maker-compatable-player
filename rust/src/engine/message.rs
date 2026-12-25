@@ -34,6 +34,15 @@ impl Message {
             self.window = window;
         }
     }
+
+    /// The scene of the map is gone, or there was none (a battle test). A battle keeps its own
+    /// window.
+    pub fn leave_map(&mut self) {
+        match &mut self.map_window {
+            Some(window) => *window = None,
+            None => self.window = None,
+        }
+    }
 }
 
 /// `Game_Message::Update`; the operation can come from a choice (the inn).

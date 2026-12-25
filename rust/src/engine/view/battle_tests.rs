@@ -1,5 +1,7 @@
 //! Tests of the pictures and windows of battles, with a small game that has all their images.
 
+use std::rc::{Rc, Weak};
+
 use super::background::Background;
 use super::sprite_actor::{self, LoopState, SpriteActor, state};
 use super::sprite_enemy;
@@ -465,6 +467,47 @@ fn a_pose_can_be_a_battle_animation() {
     assert!(hero(&mut game).animation.is_none());
 }
 
+/// Loading an image is when the cache forgets others, but none that a sprite still has.
+#[test]
+fn a_new_pose_gives_the_old_image_back_first() {
+    let only_one = |db: &mut Database| db.system.party.truncate(1);
+    let (_folder, mut game) = battle("figure-images", only_one);
+    sprite_actor::add(&mut game, 1);
+    let change = |game: &mut Game, image: Weak<Bitmap>, pose| {
+        // More than three seconds
+        (0..181).for_each(|_| game.images.next_frame());
+        sprite_actor::set_animation_state(game, 1, pose, LoopState::Loop, 0);
+        assert!(image.upgrade().is_none(), "pose {pose}");
+    };
+    let figure = Rc::downgrade(hero(&mut game).sprite.bitmap().unwrap());
+    change(&mut game, figure, state::SKILL_USE);
+    let pose = hero(&mut game).animation.as_ref().unwrap();
+    let cells = Rc::downgrade(pose.cells.sprite.bitmap().unwrap());
+    change(&mut game, cells, state::IDLE);
+}
+
+/// The original asks for the number twice, and each question warns.
+#[test]
+fn an_actor_without_an_animation_warns_in_every_frame() {
+    let (_folder, mut game) = battle("figure-missing", |db| {
+        db.actors[0].battler_animation = 99;
+    });
+    sprite_actor::add(&mut game, 1);
+    let mut weapon = SpriteWeapon::new(&game, 1);
+    let check = || {
+        let messages = take_messages().into_iter();
+        let messages: Vec<_> = messages.map(|m| (m.text, m.count)).collect();
+        let missing = "Actor 1: Invalid battle animation ID 99".to_owned();
+        let figure = "Invalid battler animation ID 0".to_owned();
+        assert_eq!(messages, [(missing, 2), (figure, 1)]);
+    };
+    take_messages();
+    sprite_actor::update(&mut game, 1);
+    check();
+    weapon.update(&game);
+    check();
+}
+
 #[test]
 fn afterimages_follow_and_fade() {
     let (_folder, mut game) = battle("figure-afterimages", |_| {});
@@ -808,6 +851,23 @@ fn gauges_and_numbers_are_parts_of_the_image() {
     assert_eq!(pixel(contents, 48, y + 12), gauge_color(16, 0, 0));
     assert_eq!(pixel(contents, 64, y), color_at(0, 80));
     assert_ne!(pixel(contents, 56, y), color_at(0, 80));
+}
+
+/// Only settings of EasyRPG can do this.
+#[test]
+fn numbers_below_0_are_not_in_the_image() {
+    for (points, is_shown) in [(-10, false), (-7, false), (i32::MIN, true)] {
+        let mut db = database(2003);
+        db.battlecommands.battle_type = BattleCommands::BATTLE_TYPE_GAUGE;
+        db.system.easyrpg_max_actor_sp = points;
+        let (_folder, mut game) = game_of("status-below-0", db);
+        set_points(&mut game, 100, 5);
+        assert_eq!(game.actors.get(1).unwrap().sp(), points);
+        let status = status_window(&mut game);
+        let contents = status.window.contents.as_ref().unwrap();
+        let places = [40, 48, 56, 64].map(|x| pixel(contents, x, 24 + 16) == color_at(0, 80));
+        assert_eq!(places, [false, false, false, is_shown], "{points}");
+    }
 }
 
 #[test]

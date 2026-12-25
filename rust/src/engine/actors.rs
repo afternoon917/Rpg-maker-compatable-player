@@ -810,6 +810,8 @@ impl Actor {
     /// `GetHitChance`: that of the better weapon
     pub(super) fn hit_chance(&self, env: &Env, weapon: Weapon) -> i32 {
         let hit = self.weapon_items(env, weapon).map(|item| item.hit).max();
+        // The original begins with this number and takes it for "no weapon"
+        let hit = hit.filter(|hit| *hit != i32::MIN);
         hit.unwrap_or_else(|| match self.db_actor(env) {
             Some(db) if db.easyrpg_unarmed_hit != -1 => db.easyrpg_unarmed_hit,
             _ => 90,
@@ -949,7 +951,7 @@ impl Actor {
         if curve == 1 {
             inflation = 1.5 + (inflation * 0.01);
             for _ in 0..level {
-                result = result.wrapping_add((correction + base) as i32);
+                result = result.wrapping_add(algo::to_int(correction + base));
                 base *= inflation;
                 inflation = (f64::from(level + 1) * 0.002 + 0.8) * (inflation - 1.0) + 1.0;
             }

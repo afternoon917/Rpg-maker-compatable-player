@@ -112,7 +112,7 @@ impl SceneState {
     /// `Start` with what the scene is told. `None` for scenes that keep their state elsewhere
     /// or are not ported.
     pub fn start(game: &mut Game, told: SceneRequest) -> Option<Self> {
-        if !told.is_ported(&game.env) {
+        if !told.kind().is_ported() {
             return None;
         }
         Some(match told {

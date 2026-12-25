@@ -9,25 +9,25 @@ mod actions;
 mod tests;
 mod ui;
 
-use super::algorithm::{Algorithm, Target};
-use super::async_op::AsyncOp;
-use super::battle::{self, BattleResult};
+use super::algorithm::Algorithm;
+use super::battle;
 use super::battler::{self, BattlerData, BattlerId, Side, Weapon};
 use super::font::system_color;
-use super::game::{Game, InterpreterId};
-use super::input::Button;
+use super::game::Game;
 use super::interpreter::battle::{
     RequiredCondition, is_waiting_for_wait_command, schedule_next_page,
 };
-use super::scene::{self, Continuation, SceneKind, SceneRequest};
-use super::scene_battle::{self, Base, BattleArgs, State};
+use super::message;
+use super::scene::{self, Continuation, SceneKind};
+use super::scene_battle::{
+    self, Base, BattleArgs, SceneAction, State, is_event_running, party_actors,
+};
 use super::scene_state::Scene;
 use super::system;
 use super::view::window::Window;
 use super::view::window_actorsp::WindowActorSp;
 use super::view::{sprite_actor, sprite_enemy, sprite_weapon, spriteset_battle};
-use super::{auto_battle, enemy_ai, interpreter, message, party};
-use crate::lcf::{self, BattleCommands, SaveActor, SaveSystem, State as BattlerState, System};
+use crate::lcf::{BattleCommands, SaveActor, SaveSystem, System};
 use action::{ActionState, Cba};
 
 pub struct SceneBattle2k3 {
@@ -36,27 +36,15 @@ pub struct SceneBattle2k3 {
     /// The party begins. Not the one of `base`, which stays and lets every escape succeed: so
     /// it is in the original.
     first_strike: bool,
-    /// Frames that the scene still waits, and how many of them no button shortens
-    battle_action_wait: i32,
-    battle_action_min_wait: i32,
-    scene_action_substate: i32,
     battle_action_state: ActionState,
     battle_end_timer: i32,
     /// The action that runs. It is out of here while a step of it runs.
     pending_battle_action: Option<Algorithm>,
     running_away: bool,
-    resume_from_debug_scene: bool,
     auto_battle: bool,
     cba: Cba,
     /// `atb_order`: the actors that can choose, in the order in which their gauges became full
     atb_order: Vec<i32>,
-}
-
-/// `SceneActionReturn`
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SceneAction {
-    WaitTillNextFrame,
-    ContinueThisFrame,
 }
 
 /// `EventTriggerType`: which conditions start an event now
@@ -76,14 +64,10 @@ impl SceneBattle2k3 {
             base,
             sp_window,
             first_strike: args.first_strike,
-            battle_action_wait: 0,
-            battle_action_min_wait: 0,
-            scene_action_substate: 0,
             battle_action_state: ActionState::default(),
             battle_end_timer: 0,
             pending_battle_action: None,
             running_away: false,
-            resume_from_debug_scene: false,
             auto_battle: false,
             cba: Cba::default(),
             atb_order: Vec::new(),
@@ -109,14 +93,12 @@ impl SceneBattle2k3 {
     }
 
     fn set_state(&mut self, _game: &mut Game, state: State) {
-        self.base.previous_state = self.base.state;
-        self.base.state = state;
+        self.base.set_state(state);
         match state {
             State::SelectActor => self.auto_battle = false,
             State::AutoBattle => self.auto_battle = true,
             _ => {}
         }
-        self.scene_action_substate = 0;
     }
 
     /// `ReturnToMainBattleState`
@@ -226,11 +208,7 @@ impl SceneBattle2k3 {
             if !can_choose(game.battler_data(id)) {
                 continue;
             }
-            if !enemy_ai::set_state_restricted_action(game, index) {
-                let number = game.battle.enemies[index].db(&game.env).easyrpg_enemyai;
-                let ai = scene_battle::enemy_ai_of(number, self.base.default_enemy_ai);
-                enemy_ai::set_enemy_ai_action(game, index, ai);
-            }
+            self.base.choose_enemy_action(game, index);
             self.action_selected(game, id);
         }
     }
@@ -242,28 +220,17 @@ impl SceneBattle2k3 {
         };
         for actor_id in party_actors(game) {
             let id = BattlerId::Actor(actor_id);
+            let actor = game.actors.get(actor_id);
+            let is_controllable = actor.is_some_and(|actor| actor.is_controllable(&game.env));
             // An actor before this one has changed the state.
             if !is_ready_to_act(game, actor_id)
                 || !can_choose(game.battler_data(id))
-                || (is_controllable(game, actor_id) && self.base.state != State::AutoBattle)
+                || (is_controllable && self.base.state != State::AutoBattle)
             {
                 continue;
             }
-
-            let side = match game.battler(id).significant_restriction(&game.env) {
-                BattlerState::RESTRICTION_ATTACK_ALLY => Some(Side::Allies),
-                BattlerState::RESTRICTION_ATTACK_ENEMY => Some(Side::Enemies),
-                _ => None,
-            };
-            let target = side.and_then(|side| battle::random_active_battler(game, side));
-            if let Some(target) = target {
-                let algorithm = Algorithm::normal(game, id, Target::One(target));
-                game.battler_data_mut(id).set_algorithm(algorithm);
-            } else {
-                let actor = lcf::element(&game.env.db.actors, actor_id);
-                let number = actor.map_or(-1, |actor| actor.easyrpg_actorai);
-                let ai = scene_battle::auto_battle_of(number, self.base.default_auto_battle);
-                auto_battle::set_auto_battle_action(game, actor_id, ai);
+            if !scene_battle::attack_by_state(game, id) {
+                self.base.choose_actor_action(game, actor_id);
             }
             game.battler_data_mut(id).last_battle_action = -1;
             self.action_selected(game, id);
@@ -301,8 +268,7 @@ impl SceneBattle2k3 {
 
     /// `UpdateBattleState`: false if nothing goes on in this frame.
     fn update_battle_state(&mut self, game: &mut Game) -> bool {
-        // The frame in which that scene was called goes on.
-        if std::mem::take(&mut self.resume_from_debug_scene) {
+        if self.base.resumes_from_debug_scene() {
             return true;
         }
         scene_battle::update_screen(game);
@@ -312,59 +278,14 @@ impl SceneBattle2k3 {
             return true;
         }
 
-        if !battle::is_battle_animation_waiting(game) && !self.update_events(game) {
+        if !battle::is_battle_animation_waiting(game) && !self.base.update_events(game) {
             return false;
         }
-        if !self.update_timers(game) {
+        if !self.base.update_timers(game) || self.base.is_debug_scene_called(game) {
             return false;
         }
-        if game.input.is_triggered(Button::DebugMenu) && scene_battle::call_debug(game) {
-            self.resume_from_debug_scene = true;
-            return false;
-        }
-        self.check_battle_end_conditions(game);
+        self.base.check_battle_end_conditions(game);
         self.update_atb(game);
-        true
-    }
-
-    /// `UpdateEvents`: false if an event has ended the battle.
-    fn update_events(&mut self, game: &mut Game) -> bool {
-        interpreter::update(game, InterpreterId::Battle, true);
-        self.base.status_window.refresh(game);
-        if game.battle.interpreter.force_flee_enabled && self.base.state != State::Escape {
-            self.set_state(game, State::Escape);
-        }
-
-        let request = game.scenes.take_requested_scene(SceneKind::Battle);
-        if let Some(request @ (SceneRequest::Gameover | SceneRequest::Settings)) = request {
-            scene::push(game, request);
-        }
-        match game.battle.interpreter.interpreter.async_op.clone() {
-            Some(AsyncOp::TerminateBattle { result }) => {
-                let result = match result {
-                    0 => BattleResult::Victory,
-                    1 => BattleResult::Escape,
-                    2 => BattleResult::Defeat,
-                    _ => BattleResult::Abort,
-                };
-                self.base.end_battle(game, result);
-                false
-            }
-            Some(op) => !scene::check_scene_exit(game, &op),
-            None => true,
-        }
-    }
-
-    /// `UpdateTimers`: false if one of them has just come to its end, which ends the battle.
-    fn update_timers(&mut self, game: &mut Game) -> bool {
-        let before = [0, 1].map(|which| game.party.timer_seconds(which));
-        party::update_timers(game);
-        let after = [0, 1].map(|which| game.party.timer_seconds(which));
-        let has_ended = |which: usize| before[which] > 0 && after[which] == 0;
-        if has_ended(0) || has_ended(1) {
-            self.base.end_battle(game, BattleResult::Abort);
-            return false;
-        }
         true
     }
 
@@ -375,23 +296,6 @@ impl SceneBattle2k3 {
         let data = game.battler_data_mut(id);
         data.battle_turn = data.battle_turn.wrapping_add(1);
         game.battle.interpreter.reset_pages_executed();
-    }
-
-    /// `CheckBattleEndConditions`. Takes a random number if there still is an enemy.
-    fn check_battle_end_conditions(&mut self, game: &mut Game) -> bool {
-        if self.base.state == State::Defeat || battle::check_lose(game) {
-            if self.base.state != State::Defeat {
-                self.set_state(game, State::Defeat);
-            }
-            return true;
-        }
-        if self.base.state == State::Victory || battle::check_win(game) {
-            if self.base.state != State::Victory {
-                self.set_state(game, State::Victory);
-            }
-            return true;
-        }
-        false
     }
 
     /// `CheckBattleEndAndScheduleEvents`: true if no event runs and the battle goes on. `source`
@@ -410,7 +314,7 @@ impl SceneBattle2k3 {
         {
             return true;
         }
-        if self.check_battle_end_conditions(game) {
+        if self.base.check_battle_end_conditions(game) {
             return false;
         }
         let required: Option<RequiredCondition> = match trigger {
@@ -433,34 +337,6 @@ impl SceneBattle2k3 {
         self.refresh_target_window(game);
         !is_event_running(game)
     }
-
-    /// `SetWait`
-    fn set_wait(&mut self, min_wait: i32, max_wait: i32) {
-        (self.battle_action_min_wait, self.battle_action_wait) =
-            (max_wait.wrapping_sub(min_wait), max_wait);
-    }
-
-    /// `CheckWait`: true if the scene does not wait any more. The button Cancel stops the time,
-    /// others shorten it.
-    fn check_wait(&mut self, game: &Game) -> bool {
-        if self.battle_action_wait <= 0 {
-            return true;
-        }
-        if game.input.is_pressed(Button::Cancel) {
-            return false;
-        }
-        self.battle_action_wait -= 1;
-        if self.battle_action_wait > self.battle_action_min_wait {
-            return false;
-        }
-        let is_shortened =
-            game.input.is_pressed(Button::Decision) || game.input.is_pressed(Button::Shift);
-        if !is_shortened && self.battle_action_wait > 0 {
-            return false;
-        }
-        self.battle_action_wait = 0;
-        true
-    }
 }
 
 impl Scene for SceneBattle2k3 {
@@ -473,7 +349,7 @@ impl Scene for SceneBattle2k3 {
             && !self.base.is_window_moving()
             && !message::is_message_active(game)
             && (self.is_ending() || !is_event_running(game))
-            && self.check_wait(game)
+            && self.base.check_wait(game)
             && self.process_scene_action(game) == SceneAction::ContinueThisFrame
         {}
         self.update_animations(game);
@@ -498,16 +374,6 @@ impl Scene for SceneBattle2k3 {
     }
 }
 
-/// The IDs of the actors in the party
-fn party_actors(game: &Game) -> Vec<i32> {
-    game.party.actor_ids().collect()
-}
-
-/// `Game_Battle::GetInterpreter().IsRunning()`
-fn is_event_running(game: &Game) -> bool {
-    game.battle.interpreter.interpreter.is_running()
-}
-
 /// Whether the gauges also become fuller while the player chooses
 fn is_atb_active(game: &Game) -> bool {
     system::atb_mode(game) == SaveSystem::ATB_MODE_ATB_ACTIVE
@@ -524,13 +390,6 @@ fn is_ready_to_act(game: &Game, actor_id: i32) -> bool {
 /// The gauge is full, and nothing is chosen yet.
 fn can_choose(data: &BattlerData) -> bool {
     data.is_atb_gauge_full() && data.algorithm.is_none()
-}
-
-/// `IsControllable`: whether the player chooses for the actor
-fn is_controllable(game: &Game, actor_id: i32) -> bool {
-    let battler = game.battler(BattlerId::Actor(actor_id));
-    battler.significant_restriction(&game.env) == BattlerState::RESTRICTION_NORMAL
-        && !(game.actors.get(actor_id)).is_some_and(|actor| actor.data.auto_battle)
 }
 
 /// `Scene_Battle::IsEscapeAllowed` with `IsEscapeAllowedFromOptionWindow`

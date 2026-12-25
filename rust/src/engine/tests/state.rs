@@ -327,6 +327,16 @@ fn experience_and_levels() {
         database.system.easyrpg_alternative_exp =
             if database.system.ldb_id == 2003 { 1 } else { 2 };
     });
+    // Too much for a number in the last levels
+    both("experience_too_large", &maps, 900, |database| {
+        database.system.easyrpg_alternative_exp = 1;
+        for (actor, level) in database.actors.iter_mut().zip([92, 70, 80, 90, 99]) {
+            (actor.initial_level, actor.final_level) = (level, 99);
+            actor.exp_base = 5;
+            actor.exp_inflation = 5;
+            actor.exp_correction = 10;
+        }
+    });
 }
 
 #[test]

@@ -1234,6 +1234,26 @@ fn bare_hands_can_be_special() {
     assert!(battler.prevents_critical(&game.env) && battler.has_physical_evasion_up(&game.env));
 }
 
+/// The original begins its search for the best weapon with this number.
+#[test]
+fn a_weapon_with_the_lowest_chance_counts_as_none() {
+    let mut game = battle_with(RPG2K3_E, |database| {
+        database.actors[0].two_weapon = true;
+        for (id, hit) in [(1, i32::MIN), (2, i32::MIN + 1)] {
+            let mut item = equipment(id, Item::TYPE_WEAPON, [0; 4]);
+            item.hit = hit;
+            set_equipment(database, item);
+        }
+    });
+    let chance = |game: &Game| game.battler(actor(1)).hit_chance(&game.env, Weapon::All);
+    equip(&mut game, actor(1), 1, 1);
+    assert_eq!(chance(&game), 90);
+    db(&mut game).actors[0].easyrpg_unarmed_hit = 77;
+    assert_eq!(chance(&game), 77);
+    equip(&mut game, actor(1), 2, 2);
+    assert_eq!(chance(&game), i32::MIN + 1);
+}
+
 #[test]
 fn numbers_of_attacks() {
     let mut game = battle_with(RPG2K3_E, |database| {
@@ -1409,6 +1429,20 @@ fn hp_and_sp() {
         battler.kill(env);
         assert!(battler.get().is_dead());
     }
+}
+
+/// With limits that make no sense the original wraps around.
+#[test]
+fn hp_and_sp_below_every_limit() {
+    let mut game = battle(RPG2K3_E);
+    setup(&mut game, actor(1), [50, 50, 1, 1, 1, 1]);
+    let system = &mut db(&mut game).system;
+    system.easyrpg_max_actor_hp = i32::MIN;
+    system.easyrpg_max_actor_sp = i32::MIN;
+    let (mut battler, env) = game.battler_mut(actor(1));
+    assert_eq!(battler.change_sp(env, 1), i32::MAX - 49);
+    assert_eq!(battler.change_hp(env, 1, true), i32::MAX - 49);
+    assert!(battler.get().has_state(State::DEATH_ID));
 }
 
 #[test]

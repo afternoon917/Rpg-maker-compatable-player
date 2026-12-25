@@ -1,0 +1,5 @@
+bin.name = "quiet"
+args = ["play", "--trace", "trace.txt", "--project-path", "sample/play/g00846-2000.zip", "--save-path", ".", "--encoding", "1252", "--seed", "146", "--battle-test", "2", "1", "1", "4", "--no-patch", "--language", "none", "--max-frames", "3200", "--replay-input", "input.log", "--audio", "--layers", "state,pixels,sound"]
+status.code = 0
+fs.sandbox = true
+fs.base = "play-battle-g00846-2000-test.in"

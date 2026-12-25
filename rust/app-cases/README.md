@@ -45,10 +45,9 @@ and must not be done with the Rust program.
 
 `--stage sample` copies the game folder from `files/sample`. To make it new from a clone
 of the test game, add `--testgame DIR --save FILE2000 FILE2003`. To make the games of the
-`play` cases new, needed when `WALKS` or `random_maps.py` changes, add
+`play` cases new, needed when `WALKS`, `BATTLES`, `random_maps.py` or `battle_games.py` changes, add
 `--lcf2xml PROGRAM` with the `lcf2xml` that `reference/build.sh` builds. After a change of
-the games, check that every run still lasts 150 to 400 frames and ends as intended: a
-walk can reach a menu or a battle, which is not ported yet.
+the games, check that every run still lasts 150 to 450 frames and ends as intended.
 
 Names that some systems cannot store (`x?z`, or `a` next to `A`) belong into an archive
 such as `files/sample/names.zip`, not into the `files` of a case: Git could not check them
@@ -70,13 +69,14 @@ sounds, the INI files, and the archives with projects and with odd or Japanese n
 made by `reference/make_cases.py`. The archives have no valid checksums: neither program
 looks at them, but other tools report an error.
 
-The games in `files/sample/play` are random games of `reference/random_maps.py`, each in
-one ZIP archive, which the engine opens like a folder. All their data is made by that
-script. Together they have the six kinds of engines, western, Japanese and Korean text,
-games whose encoding the engine has to find, and one run that ends with an error because
-a map is missing. Three of them have music and sounds, and are played with sound as
-well. The files in `files/sample/sound` are for the cases of `sound`. There are only WAV
-and MIDI files and one soundfont, all made by `make_cases.py` and `sound_cases.py`: the
-samples of OGG and MP3 files are not all the same in both programs. The programs in
-`files/sample/exe` are written by `make_cases.py`: headers, sections and resources only,
-nothing that could run.
+The games in `files/sample/play` are random games of `reference/random_maps.py`, each in one
+ZIP archive, which the engine opens like a folder. All their data is made by that script.
+Together they have the six kinds of engines, western, Japanese and Korean text, games whose
+encoding the engine has to find, and one run that ends with an error because a map is
+missing. Three of them have music and sounds, and are played with sound as well. The four
+whose names begin with `g` are battle tests of `reference/battle_games.py`, two of 2000 and
+two of 2003: whole battles, compared with their pictures and sound. The files in
+`files/sample/sound` are for the cases of `sound`. There are only WAV and MIDI files and one
+soundfont, all made by `make_cases.py` and `sound_cases.py`: the samples of OGG and MP3
+files are not all the same in both programs. The programs in `files/sample/exe` are written
+by `make_cases.py`: headers, sections and resources only, nothing that could run.

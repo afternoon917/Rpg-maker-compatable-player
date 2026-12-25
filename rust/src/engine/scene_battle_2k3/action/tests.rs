@@ -2,9 +2,9 @@
 
 use super::movement::{between, center, place_on_way};
 use super::*;
-use crate::engine::input::Button;
+use crate::engine::scene_battle::testing::{fight, noise};
 use crate::engine::testing::{
-    Case, Image, command, compare_with_original, database, event, map_with, wave,
+    Case, command, compare_with_original, database, event, map_with, wave,
 };
 use crate::lcf::{
     Animation, AnimationCellData, AnimationFrame, AnimationTiming, Attribute, BattleCommands,
@@ -294,27 +294,6 @@ fn cell_animation(id: i32) -> Animation {
         }],
         ..Default::default()
     }
-}
-
-/// Mostly the first command at once, sometimes another command or target
-fn fight(frame: i32) -> Vec<Button> {
-    match frame % 60 {
-        10 | 21 | 33 | 52 => vec![Button::Decision],
-        27 | 44 if frame / 60 % 3 != 0 => vec![Button::Down],
-        _ => vec![],
-    }
-}
-
-/// A picture with other pixels everywhere
-fn noise(width: usize, height: usize, seed: usize) -> Vec<u8> {
-    let palette: Vec<[u8; 3]> = (0..64_u8)
-        .map(|index| [index * 4, 255 - index * 3, index.wrapping_mul(37)])
-        .collect();
-    let picture = Image::new(width, height, &palette, |x, y| {
-        let hash = (x * 7919 + y * 104_729 + seed).wrapping_mul(2_654_435_761) >> 7;
-        if hash.is_multiple_of(3) { 0 } else { hash % 64 }
-    });
-    picture.png()
 }
 
 /// The battle from a map: state, pictures and sounds of each frame

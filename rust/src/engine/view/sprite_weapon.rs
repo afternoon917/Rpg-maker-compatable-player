@@ -66,6 +66,8 @@ impl SpriteWeapon {
         }
         let animation_id = actor.battle_animation_id(&game.env);
         let Some(animation) = lcf::element(&game.env.db.battleranimations, animation_id) else {
+            // Sic: it asks again, and each question has a warning of its own
+            let animation_id = actor.battle_animation_id(&game.env);
             output::warning(format_args!("Invalid battler animation ID {animation_id}"));
             return;
         };

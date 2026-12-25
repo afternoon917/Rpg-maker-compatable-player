@@ -208,7 +208,7 @@ pub fn is_row_adjusted(battler: Battler, cond: i32, offense: bool, allow_enemy: 
 }
 
 /// To `int` as the original does it on a PC: what does not fit becomes the smallest number.
-fn to_int(value: f64) -> i32 {
+pub(super) fn to_int(value: f64) -> i32 {
     if value > f64::from(i32::MIN) - 1.0 && value < f64::from(i32::MAX) + 1.0 {
         value as i32
     } else {

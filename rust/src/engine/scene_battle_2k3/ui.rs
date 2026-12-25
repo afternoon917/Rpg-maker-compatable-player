@@ -7,9 +7,9 @@ use crate::engine::battler::{BattlerId, Side};
 use crate::engine::enemy_ai::EnemyAi;
 use crate::engine::font::system_color;
 use crate::engine::game::Game;
-use crate::engine::output;
 use crate::engine::scene_battle::{
-    self, Base, BattleArgs, MENU_WIDTH, OPTION_COMMAND_MOVE, OwnWindows, WINDOW_HEIGHT,
+    self, Base, BattleArgs, MENU_WIDTH, OPTION_COMMAND_MOVE, OwnWindows, WINDOW_HEIGHT, commands,
+    enemy_names,
 };
 use crate::engine::text_draw::Align;
 use crate::engine::view::SceneSprite;
@@ -22,7 +22,7 @@ use crate::engine::view::window_command::WindowCommand;
 use crate::engine::view::{cache, spriteset_battle};
 use crate::engine::window_selectable::Selectable;
 use crate::gfx::rect::Rect;
-use crate::lcf::{self, BattleCommand, BattleCommands};
+use crate::lcf::{BattleCommand, BattleCommands};
 
 pub(super) const TRADITIONAL: i32 = BattleCommands::BATTLE_TYPE_TRADITIONAL;
 pub(super) const ALTERNATIVE: i32 = BattleCommands::BATTLE_TYPE_ALTERNATIVE;
@@ -253,50 +253,6 @@ fn create_sp_window(game: &Game, actor_id: Option<i32>) -> WindowActorSp {
     sp_window
 }
 
-/// `GetEnemyTargetNames`
-fn enemy_names(game: &Game) -> Vec<String> {
-    let enemies = battle::active_battlers(game, Side::Enemies).into_iter();
-    enemies
-        .map(|enemy| game.battler(enemy).name(&game.env).to_owned())
-        .collect()
-}
-
-/// What the actor can choose, with holes: IDs of commands, 0 (once the change of the row) and
-/// -1 for no command
-fn command_ids(game: &Game, actor_id: i32) -> &[i32] {
-    let Some(actor) = game.actors.get(actor_id) else {
-        return &[];
-    };
-    if actor.data.changed_battle_commands {
-        return &actor.data.battle_commands;
-    }
-    let actor = lcf::element(&game.env.db.actors, actor_id);
-    actor.map_or(&[], |actor| &actor.battle_commands)
-}
-
-/// `GetBattleCommand`: the one at this place of the list with holes
-pub(super) fn command_at(game: &Game, actor_id: i32, index: i32) -> Option<&BattleCommand> {
-    let ids = command_ids(game, actor_id);
-    let id = usize::try_from(index).ok().and_then(|index| ids.get(index));
-    lcf::element(&game.env.db.battlecommands.commands, *id?)
-}
-
-/// `GetBattleCommands`: without the holes, as the window shows them
-fn commands(game: &Game, actor_id: Option<i32>) -> Vec<&BattleCommand> {
-    let ids = actor_id.map_or(&[][..], |actor_id| command_ids(game, actor_id));
-    let ids = ids.iter().filter(|id| !matches!(id, 0 | -1));
-    ids.filter_map(|id| {
-        let command = lcf::element(&game.env.db.battlecommands.commands, *id);
-        if command.is_none() {
-            output::warning(format_args!(
-                "GetBattleCommands: Invalid battle command ID {id}"
-            ));
-        }
-        command
-    })
-    .collect()
-}
-
 /// Whether the last command of the window changes the row of the actor
 pub(super) fn has_row_command(game: &Game) -> bool {
     game.env.has_row() && game.env.db.battlecommands.easyrpg_enable_battle_row_command
@@ -321,17 +277,13 @@ fn enable_commands(game: &Game, window: &mut WindowCommand, actor_id: Option<i32
     }
 }
 
-fn set_cursor(command: &mut WindowCommand, index: i32) {
-    command.list.set_index(&mut command.window, index);
-}
-
 impl SceneBattle2k3 {
     /// `RefreshTargetWindow`
     pub(super) fn refresh_target_window(&mut self, game: &Game) {
         let target = &mut self.base.target_window;
         target.set_commands(game, enemy_names(game));
         if !target.window.active {
-            set_cursor(target, -1);
+            self.base.set_target_cursor(-1);
         }
     }
 
@@ -340,7 +292,7 @@ impl SceneBattle2k3 {
         let command = &mut self.base.command_window;
         command.set_commands(game, command_names(game, actor_id));
         enable_commands(game, command, actor_id);
-        set_cursor(command, -1);
+        self.base.set_command_cursor(-1);
     }
 
     /// `RecreateSpWindow`
@@ -349,23 +301,10 @@ impl SceneBattle2k3 {
         game.view.list.add(Id::Window(SP_WINDOW));
     }
 
-    pub(super) fn set_command_cursor(&mut self, index: i32) {
-        set_cursor(&mut self.base.command_window, index);
-    }
-
-    pub(super) fn set_target_cursor(&mut self, index: i32) {
-        set_cursor(&mut self.base.target_window, index);
-    }
-
-    pub(super) fn set_status_cursor(&mut self, index: i32) {
-        let status = &mut self.base.status_window;
-        status.list.set_index(&mut status.window, index);
-    }
-
     /// `SetActiveActor`: the one with this place in the party, or nobody. Then the commands are
     /// those of the first one.
     pub(super) fn set_active_actor(&mut self, game: &Game, index: i32) {
-        self.set_status_cursor(index);
+        self.base.set_status_cursor(index);
         let index = usize::try_from(index).ok();
         self.base.active_actor = index.and_then(|index| game.party.actor_id(index));
         let shown = self.base.active_actor.or_else(|| game.party.actor_id(0));
@@ -374,20 +313,9 @@ impl SceneBattle2k3 {
 
     /// `ResetWindows`: none of them is active or, with `make_invisible`, visible.
     pub(super) fn reset_windows(&mut self, make_invisible: bool) {
-        let base = &mut self.base;
-        for window in [
-            &mut base.options_window.window,
-            &mut base.status_window.window,
-            &mut base.command_window.window,
-            &mut base.target_window.window,
-            &mut base.item_window.window,
-            &mut base.skill_window.window,
-            &mut self.sp_window.window,
-        ] {
-            window.active = false;
-            window.visible &= !make_invisible;
-        }
-        base.help_window.window.visible &= !make_invisible;
+        self.base.reset_windows(make_invisible);
+        self.sp_window.window.active = false;
+        self.sp_window.window.visible &= !make_invisible;
     }
 
     /// `MoveCommandWindows`: the options go to `x`, the others follow on their right side.
@@ -561,7 +489,9 @@ fn is_wide(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::scene_battle::command_at;
     use crate::engine::testing::{database, game_with, map_with};
+    use crate::lcf;
 
     fn game_with_commands(ids: &[i32]) -> Game {
         let mut database = database();

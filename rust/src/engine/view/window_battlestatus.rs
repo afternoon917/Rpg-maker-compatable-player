@@ -364,21 +364,22 @@ fn draw_gauge_system2(
     );
 }
 
-/// `DrawNumberSystem2`: right aligned in four places
+/// `DrawNumberSystem2`: right aligned in four places. Sic: more than four digits take what is at
+/// the right of the 9, and a negative number is one digit, which is left of the image.
 fn draw_number_system2(contents: &mut Bitmap, image: &Bitmap, (x, y): (i32, i32), value: i32) {
     const WIDTH: i32 = 8;
+    let mut draw = |place, digit: i32| {
+        let symbol = Rect::new(digit.wrapping_mul(WIDTH), 80, WIDTH, 16);
+        contents.blit(x + place * WIDTH, y, image, &symbol, Opacity::OPAQUE);
+    };
+    let mut rest = value;
     let mut has_begun = false;
-    for (place, unit) in (0..).zip([1000, 100, 10, 1]) {
-        // Sic: more than four digits take what is at the right of the 9
-        let digit = if place == 0 {
-            value / unit
-        } else {
-            value / unit % 10
-        };
-        has_begun |= digit > 0 || unit == 1;
+    for (place, unit) in (0..).zip([1000, 100, 10]) {
+        has_begun |= rest >= unit;
         if has_begun {
-            let symbol = Rect::new(digit * WIDTH, 80, WIDTH, 16);
-            contents.blit(x + place * WIDTH, y, image, &symbol, Opacity::OPAQUE);
+            draw(place, rest / unit);
+            rest %= unit;
         }
     }
+    draw(3, rest);
 }

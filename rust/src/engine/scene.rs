@@ -1,7 +1,6 @@
 //! The stack of scenes and what goes on between two frames of one: `src/scene.cpp`.
 
 use super::async_op::{AsyncOp, MapUpdateAsyncContext};
-use super::env::Env;
 use super::game::Game;
 use super::input::Button;
 use super::player::TeleportTarget;
@@ -21,8 +20,6 @@ use super::{battle, missing_scene, output, program, scene_battle_2k3, scene_lang
 /// `kReturnTitleDelayFrames` and `kStartGameDelayFrames`
 const RETURN_TITLE_DELAY: i32 = 20;
 const START_GAME_DELAY: i32 = 60;
-
-const IS_BATTLE_PORTED: bool = true;
 
 /// `Scene::SceneType`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,8 +83,7 @@ impl SceneKind {
     }
 
     /// Later stages port the others. [`push`] notes one of them in `report.missing_scene`, and
-    /// the program ends after that frame. Battles depend on the game, see
-    /// [`SceneRequest::is_ported`].
+    /// the program ends after that frame.
     pub fn is_ported(self) -> bool {
         !matches!(self, SceneKind::Debug | SceneKind::GameBrowser)
     }
@@ -161,14 +157,6 @@ impl ActorChoice {
 }
 
 impl SceneRequest {
-    /// Battles of 2000 are not there yet.
-    pub fn is_ported(&self, env: &Env) -> bool {
-        match self {
-            SceneRequest::Battle(_) => IS_BATTLE_PORTED && !env.has_rpg2k_battle_system(),
-            _ => self.kind().is_ported(),
-        }
-    }
-
     pub fn kind(&self) -> SceneKind {
         match self {
             SceneRequest::Null => SceneKind::Null,
@@ -239,7 +227,7 @@ pub struct SceneEntry {
     pub state: Option<SceneState>,
     /// Tells a logo from the next logo. The original compares pointers.
     pub number: u32,
-    /// Not [`SceneRequest::is_ported`]
+    /// Not [`SceneKind::is_ported`]
     pub is_missing: bool,
     /// `Start` was called.
     pub initialized: bool,
@@ -363,7 +351,7 @@ pub fn push(game: &mut Game, request: SceneRequest) {
         ));
         return;
     }
-    let is_missing = !request.is_ported(&game.env);
+    let is_missing = !kind.is_ported();
     if is_missing && !game.start.skip_missing_scenes {
         game.report.missing_scene.get_or_insert(kind.name());
     }
@@ -621,7 +609,8 @@ pub fn update(game: &mut Game) {
     match kind {
         SceneKind::Logo => scene_logo::update(game),
         SceneKind::Map => scene_map::update(game),
-        _ if entry.is_missing => missing_scene::update(game, kind),
+        // As if the player had left it at once
+        _ if entry.is_missing => pop(game),
         _ => {
             if game.input.is_triggered(Button::SettingsMenu)
                 && !game.scenes.contains(SceneKind::Settings)

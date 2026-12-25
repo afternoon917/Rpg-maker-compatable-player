@@ -26,7 +26,7 @@ use crate::engine::input::Button;
 use crate::engine::input_source::LogSource;
 use crate::engine::keys::KeySet;
 use crate::engine::output::{self, Level};
-use crate::engine::player_settings::{PlayerSettings, ShowFps, Ui};
+use crate::engine::player_settings::{PlayerSettings, Ui};
 use crate::engine::program::{self, Frame, StartOptions};
 use crate::engine::{screenshot, text_draw, view};
 use crate::files::{Storages, Stream, View};
@@ -236,7 +236,6 @@ impl App {
             }
         }
         let held = self.settings().input.mapping.buttons(&pressed);
-        let shows_fps = self.settings().video.fps != ShowFps::Off;
         if frames == 0 {
             self.take_screenshot();
         }
@@ -252,13 +251,10 @@ impl App {
         }
 
         view::draw(game);
+        self.fps_overlay.draw(game, self.clock.speed());
         if let Some(screen) = game.view.screen() {
             self.picture = screen.clone();
         }
-        let font = Font::new(game.env.encoding, false);
-        let speed = self.clock.speed();
-        self.fps_overlay
-            .draw(&mut self.picture, &font, shows_fps, speed);
 
         let settings = &game.player_settings;
         let interval = settings.automatic_screenshots_interval.max(1) as u64;
@@ -346,9 +342,9 @@ impl App {
 
     /// `Output::ErrorStr`: a text over the last picture
     fn fail(&mut self, error: &str) {
-        let encoding = match &self.stage {
-            Stage::Playing(game) => game.env.encoding,
-            _ => Encoding::BYTES,
+        let font = match &self.stage {
+            Stage::Playing(game) => Font::current(&game.env, &game.system.data),
+            _ => Font::new(Encoding::BYTES, false),
         };
         self.settings = self.settings().clone();
         self.stage = Stage::Failed;
@@ -362,7 +358,6 @@ impl App {
         }
         let picture = &mut self.picture;
         picture.fill_rect(&picture.rect(), Color::new(255, 0, 0, 128));
-        let font = Font::new(encoding, false);
         let text = format!(
             "Error:\n{error}\n\nThe player will close now.\n\
              Press a key or touch the screen to exit..."

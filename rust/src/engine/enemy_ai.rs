@@ -241,7 +241,9 @@ fn select_action(game: &mut Game, index: usize, emulate_bugs: bool) {
     };
     let db = game.env.db.clone();
     // As in `Enemy::db`: an enemy that the database does not have has no actions
-    let actions = lcf::element(&db.enemies, enemy.enemy_id).map_or(&[][..], |e| &e.actions);
+    let actions = lcf::element(&db.enemies, enemy.enemy_id)
+        .filter(|_| !enemy.is_dummy)
+        .map_or(&[][..], |e| &e.actions);
 
     let mut priorities: Vec<i32> = actions
         .iter()
@@ -562,6 +564,20 @@ pub(super) mod tests {
     fn no_actions() {
         let mut game = game();
         check(&mut game, 0..1, Chosen::Nothing);
+    }
+
+    /// It has the number of the first enemy, but not its actions.
+    #[test]
+    fn an_enemy_that_does_not_exist_does_nothing() {
+        let mut game = game();
+        db(&mut game).enemies[0].actions = vec![attack(50)];
+        crate::engine::enemy::transform(&mut game, 0, 999);
+        let mut untouched = game.rand.clone();
+        select_action(&mut game, 0, true);
+        assert_eq!(chosen(&game), Chosen::Nothing);
+        assert_eq!(game.rand.next_u32(), untouched.next_u32());
+        crate::engine::enemy::transform(&mut game, 0, 1);
+        check(&mut game, 0..1, Chosen::Attack);
     }
 
     #[test]

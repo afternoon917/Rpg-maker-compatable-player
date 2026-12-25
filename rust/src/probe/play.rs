@@ -1,7 +1,6 @@
 //! `headless play`: runs a game without a screen and writes what every frame left behind.
 //! The same options and output as `reference/host/play.cpp`.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -10,14 +9,14 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::{Failure, Outcome, fnv1a};
+use crate::app::clock::Clock;
 use crate::app::fps_overlay::FpsOverlay;
 use crate::engine::config_file;
 use crate::engine::env::FPS;
-use crate::engine::font::Font;
 use crate::engine::game::Game;
 use crate::engine::input_source::LogSource;
 use crate::engine::output::{self, Level};
-use crate::engine::player_settings::{ShowFps, Ui};
+use crate::engine::player_settings::Ui;
 use crate::engine::program::{self, Frame};
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
@@ -29,6 +28,9 @@ use crate::sound::speaker::Speaker;
 /// `time()` is always 2020-01-01 in the driver of the original. It is also the seed if none is
 /// given.
 const FIXED_TIME: i32 = 1_577_836_800;
+
+/// The time that passes in each frame there
+const FRAME_TIME: Duration = Duration::from_micros(16666);
 
 /// As on Android
 const SOUND_RATE: u32 = 44100;
@@ -112,6 +114,8 @@ pub fn play(
     layers: Layers,
     mut write: impl FnMut(&mut Game, i32, &Line, Duration),
 ) -> End {
+    let mut clock = Clock::new(Duration::ZERO);
+    let mut counter = FpsOverlay::since_zero();
     let mut frame = 0;
     let mut used = Duration::ZERO;
     let without_sound = |text: String| Line {
@@ -140,6 +144,10 @@ pub fn play(
             Frame::Done | Frame::MissingScene => {}
         }
         frame += 1;
+        // The window of the headless original is always the whole screen
+        clock.next_picture(FRAME_TIME * frame as u32);
+        counter.update(&clock);
+        counter.draw(game, 1);
         let line = line(game, frame, layers);
         write(game, frame, &line, used);
         if kind == Frame::MissingScene {
@@ -156,10 +164,10 @@ fn line(game: &Game, frame: i32, layers: Layers) -> Line {
         line += &save::trace_state(game, frame % layers.state_every == 0);
     }
     if layers.pixels
-        && let Some(screen) = picture(game)
+        && let Some(screen) = game.view.screen()
     {
         let (width, height) = (screen.width(), screen.height());
-        let hash = hash_of_pixels(&screen);
+        let hash = hash_of_pixels(screen);
         line += &format!(" px={width}x{height}:{hash:x}");
     }
     if layers.sound {
@@ -176,19 +184,6 @@ fn line(game: &Game, frame: i32, layers: Layers) -> Line {
         text: line,
         samples,
     }
-}
-
-/// The picture that the headless original shows: with the counter of pictures if the settings
-/// have it on, because its window is always the whole screen.
-pub fn picture(game: &Game) -> Option<Cow<'_, Bitmap>> {
-    let screen = game.view.screen()?;
-    if game.player_settings.video.fps == ShowFps::Off {
-        return Some(Cow::Borrowed(screen));
-    }
-    let mut screen = screen.clone();
-    let font = Font::new(game.env.encoding, false);
-    FpsOverlay::fixed(FPS).draw(&mut screen, &font, true, 1);
-    Some(Cow::Owned(screen))
 }
 
 /// FNV-1a over whole pixels without their alpha
@@ -292,8 +287,8 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
                 if options.dump_frames.contains(&frame) {
                     let xml = save::fill_save(game).to_xml(game.env.lcf_engine());
                     std::fs::write(path("xml"), xml)?;
-                    if let Some(screen) = picture(game) {
-                        std::fs::write(path("ppm"), ppm(&screen))?;
+                    if let Some(screen) = game.view.screen() {
+                        std::fs::write(path("ppm"), ppm(screen))?;
                     }
                 }
                 Ok(())

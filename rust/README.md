@@ -1,9 +1,9 @@
 # State of the port
 
-This crate is the engine of EasyRPG Player in Rust. It is not finished: the battles
-of RPG Maker 2000 and most patches are missing. Maps, events, messages, pictures,
-menus, shops, battles of RPG Maker 2003, saved games, music and sounds work. The `headless` program runs a game without a window, so that its
-state and its pictures can be compared with the original frame by frame.
+This crate is the engine of EasyRPG Player in Rust. It is not finished: most patches are
+missing. Maps, events, messages, pictures, menus, shops, battles, saved games, music and sounds
+work. The `headless` program runs a game without a window, so that its state and its pictures can
+be compared with the original frame by frame.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes how it is built.
 
 | part | state |
@@ -20,8 +20,7 @@ state and its pictures can be compared with the original frame by frame.
 | Saving and loading, with the lists of saved games | done |
 | Menus, settings, shop, inn, name input, game over | done |
 | Debug menu | missing. `headless` ends when a game opens it, the app leaves it at once |
-| Battles of RPG Maker 2003 | done |
-| Battles of RPG Maker 2000, and games of 2003 with that system | missing. `headless` ends when one starts, in the app they count as won |
+| Battles of RPG Maker 2000 and 2003, and games of 2003 with the system of 2000 | done |
 | Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
 | Projects of the EasyRPG editor (XML) | refused with a message |
 | The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, saving, loading after the app was stopped, settings, turning the phone, music and sound effects with their volumes, a soundfont, silence in the background), not on a phone yet. The emulator was too slow to play a soundfont without gaps |
@@ -110,7 +109,7 @@ sound, and nothing about patches, which are off. No commercial game is among the
 ### Walks through menus
 
 Two more sets go through the menu and its scenes, shops, inns, the name input, saved games, the
-game over and title screens; only battles end a walk. The set `menus` of `scenarios.py` is for the
+game over and title screens; a walk ends before the first battle. The set `menus` of `scenarios.py` is for the
 test games (its buttons are in `reference/menu_walks.json`), `menu_games.py` makes 172 small games
 of its own. The saved games that a walk writes are compared too.
 
@@ -150,6 +149,10 @@ walk $CPP WORK_DIR/battles-cpp
 walk $RUST WORK_DIR/battles-rust
 python3 reference/battle_games.py compare WORK_DIR/battles-cpp WORK_DIR/battles-rust
 ```
+
+With `--more` the script makes other games instead: whole choices of skills, items and targets, long
+and foreign texts, files that do not exist, larger screens, menus and saved games between the
+battles. A game that opens the settings can differ in the log, which has the time.
 
 `scenarios.py run` without `--set`, with `--only troop`, fights against every troop of the test games. `check_rules.py`
 fights the same troops without a scene and compares what each action does.

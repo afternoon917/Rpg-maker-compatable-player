@@ -1,4 +1,5 @@
-//! What the scenes of both kinds of battles share: `src/scene_battle.cpp`.
+//! What the scenes of both kinds of battles share: `src/scene_battle.cpp`, and the parts of
+//! `src/scene_battle_rpg2k.cpp` and `src/scene_battle_rpg2k3.cpp` that are the same in both.
 //!
 //! [`create`] is the constructor of the original: it runs when the battle is wanted, which is
 //! before the scene starts. [`Base`] is a field of the scenes in `scene_battle_2k3` and
@@ -9,24 +10,27 @@
 use std::collections::VecDeque;
 
 use super::algorithm::{Algorithm, Kind, Target};
-use super::auto_battle::AutoBattle;
+use super::async_op::AsyncOp;
+use super::auto_battle::{self, AutoBattle};
 use super::battle::{self, BattleResult};
 use super::battler::{self, BattlerId, Side, Weapon};
-use super::enemy_ai::EnemyAi;
-use super::game::Game;
-use super::interpreter::{BranchTarget, commands_scene};
+use super::enemy_ai::{self, EnemyAi};
+use super::game::{Game, InterpreterId};
+use super::input::Button;
+use super::interpreter::{self, BranchTarget, commands_scene};
+use super::pending_message::PendingMessage;
 use super::scene::{self, SceneKind, SceneRequest};
 use super::system::{self, Bgm, Sfx, SystemTransition};
 use super::transition::{self, Type};
 use super::view::list::Id;
 use super::view::window::Window;
-use super::view::window_battlestatus::WindowBattleStatus;
+use super::view::window_battlestatus::{ChoiceMode, WindowBattleStatus};
 use super::view::window_command::WindowCommand;
 use super::view::window_help::WindowHelp;
 use super::view::window_item::{Filter, WindowItem};
 use super::view::window_skill::WindowSkill;
-use super::{map, message, output, party, pictures, screen, window_message};
-use crate::lcf::{self, Item, Skill, State as BattlerState};
+use super::{actors, map, message, output, party, pictures, screen, terms, window_message};
+use crate::lcf::{self, BattleCommand, Item, Skill, State as BattlerState};
 
 /// `option_command_mov` and `option_command_time`: how far and how many frames the windows with
 /// commands move
@@ -149,11 +153,25 @@ impl BattleOption {
     }
 }
 
-/// The fields of `Scene_Battle`. The windows that the two kinds of battles make themselves are
-/// there after `create_ui` of the kind.
+/// `SceneActionReturn`: whether the next step of the scene is still in this frame
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneAction {
+    WaitTillNextFrame,
+    ContinueThisFrame,
+}
+
+/// The fields of `Scene_Battle`, and those that both kinds of battles have in the original. The
+/// windows that the two kinds of battles make themselves are there after `create_ui` of the kind.
 pub struct Base {
     pub state: State,
     pub previous_state: State,
+    /// `scene_action_substate`: the step in this state
+    pub substate: i32,
+    /// `battle_action_wait` and `battle_action_min_wait`: frames that the scene still waits, and
+    /// how many of them no button shortens
+    pub wait: i32,
+    pub min_wait: i32,
+    resume_from_debug_scene: bool,
     /// Percent
     pub escape_chance: i32,
     pub first_strike: bool,
@@ -298,6 +316,10 @@ impl Base {
         let mut base = Self {
             state: State::Start,
             previous_state: State::Start,
+            substate: 0,
+            wait: 0,
+            min_wait: 0,
+            resume_from_debug_scene: false,
             escape_chance: 0,
             first_strike: args.first_strike,
             active_actor: None,
@@ -360,6 +382,154 @@ impl Base {
         }
         self.escape_chance += 10;
         false
+    }
+
+    /// `SetState`. Battles of 2003 do more for some states.
+    pub fn set_state(&mut self, state: State) {
+        self.previous_state = std::mem::replace(&mut self.state, state);
+        self.substate = 0;
+    }
+
+    /// Does what the player has chosen. Returns the battler for `ActionSelectedCallback`, which is
+    /// not the same in both kinds of battles.
+    pub fn follow(&mut self, game: &Game, next: Next) -> Option<BattlerId> {
+        match next {
+            Next::Stay => {}
+            Next::State(state) => self.set_state(state),
+            Next::SelectAlly => {
+                self.set_state(State::SelectAllyTarget);
+                self.status_window.set_choice_mode(game, ChoiceMode::All);
+            }
+            Next::ActionSelected => return self.active_battler(),
+        }
+        None
+    }
+
+    /// `SetWait`
+    pub fn set_wait(&mut self, min_wait: i32, max_wait: i32) {
+        (self.min_wait, self.wait) = (max_wait.wrapping_sub(min_wait), max_wait);
+    }
+
+    /// `CheckWait`: true if the scene does not wait any more. The button Cancel stops the time,
+    /// others shorten it.
+    pub fn check_wait(&mut self, game: &Game) -> bool {
+        if self.wait <= 0 {
+            return true;
+        }
+        if game.input.is_pressed(Button::Cancel) {
+            return false;
+        }
+        self.wait -= 1;
+        if self.wait > self.min_wait {
+            return false;
+        }
+        let is_shortened =
+            game.input.is_pressed(Button::Decision) || game.input.is_pressed(Button::Shift);
+        if !is_shortened && self.wait > 0 {
+            return false;
+        }
+        self.wait = 0;
+        true
+    }
+
+    /// Whether the scene of the debugger has ended, which goes on in the middle of the frame in
+    /// which it was called
+    pub fn resumes_from_debug_scene(&mut self) -> bool {
+        std::mem::take(&mut self.resume_from_debug_scene)
+    }
+
+    /// Whether the player calls the debugger. Then nothing else goes on in this frame.
+    pub fn is_debug_scene_called(&mut self, game: &mut Game) -> bool {
+        let is_called = game.input.is_triggered(Button::DebugMenu) && call_debug(game);
+        self.resume_from_debug_scene |= is_called;
+        is_called
+    }
+
+    /// `UpdateEvents`: false if an event has ended the battle.
+    pub fn update_events(&mut self, game: &mut Game) -> bool {
+        interpreter::update(game, InterpreterId::Battle, true);
+        self.status_window.refresh(game);
+        if game.battle.interpreter.force_flee_enabled && self.state != State::Escape {
+            self.set_state(State::Escape);
+        }
+
+        let request = game.scenes.take_requested_scene(SceneKind::Battle);
+        if let Some(request @ (SceneRequest::Gameover | SceneRequest::Settings)) = request {
+            scene::push(game, request);
+        }
+        match game.battle.interpreter.interpreter.async_op.clone() {
+            Some(AsyncOp::TerminateBattle { result }) => {
+                let result = match result {
+                    0 => BattleResult::Victory,
+                    1 => BattleResult::Escape,
+                    2 => BattleResult::Defeat,
+                    _ => BattleResult::Abort,
+                };
+                self.end_battle(game, result);
+                false
+            }
+            Some(op) => !scene::check_scene_exit(game, &op),
+            None => true,
+        }
+    }
+
+    /// `UpdateTimers`: false if one of them has just come to its end, which ends the battle.
+    pub fn update_timers(&mut self, game: &mut Game) -> bool {
+        let before = [0, 1].map(|which| game.party.timer_seconds(which));
+        party::update_timers(game);
+        let after = [0, 1].map(|which| game.party.timer_seconds(which));
+        let has_ended = |which: usize| before[which] > 0 && after[which] == 0;
+        if has_ended(0) || has_ended(1) {
+            self.end_battle(game, BattleResult::Abort);
+            return false;
+        }
+        true
+    }
+
+    /// `CheckBattleEndConditions`. Takes a random number if there still is an enemy.
+    pub fn check_battle_end_conditions(&mut self, game: &mut Game) -> bool {
+        let end = if self.state == State::Defeat || battle::check_lose(game) {
+            State::Defeat
+        } else if self.state == State::Victory || battle::check_win(game) {
+            State::Victory
+        } else {
+            return false;
+        };
+        if self.state != end {
+            self.set_state(end);
+        }
+        true
+    }
+
+    /// `ResetWindows`: none of them is active or, with `make_invisible`, visible.
+    pub fn reset_windows(&mut self, make_invisible: bool) {
+        for window in [
+            &mut self.options_window.window,
+            &mut self.status_window.window,
+            &mut self.command_window.window,
+            &mut self.target_window.window,
+            &mut self.item_window.window,
+            &mut self.skill_window.window,
+        ] {
+            window.active = false;
+            window.visible &= !make_invisible;
+        }
+        self.help_window.window.visible &= !make_invisible;
+    }
+
+    pub fn set_command_cursor(&mut self, index: i32) {
+        let command = &mut self.command_window;
+        command.list.set_index(&mut command.window, index);
+    }
+
+    pub fn set_target_cursor(&mut self, index: i32) {
+        let target = &mut self.target_window;
+        target.list.set_index(&mut target.window, index);
+    }
+
+    pub fn set_status_cursor(&mut self, index: i32) {
+        let status = &mut self.status_window;
+        status.list.set_index(&mut status.window, index);
     }
 
     /// `UpdateUi`. The original does not look at what a message wants afterwards.
@@ -557,8 +727,25 @@ impl Base {
         Next::ActionSelected
     }
 
-    fn active_battler(&self) -> Option<BattlerId> {
+    pub fn active_battler(&self) -> Option<BattlerId> {
         self.active_actor.map(BattlerId::Actor)
+    }
+
+    /// An enemy chooses what it does.
+    pub fn choose_enemy_action(&self, game: &mut Game, index: usize) {
+        if !enemy_ai::set_state_restricted_action(game, index) {
+            let number = game.battle.enemies[index].db(&game.env).easyrpg_enemyai;
+            let ai = enemy_ai_of(number, self.default_enemy_ai);
+            enemy_ai::set_enemy_ai_action(game, index, ai);
+        }
+    }
+
+    /// The computer chooses what an actor does.
+    pub fn choose_actor_action(&self, game: &mut Game, actor_id: i32) {
+        let actor = lcf::element(&game.env.db.actors, actor_id);
+        let number = actor.map_or(-1, |actor| actor.easyrpg_actorai);
+        let ai = auto_battle_of(number, self.default_auto_battle);
+        auto_battle::set_auto_battle_action(game, actor_id, ai);
     }
 
     /// `ActionSelectedCallback`. Takes a random number for an action without a single target.
@@ -592,38 +779,47 @@ impl Base {
         self.status_window.refresh(game);
     }
 
+    /// The window with the items opens for an actor.
+    pub fn open_items(&mut self, game: &mut Game, actor_id: Option<i32>) {
+        self.item_window.window.visible = true;
+        self.item_window.window.active = true;
+        self.help_window.window.visible = true;
+        if let Some(actor_id) = actor_id {
+            self.show_items(game, actor_id);
+        }
+    }
+
+    /// The window with the skills opens for an actor. The cursor goes to the last skill of the
+    /// actor with this place in the party, but not after the choice of a target.
+    pub fn open_skills(&mut self, game: &mut Game, actor_id: Option<i32>, place: i32) {
+        self.skill_window.window.active = true;
+        if let Some(actor_id) = actor_id {
+            self.show_skills(game, actor_id);
+        }
+        if self.previous_state == State::SelectCommand {
+            self.restore_skill_index(place);
+        }
+        self.skill_window.window.visible = true;
+        self.help_window.window.visible = true;
+        // `SetHelpWindow`
+        let skills = &mut self.skill_window;
+        skills.list.request_help(&skills.window);
+        skills.update_help(game, &mut self.help_window);
+    }
+
     /// `SetActor` and `Refresh` of the window with the items: also the equipment of the actor
     /// that has a skill is in it.
-    ///
-    /// The window shows the bag of the party, so this equipment is in the bag meanwhile.
-    pub fn show_items(&mut self, game: &mut Game, actor_id: i32) {
-        let Game {
-            env, actors, party, ..
-        } = game;
-        let bag = (party.data.item_ids.clone(), party.data.item_counts.clone());
-        for slot in 1..=5 {
-            let actor = actors.get(actor_id);
-            let item = actor.and_then(|actor| actor.equipment(env, slot));
-            let Some(item) = item.filter(|item| item.use_skill) else {
-                continue;
-            };
-            let (ids, counts) = (&mut party.data.item_ids, &mut party.data.item_counts);
-            let index = ids.partition_point(|id| i32::from(*id) < item.id);
-            if ids.get(index).is_some_and(|id| i32::from(*id) == item.id) {
-                if let Some(count) = counts.get_mut(index) {
-                    *count = count.saturating_add(1);
-                }
-            } else if item.skill_id > 0 {
-                ids.insert(index, item.id as i16);
-                counts.insert(index.min(counts.len()), 1);
-            }
-        }
+    pub fn show_items(&mut self, game: &Game, actor_id: i32) {
+        let equipment = game.actors.get(actor_id).into_iter().flat_map(|actor| {
+            let items = (1..=5).filter_map(|slot| actor.equipment(&game.env, slot));
+            items.filter(|item| item.use_skill).map(|item| item.id)
+        });
+        self.item_window.equipment = equipment.collect();
         let filter = Filter {
             includes: |item_id, is_empty| item_id > 0 || (is_empty && item_id == 0),
             enables: |item_id| is_item_enabled(game, item_id, actor_id),
         };
         self.item_window.refresh_with(game, filter);
-        (game.party.data.item_ids, game.party.data.item_counts) = bag;
         self.item_window.update_help(game, &mut self.help_window);
     }
 
@@ -673,6 +869,157 @@ impl Base {
             let skills = &mut self.skill_window;
             skills.list.set_index(&mut skills.window, *index);
         }
+    }
+}
+
+/// `SubskillSelected`: the kind of skills of a command. The commands with a lower number that
+/// also have their own kind come before it.
+pub fn subskill_type(commands: &[BattleCommand], command_id: i32) -> i32 {
+    let before = usize::try_from(command_id.saturating_sub(1)).unwrap_or(0);
+    let others = commands.iter().take(before);
+    let count = others.filter(|other| other.r#type == BattleCommand::TYPE_SUBSKILL);
+    Skill::TYPE_SUBSKILL + count.count() as i32
+}
+
+/// What the actor can choose in games of 2003, with holes: IDs of commands, 0 (once the change
+/// of the row) and -1 for no command
+fn command_ids(game: &Game, actor_id: i32) -> &[i32] {
+    let Some(actor) = game.actors.get(actor_id) else {
+        return &[];
+    };
+    if actor.data.changed_battle_commands {
+        return &actor.data.battle_commands;
+    }
+    let actor = lcf::element(&game.env.db.actors, actor_id);
+    actor.map_or(&[], |actor| &actor.battle_commands)
+}
+
+/// `GetBattleCommand`: the one at this place of the list with holes
+pub fn command_at(game: &Game, actor_id: i32, index: i32) -> Option<&BattleCommand> {
+    let ids = command_ids(game, actor_id);
+    let id = usize::try_from(index).ok().and_then(|index| ids.get(index));
+    lcf::element(&game.env.db.battlecommands.commands, *id?)
+}
+
+/// `GetBattleCommands`: without the holes, as the window shows them
+pub fn commands(game: &Game, actor_id: Option<i32>) -> Vec<&BattleCommand> {
+    let ids = actor_id.map_or(&[][..], |actor_id| command_ids(game, actor_id));
+    let ids = ids.iter().filter(|id| !matches!(id, 0 | -1));
+    ids.filter_map(|id| {
+        let command = lcf::element(&game.env.db.battlecommands.commands, *id);
+        if command.is_none() {
+            output::warning(format_args!(
+                "GetBattleCommands: Invalid battle command ID {id}"
+            ));
+        }
+        command
+    })
+    .collect()
+}
+
+/// `GetEnemyTargetNames`
+pub fn enemy_names(game: &Game) -> Vec<String> {
+    let enemies = battle::active_battlers(game, Side::Enemies).into_iter();
+    enemies
+        .map(|enemy| game.battler(enemy).name(&game.env).to_owned())
+        .collect()
+}
+
+/// The IDs of the actors in the party
+pub fn party_actors(game: &Game) -> Vec<i32> {
+    game.party.actor_ids().collect()
+}
+
+/// `Game_Battle::GetInterpreter().IsRunning()`
+pub fn is_event_running(game: &Game) -> bool {
+    game.battle.interpreter.interpreter.is_running()
+}
+
+/// Whether the message window is there. Then a button is for it.
+pub fn is_message_visible(game: &Game) -> bool {
+    let window = game.message.window.as_ref();
+    window.is_some_and(|message| message.window.visible)
+}
+
+/// Somebody whose state wants it attacks one of its friends or its enemies. False if no state
+/// does or nobody is there. Takes a random number.
+pub fn attack_by_state(game: &mut Game, id: BattlerId) -> bool {
+    let side = match game.battler(id).significant_restriction(&game.env) {
+        BattlerState::RESTRICTION_ATTACK_ALLY => id.side(),
+        BattlerState::RESTRICTION_ATTACK_ENEMY => id.side().other(),
+        _ => return false,
+    };
+    let Some(target) = battle::random_active_battler(game, side) else {
+        return false;
+    };
+    let algorithm = Algorithm::normal(game, id, Target::One(target));
+    game.battler_data_mut(id).set_algorithm(algorithm);
+    true
+}
+
+/// `BattleOptionType::Win`
+pub fn kill_all_enemies(game: &mut Game) {
+    for enemy in battle::battlers(game, Side::Enemies) {
+        let (mut battler, env) = game.battler_mut(enemy);
+        battler.kill(env);
+    }
+}
+
+/// What the party gets for a victory
+pub struct Spoils {
+    exp: i32,
+    money: i32,
+    /// IDs of items
+    drops: Vec<i32>,
+}
+
+impl Spoils {
+    /// Takes random numbers for the items.
+    pub fn new(game: &mut Game) -> Self {
+        Self {
+            exp: battle::exp(game),
+            money: battle::money(game),
+            drops: battle::generate_drops(game),
+        }
+    }
+
+    /// What the player reads: the victory, then a line for each thing
+    pub fn lines(&self, game: &Game) -> Vec<String> {
+        let db = &game.env.db;
+        let mut lines = vec![format!("{}{}|", db.terms.victory, game.env.escape_char)];
+        if self.exp > 0 {
+            lines.push(terms::experience_gained_message(&game.env, self.exp));
+        }
+        if self.money > 0 {
+            lines.push(terms::gold_received_message(&game.env, self.money));
+        }
+        for item_id in &self.drops {
+            let item = lcf::element(&db.items, *item_id);
+            lines.push(terms::item_received_message(&game.env, item));
+        }
+        lines
+    }
+
+    /// Those who can still fight learn from it, and the message tells what.
+    pub fn take(self, game: &mut Game, message: &mut PendingMessage) {
+        for actor_id in party_actors(game) {
+            if battler::exists(game, BattlerId::Actor(actor_id)) {
+                let old = game.actors.get(actor_id).map_or(0, |actor| actor.exp());
+                actors::change_exp(game, actor_id, old.wrapping_add(self.exp), Some(message));
+            }
+        }
+        game.party.gain_gold(&game.env, self.money);
+        for item_id in self.drops {
+            game.party.add_item(&game.env, item_id, 1);
+        }
+    }
+}
+
+/// A message of the battle itself
+pub fn message_without_face() -> PendingMessage {
+    PendingMessage {
+        enable_face: false,
+        ..Default::default()
     }
 }
 
@@ -766,8 +1113,19 @@ pub fn prepare_battle_action(game: &mut Game, battler: BattlerId) {
     game.battler_data_mut(battler).set_algorithm(algorithm);
 }
 
+/// Tells a battler what has become of its action, which the scene runs. In the original both are
+/// the same, so for example the targets that the action has just found are in both. But a state can
+/// have put another one in its place.
+pub fn update_chosen_action(game: &mut Game, action: &Algorithm) {
+    if let Some(chosen) = &mut game.battler_data_mut(action.source).algorithm
+        && chosen.kind == action.kind
+    {
+        chosen.clone_from(action);
+    }
+}
+
 /// `CallDebug`
-pub fn call_debug(game: &mut Game) -> bool {
+fn call_debug(game: &mut Game) -> bool {
     if game.env.debug_flag {
         scene::push(game, SceneRequest::Debug);
     }
@@ -817,6 +1175,9 @@ pub fn window(base: &Base, index: usize) -> Option<&Window> {
 }
 
 #[cfg(test)]
+pub mod testing;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::testing::{database, game_with, map_with};
@@ -833,6 +1194,31 @@ mod tests {
         assert_eq!(numbers, [-1, 0, 2, -1, 4]);
         // Only those with a text are in the window: Fight, Run and Lose
         assert_eq!(window.list.row_max(), 3);
+    }
+
+    #[test]
+    fn kinds_of_skills_are_counted_by_the_commands_for_them() {
+        let kinds = [
+            BattleCommand::TYPE_ATTACK,
+            BattleCommand::TYPE_SUBSKILL,
+            BattleCommand::TYPE_SKILL,
+            BattleCommand::TYPE_SUBSKILL,
+            BattleCommand::TYPE_SUBSKILL,
+        ];
+        let commands = kinds.map(|kind| BattleCommand {
+            r#type: kind,
+            ..Default::default()
+        });
+        let first = Skill::TYPE_SUBSKILL;
+        for (id, kind) in [
+            (2, first),
+            (4, first + 1),
+            (5, first + 2),
+            (0, first),
+            (i32::MIN, first),
+        ] {
+            assert_eq!(subskill_type(&commands, id), kind, "command {id}");
+        }
     }
 
     #[test]

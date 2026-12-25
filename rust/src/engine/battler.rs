@@ -868,7 +868,7 @@ impl<'a> BattlerMut<'a> {
         if new <= 0 {
             self.add_state(env, State::DEATH_ID, true);
         }
-        new - old
+        new.wrapping_sub(old)
     }
 
     /// `Kill`
@@ -879,7 +879,7 @@ impl<'a> BattlerMut<'a> {
     /// `ChangeSp`: the change that was possible
     pub fn change_sp(&mut self, env: &Env, change: i32) -> i32 {
         let old = self.get().sp();
-        self.set_sp(env, old.wrapping_add(change)) - old
+        self.set_sp(env, old.wrapping_add(change)).wrapping_sub(old)
     }
 
     /// `ChangeAtkModifier`: the change that was possible

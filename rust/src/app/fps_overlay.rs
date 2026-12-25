@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use super::clock::Clock;
 use crate::engine::font::Font;
+use crate::engine::game::Game;
+use crate::engine::player_settings::ShowFps;
 use crate::engine::text_draw;
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
@@ -16,14 +18,19 @@ pub struct FpsOverlay {
     /// Pictures in a second, as they were at `last_refresh`
     fps: i32,
     last_refresh: Option<Duration>,
+    /// What was drawn since then: a new font of the game waits for the next refresh.
+    fps_image: Option<Bitmap>,
+    speed: u32,
+    /// The same for `speed`, until that changes
+    speed_image: Option<Bitmap>,
 }
 
 impl FpsOverlay {
-    /// With a fixed number, for the headless program, which has no clock
-    pub fn fixed(fps: i32) -> Self {
+    /// For a clock that begins at 0: it shows 0 in the first second.
+    pub fn since_zero() -> Self {
         Self {
-            fps,
-            last_refresh: None,
+            last_refresh: Some(Duration::ZERO),
+            ..Default::default()
         }
     }
 
@@ -34,19 +41,39 @@ impl FpsOverlay {
         if self.last_refresh.is_none_or(is_old) {
             self.last_refresh = Some(now);
             self.fps = clock.fps().round() as i32;
+            self.fps_image = None;
         }
     }
 
+    /// After `view::draw`, on the picture itself: a transition begins with what the player sees.
     /// `speed` is that of the fast forward, 1 without. It is always shown.
-    pub fn draw(&self, dst: &mut Bitmap, font: &Font, shows_fps: bool, speed: u32) {
-        if shows_fps && let Some(text) = image(font, &format!("FPS: {}", self.fps)) {
-            dst.blit(1, 2, &text, &text.rect(), Opacity::OPAQUE);
+    ///
+    /// In the first second the original has no font of the game: it draws before it loads one.
+    pub fn draw(&mut self, game: &mut Game, speed: u32) {
+        if std::mem::replace(&mut self.speed, speed) != speed {
+            self.speed_image = None;
         }
-        if speed > 1
-            && let Some(text) = image(font, &format!("> x{speed}"))
-        {
-            let x = dst.width() - text.width() - 1;
-            dst.blit(x, 2, &text, &text.rect(), Opacity::OPAQUE);
+        let shows_fps = game.player_settings.video.fps != ShowFps::Off;
+        let font = Font::current(&game.env, &game.system.data);
+        let Some(dst) = game.view.screen_mut() else {
+            return;
+        };
+        if shows_fps {
+            if self.fps_image.is_none() {
+                self.fps_image = image(&font, &format!("FPS: {}", self.fps));
+            }
+            if let Some(text) = &self.fps_image {
+                dst.blit(1, 2, text, &text.rect(), Opacity::OPAQUE);
+            }
+        }
+        if speed > 1 {
+            if self.speed_image.is_none() {
+                self.speed_image = image(&font, &format!("> x{speed}"));
+            }
+            if let Some(text) = &self.speed_image {
+                let x = dst.width() - text.width() - 1;
+                dst.blit(x, 2, text, &text.rect(), Opacity::OPAQUE);
+            }
         }
     }
 }

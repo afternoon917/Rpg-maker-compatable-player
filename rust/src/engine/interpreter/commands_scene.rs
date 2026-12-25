@@ -67,16 +67,11 @@ pub fn command_enemy_encounter(game: &mut Game, id: InterpreterId, com: &Command
     };
 
     let request = scene_battle::create(game, args);
-    // The result chooses the branch after the battle
-    let is_ported = request.is_ported(&game.env);
     scene::set_requested_scene(game, request);
-    let is_skipped = !is_ported && game.start.skip_missing_scenes;
     let interpreter = game.interpreter_mut(id);
     interpreter.go_behind_command();
-    match is_skipped {
-        true => interpreter.set_subcommand_index(com.indent, VICTORY),
-        false => interpreter.reserve_subcommand_index(com.indent),
-    }
+    // The result chooses the branch after the battle
+    interpreter.reserve_subcommand_index(com.indent);
     false
 }
 

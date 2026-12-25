@@ -5,9 +5,10 @@
 //! 12. The tables in `font/` come from `tools/generate_fonts.py`.
 //!
 //! M6 adds the fonts from the folder of a game (`Font::CreateFtFont`): they belong into
-//! [`Font`], which asks them first and the built-in ones for what they lack. M6 also adds
-//! the styles (`Font::ApplyStyle`: without shadow or gradient, letter spacing), which only
-//! text pictures of patches use.
+//! [`Font`], which asks them first and the built-in ones for what they lack. The counter of
+//! pictures and the texts of errors in `app` keep the built-in ones (`DefaultBitmapFont`). M6
+//! also adds the styles (`Font::ApplyStyle`: without shadow or gradient, letter spacing), which
+//! only text pictures of patches use.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;

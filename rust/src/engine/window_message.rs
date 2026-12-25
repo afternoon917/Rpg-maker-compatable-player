@@ -316,7 +316,9 @@ impl WindowMessage {
 
     /// How transparent the message and the gold are
     fn set_opacity(&mut self, game: &Game) {
-        let is_hidden = game.system.data.message_transparent != 0;
+        // `IsMessageTransparent`
+        let is_battle_of_2000 = game.is_battle_running() && game.env.has_rpg2k_battle_system();
+        let is_hidden = game.system.data.message_transparent != 0 && !is_battle_of_2000;
         let (window, gold) = (&mut self.window, &mut self.gold.window);
         window.opacity = if is_hidden { 0 } else { 255 };
         gold.back_opacity = if is_hidden { 0 } else { window.back_opacity };

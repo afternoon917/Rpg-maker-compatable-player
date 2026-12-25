@@ -198,7 +198,11 @@ fn data_of<'a>(game: &'a Game, animation: &BattleAnimation) -> Option<&'a Animat
 /// The part of `Update` for a pose that is a picture. False if the function ends here.
 fn update_figure(game: &mut Game, actor_id: i32) -> bool {
     let battler = game.battler(BattlerId::Actor(actor_id));
-    let animation_id = battler.battle_animation_id(&game.env);
+    let mut animation_id = battler.battle_animation_id(&game.env);
+    if lcf::element(&game.env.db.battleranimations, animation_id).is_none() {
+        // Sic: it asks again for the warning of `pose_of`, and each question has its own one
+        animation_id = battler.battle_animation_id(&game.env);
+    }
     let (is_defending, is_flipped) = (battler.data().defending, battler.is_direction_flipped());
     let db = game.env.db.clone();
     let Some(actor) = sprite_mut(game, actor_id) else {
@@ -289,7 +293,12 @@ pub fn set_animation_state(
     let Some(pose) = pose_of(&db, battler_animation_id, state) else {
         return;
     };
+    // The old image is gone before another one is loaded: the cache then forgets it if it is old
     if pose.animation_type == BattlerAnimationPose::ANIM_TYPE_BATTLE {
+        if let Some(actor) = sprite_mut(game, actor_id) {
+            actor.do_not_draw = false;
+            actor.sprite.set_bitmap(None);
+        }
         let animation_id = match animation_id {
             0 => pose.battle_animation_id,
             animation_id => animation_id,
@@ -310,21 +319,20 @@ pub fn set_animation_state(
             }
         });
         if let Some(actor) = sprite_mut(game, actor_id) {
-            actor.do_not_draw = false;
-            actor.sprite.set_bitmap(None);
             actor.animation = animation.map(|pose| PoseAnimation { z: actor.z, ..pose });
         }
         return;
     }
-    // A program that ends loads nothing any more
     let has_name = !pose.battler_name.is_empty();
-    let is_loaded = has_name && !game.exit_flag;
-    let image = is_loaded.then(|| cache::battle_charset(game, &pose.battler_name));
     if let Some(actor) = sprite_mut(game, actor_id) {
         actor.do_not_draw = !has_name;
         actor.animation = None;
-        if image.is_some() {
-            actor.sprite.set_bitmap(image);
+    }
+    // A program that ends loads nothing any more
+    if has_name && !game.exit_flag {
+        let image = cache::battle_charset(game, &pose.battler_name);
+        if let Some(actor) = sprite_mut(game, actor_id) {
+            actor.sprite.set_bitmap(Some(image));
             actor.sprite.src_rect = figure_rect(0, pose.battler_index);
         }
     }
