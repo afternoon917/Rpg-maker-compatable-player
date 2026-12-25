@@ -9,7 +9,7 @@ mod header;
 mod parser;
 mod track;
 
-use std::io::Read;
+use std::io::{Read, Seek};
 
 use self::track::{Status, Track};
 use super::decoder::Source;
@@ -24,19 +24,14 @@ pub struct Mp3 {
 impl Mp3 {
     /// `IsMp3` and `Open`. `None` if the file is none that can be played.
     pub fn open(mut file: Stream) -> Option<Self> {
-        let mut data = Vec::new();
-        file.read_to_end(&mut data).ok()?;
-        Self::from_bytes(data)
-    }
-
-    fn from_bytes(data: Vec<u8>) -> Option<Self> {
+        let mut start = Vec::new();
+        (&mut file).take(3).read_to_end(&mut start).ok()?;
+        file.rewind().ok()?;
         // Files with an ID3v2 tag are taken without a look at the rest
-        let data = if data.starts_with(b"ID3") {
-            data
-        } else {
-            check(data)?
-        };
-        let mut track = Track::new(data, 1024);
+        if start != b"ID3" {
+            file = check(file)?;
+        }
+        let mut track = Track::new(file, 1024);
         // `Open` asks for the format, and `GetFormat` asks again. A second time finds the first
         // frame behind more junk than one search goes through.
         track.take_format();
@@ -48,17 +43,17 @@ impl Mp3 {
     }
 }
 
-/// `IsMp3`: reads the beginning and counts errors. Returns the data if there are few.
-fn check(data: Vec<u8>) -> Option<Vec<u8>> {
+/// `IsMp3`: reads the beginning and counts errors. Returns the file if there are few.
+fn check(file: Stream) -> Option<Stream> {
     // Much junk in the middle is an error here, unlike when the file is played
-    let mut track = Track::new(data, 64).without_sound();
+    let mut track = Track::new(file, 64).without_sound();
     track.take_format();
     let mut buffer = [0; 512];
     let mut errors = 0;
     for _ in 0..10 {
         let (done, status) = track.read(&mut buffer);
         if status == Status::Done && done != 0 {
-            return (errors == 0).then(|| track.into_data());
+            return (errors == 0).then(|| track.into_file());
         }
         if status != Status::Ok {
             errors += 1;
@@ -67,7 +62,7 @@ fn check(data: Vec<u8>) -> Option<Vec<u8>> {
             return None;
         }
     }
-    Some(track.into_data())
+    Some(track.into_file())
 }
 
 impl Source for Mp3 {
@@ -112,7 +107,18 @@ impl Source for Mp3 {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::io::{BufReader, Cursor};
+
+    use super::super::decoder::Decoder;
     use super::*;
+    use crate::engine::testing::TestFolder;
+
+    impl Mp3 {
+        fn from_bytes(data: Vec<u8>) -> Option<Self> {
+            Self::open(Stream::Memory(Cursor::new(data)))
+        }
+    }
 
     /// MPEG 1 layer III, 128 kbit/s, 44100 Hz, stereo: an empty side info gives silence.
     fn silent_frame() -> Vec<u8> {
@@ -166,6 +172,29 @@ mod tests {
         let mut mp3 = Mp3::from_bytes(data).unwrap();
         // Nine whole frames, without the delay of encoder and decoder
         assert_eq!(read_all(&mut mp3), (9 * 1152 - 576 - 529) * 2);
+    }
+
+    /// It is read while it plays, so it can get shorter meanwhile.
+    #[test]
+    fn a_file_that_loses_its_end_plays_silence() {
+        let folder = TestFolder::new("mp3-shorter");
+        let path = folder.0.join("a.mp3");
+        std::fs::write(&path, file(500, 0, 0)).unwrap();
+        let open = || Stream::File(BufReader::new(File::open(&path).unwrap()));
+        let mut decoder = Decoder::open(open(), || unreachable!("no MIDI")).unwrap();
+        decoder.set_looping(true);
+        let mut samples = [1; 2000];
+        decoder.read(&mut samples).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_len(40_000))
+            .unwrap();
+        for _ in 0..1000 {
+            samples.fill(1);
+            decoder.read(&mut samples).unwrap();
+            assert_eq!(samples, [0; 2000]);
+        }
     }
 
     #[test]

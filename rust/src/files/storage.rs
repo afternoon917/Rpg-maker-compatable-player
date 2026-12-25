@@ -154,7 +154,7 @@ fn on_disk(path: &str) -> &Path {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::super::rtp::FoundRtp;
@@ -166,10 +166,10 @@ mod tests {
     /// A folder of the disk as another place. It writes down what it is asked, and lists a folder
     /// in another order after each writing.
     #[derive(Debug)]
-    struct Phone(TestFolder, RefCell<Vec<String>>, Cell<bool>);
+    pub struct Phone(TestFolder, RefCell<Vec<String>>, Cell<bool>);
 
     impl Phone {
-        fn new(name: &str) -> (Rc<Self>, Storages) {
+        pub fn new(name: &str) -> (Rc<Self>, Storages) {
             let phone = Rc::new(Self(
                 TestFolder::new(name),
                 RefCell::default(),
@@ -180,7 +180,7 @@ mod tests {
             (phone, storages)
         }
 
-        fn add(&self, path: &str, bytes: &[u8]) {
+        pub fn add(&self, path: &str, bytes: &[u8]) {
             let (folder, _) = path::split(path);
             Disk.make_folder(&self.on_disk(&folder)).unwrap();
             fs::write(self.on_disk(path), bytes).unwrap();

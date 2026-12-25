@@ -8,7 +8,8 @@
 # lists are written by sound_cases.py.
 #
 # The port decodes OGG and MP3 with other rounding. With TOLERANCE=2 a list where everything but
-# the samples is equal, and no sample is further away than that, is only counted as near.
+# the samples is equal, and no sample is further away than that, is only counted as near. When
+# many such sounds play at once, their sum can be up to 10 away.
 #
 # LINES_SHOWN (6) lines are shown for a script, TIME_LIMIT (300) seconds is the most that a
 # program may take for one.

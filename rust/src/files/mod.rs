@@ -26,6 +26,8 @@ pub use game::{
 };
 pub use rtp::{FoundRtp, Rtp};
 pub use save_folder::{SaveFolder, savegame_name};
+#[cfg(test)]
+pub(crate) use storage::tests::Phone as PhoneForTests;
 pub use storage::{Storage, Storages};
 pub use stream::{Packed, Stream};
 pub use tree::{Entry, Listing};

@@ -134,7 +134,9 @@ pub fn frames_of_packet(packet: &[u8]) -> Option<u16> {
         _ if size == 3 => 2880,
         _ => 480 << size,
     };
-    Some(parts * frames).filter(|frames| (1..=5760).contains(frames))
+    // Up to 63 parts of 2880 frames do not fit into 16 bits
+    let frames = parts.checked_mul(frames)?;
+    (1..=5760).contains(&frames).then_some(frames)
 }
 
 #[cfg(test)]
@@ -178,7 +180,7 @@ pub mod tests {
 
     #[test]
     fn first_byte_tells_the_length() {
-        let cases: [(&[u8], Option<u16>); 9] = [
+        let cases: [(&[u8], Option<u16>); 10] = [
             (&[], None),
             (&[0], Some(480)),
             (&[0x18], Some(2880)),
@@ -188,6 +190,7 @@ pub mod tests {
             (&[0x83, 0x81], Some(120)),
             (&[0xfb, 7], None),
             (&[0xfb, 0], None),
+            (&[0x1b, 23], None),
         ];
         for (packet, frames) in cases {
             assert_eq!(frames_of_packet(packet), frames, "{packet:?}");

@@ -6,6 +6,7 @@
 use super::frame::{FrameDecoder, MAX_SAMPLES};
 use super::header::Header;
 use super::parser::{Frame, Parser, Stop};
+use crate::files::Stream;
 use crate::sound::Format;
 
 /// Samples of silence that the filters of a layer III decoder put in front
@@ -63,9 +64,9 @@ pub struct Track {
 }
 
 impl Track {
-    pub fn new(data: Vec<u8>, resync_limit: u64) -> Self {
+    pub fn new(file: Stream, resync_limit: u64) -> Self {
         Self {
-            parser: Parser::new(data, resync_limit),
+            parser: Parser::new(file, resync_limit),
             decoder: FrameDecoder::new(),
             is_silent: false,
             frame: None,
@@ -94,8 +95,8 @@ impl Track {
         self
     }
 
-    pub fn into_data(self) -> Vec<u8> {
-        self.parser.into_data()
+    pub fn into_file(self) -> Stream {
+        self.parser.into_file()
     }
 
     /// `mpg123_format` with the format that the file has now
@@ -394,7 +395,7 @@ mod tests {
 
     fn convert(from: (u32, usize), to: (u32, usize), samples: &[i16]) -> Vec<i16> {
         let format = |(rate, channels)| Some(Format { rate, channels });
-        let mut track = Track::new(Vec::new(), 0);
+        let mut track = Track::new(Stream::Memory(Default::default()), 0);
         track.kept_format = format(to);
         track.format = format(from);
         track.phase = from.0 / 2;

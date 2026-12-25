@@ -321,4 +321,34 @@ mod tests {
         assert!(!audio.play_sound(("a", file()), HOW, 0, settings));
         assert!(!audio.play_known_sound("a", HOW, 0));
     }
+
+    #[test]
+    fn with_a_speaker() {
+        let game = testing::game(Vec::new());
+        let settings = (&game.player_settings.audio, &game.files);
+        let file = |bytes: &[u8]| Stream::Memory(Cursor::new(bytes.to_vec()));
+        let wave = testing::wave(22050, 2, 9000);
+        let speaker = Speaker::new(44100);
+        let mut audio = Audio::default();
+        audio.connect(speaker.clone(), settings.0);
+        audio.play_music(Some(("a".into(), file(&wave))), (HOW, 0), 0, settings);
+        assert!(audio.is_music_playing());
+        output::take_messages();
+        let unknown = Some(("b.flac".into(), file(b"fLaC and more")));
+        audio.play_music(unknown, (HOW, 0), 0, settings);
+        let messages = output::take_messages();
+        let text = "Couldn't play BGM b.flac. Format not supported";
+        assert!(messages.len() == 1 && messages[0].text == text);
+
+        assert!(audio.play_sound(("a", file(&wave)), HOW, 0, settings));
+        assert!(audio.play_known_sound("a", HOW, 0));
+        audio.forget_sounds();
+        assert!(!audio.play_known_sound("a", HOW, 0));
+
+        // The next game begins without the music of the last one
+        audio.play_music(Some(("a".into(), file(&wave))), (HOW, 0), 0, settings);
+        let mut next = Audio::default();
+        next.connect(speaker, settings.0);
+        assert!(!next.is_music_playing());
+    }
 }

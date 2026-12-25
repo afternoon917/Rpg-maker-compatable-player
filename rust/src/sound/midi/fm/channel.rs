@@ -38,6 +38,9 @@ struct Note {
     panpot: i32,
 }
 
+/// The original has no limit. A song that never lifts the pedal gets slower and slower there.
+const MAX_NOTES: usize = 128;
+
 pub(super) struct Channel {
     /// In the order in which they began, which is the order in which they are added up
     notes: Vec<Note>,
@@ -218,6 +221,11 @@ impl Channel {
         }
         if self.pressure != 0 {
             voice.set_tremolo(self.pressure, TREMOLO_FREQUENCY);
+        }
+        if self.notes.len() >= MAX_NOTES {
+            // One that only the pedal holds, and the oldest one is the softest
+            let released = self.notes.iter().position(|note| note.status != Status::On);
+            self.notes.remove(released.unwrap_or(0));
         }
         self.notes.push(Note {
             voice,

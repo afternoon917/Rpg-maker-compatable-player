@@ -1,6 +1,7 @@
 //! Music and sounds: when they start, stop and change, and all that is heard.
 
 use super::interpreter::Numbers;
+use super::scene_menu::{menu_case, menu_database, presses};
 use super::*;
 use crate::lcf::{Music, Sound};
 use EventCommand as C;
@@ -25,66 +26,6 @@ fn midi(notes: &[u8], loop_from: Option<usize>) -> Vec<u8> {
     file
 }
 
-fn chunk(name: &[u8; 4], content: &[u8]) -> Vec<u8> {
-    let size = content.len() as u32;
-    let padding = &[0][..content.len() % 2];
-    [name, &size.to_le_bytes()[..], content, padding].concat()
-}
-
-/// A soundfont with one instrument for everything: a triangle wave of 100 samples that repeats
-fn soundfont() -> Vec<u8> {
-    let name = |name: &str| {
-        let mut bytes = name.as_bytes().to_vec();
-        bytes.resize(20, 0);
-        bytes
-    };
-    let numbers = |numbers: &[u16]| -> Vec<u8> {
-        let bytes = numbers.iter().flat_map(|number| number.to_le_bytes());
-        bytes.collect()
-    };
-    let wave = (0..500).map(|index| (index % 100 - 50_i32).abs() * 1200 - 30_000);
-    let mut samples: Vec<_> = wave
-        .flat_map(|sample| (sample as i16).to_le_bytes())
-        .collect();
-    samples.extend([0; 92]);
-    let info = [chunk(b"ifil", &[2, 0, 1, 0]), chunk(b"INAM", b"test")].concat();
-    // Number and bank, first zone, six bytes for nothing
-    let preset = |title, zone| [name(title), numbers(&[0, 0, zone, 0, 0, 0, 0, 0, 0])].concat();
-    let header = {
-        let places = [0_u32, 500, 100, 400, 44100];
-        let places: Vec<_> = places
-            .iter()
-            .flat_map(|place| place.to_le_bytes())
-            .collect();
-        [name("wave"), places, vec![69, 0, 0, 0, 1, 0]].concat()
-    };
-    let (instrument, mode, sample) = (41, 54, 53);
-    let lists = [
-        chunk(b"phdr", &[preset("all", 0), preset("EOP", 1)].concat()),
-        chunk(b"pbag", &numbers(&[0, 0, 1, 0])),
-        chunk(b"pmod", &[0; 10]),
-        chunk(b"pgen", &numbers(&[instrument, 0, 0, 0])),
-        chunk(
-            b"inst",
-            &[name("all"), numbers(&[0]), name("EOI"), numbers(&[1])].concat(),
-        ),
-        chunk(b"ibag", &numbers(&[0, 0, 2, 0])),
-        chunk(b"imod", &[0; 10]),
-        chunk(b"igen", &numbers(&[mode, 1, sample, 0, 0, 0])),
-        chunk(b"shdr", &[header, name("EOS"), vec![0; 26]].concat()),
-    ];
-    let content = [
-        b"sfbk".to_vec(),
-        chunk(b"LIST", &[&b"INFO"[..], &info].concat()),
-        chunk(
-            b"LIST",
-            &[b"sdta".to_vec(), chunk(b"smpl", &samples)].concat(),
-        ),
-        chunk(b"LIST", &[b"pdta".to_vec(), lists.concat()].concat()),
-    ];
-    chunk(b"RIFF", &content.concat())
-}
-
 /// Files for the names in [`MUSIC`] and [`SOUNDS`]
 fn files() -> Vec<(&'static str, Vec<u8>)> {
     vec![
@@ -93,26 +34,48 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
         ("Music/song.mid", midi(&[60, 64, 67, 72, 71, 67], Some(2))),
         ("Music/once.mid", midi(&[72, 48, 50], None)),
         ("Music/junk.wav", b"RIFF and more".to_vec()),
-        ("Music/linked.link", b"Music\\short.wav\r\n".to_vec()),
-        ("Music/lost.link", b"Music/nothing.wav".to_vec()),
+        ("Music/linked.link.wav", b"Music\\short.wav\r\n".to_vec()),
+        ("Music/lost.link.mid", b"Music/nothing.wav".to_vec()),
         ("Sound/click.wav", wave(11025, 1, 700)),
         ("Sound/bell.wav", wave(44100, 2, 30000)),
         ("Sound/tune.mid", midi(&[80, 84], None)),
         ("Sound/junk.wav", b"RIFF and more".to_vec()),
         ("Sound/flac.wav", b"fLaC and more".to_vec()),
         ("Sound/empty.wav", Vec::new()),
-        ("Sound/linked.link", b"Sound\\click.wav".to_vec()),
-        ("Sound/lost.link", b"Sound/nothing.wav".to_vec()),
+        ("Sound/linked.link.wav", b"Sound\\click.wav".to_vec()),
+        ("Sound/lost.link.wav", b"Sound/nothing.wav".to_vec()),
         ("Sound/(file).wav", wave(8000, 1, 500)),
     ]
 }
 
 const MUSIC: [&str; 12] = [
-    "long", "long", "short", "song", "song", "once", "linked", "lost", "junk", "none", "(OFF)", "",
+    "long",
+    "long",
+    "short",
+    "song",
+    "song",
+    "once",
+    "linked.link",
+    "lost.link",
+    "junk",
+    "none",
+    "(OFF)",
+    "",
 ];
 const SOUNDS: [&str; 13] = [
-    "click", "click", "bell", "bell", "tune", "linked", "lost", "junk", "flac", "empty", "(file)",
-    "(OFF)", "none",
+    "click",
+    "click",
+    "bell",
+    "bell",
+    "tune",
+    "linked.link",
+    "lost.link",
+    "junk",
+    "flac",
+    "empty",
+    "(file)",
+    "(OFF)",
+    "none",
 ];
 
 fn play_music(name: &str, how: [i32; 4]) -> EventCommand {
@@ -178,7 +141,7 @@ fn music_changes() {
         play_music("(OFF)", normal),
         wait(2),
     ];
-    for name in ["short", "once", "linked", "lost", "junk", "none"] {
+    for name in ["short", "once", "linked.link", "lost.link", "junk", "none"] {
         commands.extend([play_music(name, normal), wait(9)]);
     }
     commands.push(command(C::ERASE_EVENT, &[]));
@@ -188,6 +151,82 @@ fn music_changes() {
         ..sound_case("music-changes", &database, commands)
     });
     assert!(game.variables.get(1) > 0);
+}
+
+/// The KeyPatch plays the file whose name is in a `.link` file.
+#[test]
+fn links_of_the_key_patch() {
+    let names = [
+        "up", "case", "none", "empty", "blank", "cr", "space", "chain",
+    ];
+    let texts = [
+        "..\\Music\\long.wav\r\n",
+        "MUSIC/SHORT.WAV",
+        "Music/short",
+        "",
+        "\r\nMusic/short.wav",
+        "Music/short.wav\rjunk",
+        " Music/short.wav \n",
+        "Music/up.link.wav",
+    ];
+    let normal = [0, 100, 100, 50];
+    let mut commands = Vec::new();
+    let mut paths = Vec::new();
+    for name in names.iter().chain(&["linked", "lost"]) {
+        let name = format!("{name}.link");
+        commands.extend([play_music("long", normal), wait(1)]);
+        commands.extend([play_music(&name, normal), wait(4)]);
+        commands.extend([play_sound(&name, [100, 100, 50]), wait(2)]);
+        paths.push([format!("Music/{name}.wav"), format!("Sound/{name}.wav")]);
+    }
+    // Not as a sound: the original plays MIDI too slowly there
+    commands.extend([play_music("song.link", normal), wait(9)]);
+    commands.push(command(C::ERASE_EVENT, &[]));
+    let database = database();
+    let mut case = sound_case("links", &database, commands);
+    let song = b"Music/song.mid".to_vec();
+    case.files.push(("Music/song.link.wav", song));
+    for (paths, text) in paths.iter().zip(texts) {
+        let files = paths.iter().map(|path| (&path[..], text.into()));
+        case.files.extend(files);
+    }
+    let case = Case {
+        frames: 750,
+        ..case
+    };
+    compare_with_original(&case);
+    compare_with_original(&Case {
+        options: &["--patch-key-patch"],
+        ..case
+    });
+}
+
+/// What the page of the settings changes is heard at once.
+#[test]
+fn volumes_of_the_settings() {
+    use Button::{Cancel, Decision, Down, Left, SettingsMenu};
+    let database = menu_database(2003);
+    let commands = vec![
+        play_music("long", [0, 100, 100, 50]),
+        play_sound("bell", [100, 100, 50]),
+        wait(300),
+    ];
+    let mut case = menu_case("settings-heard", &database, commands);
+    case.files.extend(files());
+    let game = compare_with_original(&Case {
+        sound: true,
+        options: &["--audio"],
+        frames: 420,
+        config: Some("[Audio]\nMusicVolume=40\nSoundVolume=65\n"),
+        keys: |frame| {
+            let open = [SettingsMenu, Down, Decision];
+            let change = [Left, Left, Down, Left, Left, Cancel, Cancel];
+            presses(frame, &[&open[..], &change].concat())
+        },
+        ..case
+    });
+    let audio = &game.player_settings.audio;
+    assert!(audio.music_volume < 40 && audio.sound_volume < 65);
 }
 
 /// A soundfont in the folder of the game plays the MIDI files.
@@ -220,6 +259,16 @@ fn soundfont_of_a_game() {
     let status = game.audio.soundfonts.check(settings.0, settings.1);
     assert_eq!(status, (true, "Using soundfont easyrpg.soundfont".into()));
     play("soundfont-off", Some("[Audio]\nFluidsynth=0\n"));
+
+    // The one in the settings comes first
+    let mut case = sound_case("soundfont-chosen", &database, commands.clone());
+    case.files.push(("other/my font.sf2", soundfont()));
+    case.files.push(("easyrpg.soundfont", b"none".to_vec()));
+    compare_with_original(&Case {
+        frames: 500,
+        config: Some("[Audio]\nSoundfont=other/my font.sf2\n"),
+        ..case
+    });
 }
 
 /// More of them at once than there are channels, and all kinds of values and files
@@ -332,6 +381,7 @@ fn random_sounds() {
         commands.push(command(C::ERASE_EVENT, &[]));
         compare_with_original(&Case {
             frames: 900,
+            options: [&["--patch-key-patch"][..], &[]][seed as usize % 2],
             ..sound_case(&format!("random-sounds-{seed}"), &database, commands)
         });
     }

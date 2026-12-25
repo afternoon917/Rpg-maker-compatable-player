@@ -19,7 +19,17 @@ pub struct Ini {
 
 impl Ini {
     /// Reads the file. Lines with errors are skipped.
-    pub fn parse(mut data: &[u8]) -> Self {
+    pub fn parse(data: &[u8]) -> Self {
+        Self::parse_lines(data, MAX_LINE)
+    }
+
+    /// Like [`Ini::parse`], but no line is too long. For the settings of the player: the address of
+    /// a file in a folder of the phone is easily longer than `MAX_LINE`.
+    pub fn parse_long_lines(data: &[u8]) -> Self {
+        Self::parse_lines(data, usize::MAX)
+    }
+
+    fn parse_lines(mut data: &[u8], max_line: usize) -> Self {
         let mut ini = Self::default();
         let mut section: &[u8] = b"";
         // Name of the last value: an indented line adds a line to it
@@ -28,7 +38,7 @@ impl Ini {
         while let Some(line) = read_line(&mut data) {
             number += 1;
             let line = until(line, |byte| byte == 0);
-            let line = &line[..line.len().min(MAX_LINE)];
+            let line = &line[..line.len().min(max_line)];
             let text = match line.strip_prefix(b"\xef\xbb\xbf") {
                 Some(text) if number == 1 => text,
                 _ => line,

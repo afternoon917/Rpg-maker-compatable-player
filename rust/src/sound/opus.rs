@@ -406,6 +406,7 @@ mod tests {
     use super::*;
     use crate::sound::ogg::loops::tests::list;
     use crate::sound::ogg::tests::{FIRST, LAST, page};
+    use crate::sound::{Kind, decoder::Decoder};
 
     const PRE_SKIP: i64 = 312;
 
@@ -428,6 +429,14 @@ mod tests {
 
     fn open(file: &[u8]) -> Option<Opus> {
         Opus::open(Stream::Memory(Cursor::new(file.to_vec())))
+    }
+
+    #[test]
+    fn found_by_its_first_bytes() {
+        let file = Stream::Memory(Cursor::new(link(1, &[], 1)));
+        let decoder = Decoder::open(file, || unreachable!("no MIDI")).unwrap();
+        assert_eq!(decoder.kind(), Kind::Opus);
+        assert_eq!(decoder.format(), FORMAT);
     }
 
     /// Reads up to the end and returns how many samples there were.

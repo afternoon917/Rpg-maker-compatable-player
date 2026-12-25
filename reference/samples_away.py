@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """samples_away.py LINES_A LINES_B RAW_A RAW_B: how far the samples of two runs are apart.
 
-Used by compare_sound.sh. Prints the largest distance of two samples, or "none" if the lines of
+Used by compare_sound.sh, and for the traces of two walks with sound. Prints the largest distance of two samples, or "none" if the lines of
 the runs differ in more than the hashes of the samples.
 """
 import array
@@ -10,8 +10,9 @@ import sys
 
 
 def lines(path):
+    """Without the hashes of samples: of `headless sound`, and of `headless play`"""
     with open(path, encoding="utf-8", errors="replace") as file:
-        return [re.sub(r"^([DR]) [0-9a-f]{16}", r"\1", line) for line in file]
+        return [re.sub(r"(^[DR] |\bsnd=)[0-9a-f]{16}", r"\1", line) for line in file]
 
 
 def samples(path):

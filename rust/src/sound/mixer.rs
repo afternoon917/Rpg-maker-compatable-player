@@ -137,23 +137,21 @@ impl Mixer {
         self.music.iter().any(|channel| !channel.is_stopped)
     }
 
-    /// The music that is asked for something: the last one if there are two
-    fn last_music(&self) -> Option<&Resampler> {
-        let voices = self
-            .music
-            .iter()
-            .filter_map(|channel| channel.voice.as_ref());
-        { voices }.next_back()
+    /// The music in both channels. Questions are about the last one, which comes first here.
+    fn decoders(&self) -> impl Iterator<Item = &Decoder> {
+        let voices = self.music.iter().rev();
+        voices.filter_map(|channel| Some(channel.voice.as_ref()?.decoder()))
     }
 
-    /// `BGM_GetTicks`
+    /// `BGM_GetTicks`. A damaged file can say that it is before its start.
     pub fn music_ticks(&self) -> i32 {
-        self.last_music().map_or(0, |voice| voice.decoder().ticks())
+        let mut ticks = self.decoders().map(Decoder::ticks);
+        ticks.find(|&ticks| ticks >= 0).unwrap_or(0)
     }
 
     /// `BGM_GetFormat`: the one of the file.
     pub fn music_format(&self) -> Option<Format> {
-        self.last_music().map(|voice| voice.decoder().format())
+        self.decoders().next().map(Decoder::format)
     }
 
     /// `BGM_GetType`, here the first one

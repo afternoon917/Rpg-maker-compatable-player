@@ -42,3 +42,54 @@ impl Speaker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::decoder::{Decoder, Source};
+    use super::super::mixer::Sounding;
+    use super::super::{Broken, Format, Kind};
+    use super::*;
+
+    /// A decoder with a mistake
+    struct Mistake;
+
+    impl Source for Mistake {
+        fn format(&self) -> Format {
+            Format {
+                rate: 44100,
+                channels: 2,
+            }
+        }
+
+        fn read(&mut self, _: &mut [i16]) -> Result<usize, Broken> {
+            panic!("a mistake")
+        }
+
+        fn rewind(&mut self) {}
+
+        fn is_finished(&self) -> bool {
+            false
+        }
+
+        fn ticks(&self) -> i32 {
+            0
+        }
+    }
+
+    #[test]
+    fn a_mistake_ends_the_sounds() {
+        let speaker = Speaker::new(44100);
+        let how = Sounding {
+            volume: 100,
+            pitch: 100,
+            balance: 50,
+        };
+        let decoder = Decoder::of_source(Kind::Wav, Box::new(Mistake));
+        let music = how.music(decoder, 0, speaker.rate());
+        assert!(speaker.mixer().play_music(music));
+        let mut samples = [1; 100];
+        speaker.play(&mut samples);
+        assert_eq!(samples, [0; 100]);
+        assert!(!speaker.mixer().is_music_playing());
+    }
+}

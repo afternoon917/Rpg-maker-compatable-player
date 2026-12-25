@@ -23,7 +23,7 @@ state and its pictures can be compared with the original frame by frame.
 | Battles | missing. `headless` ends when one starts, in the app they count as won |
 | Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
 | Projects of the EasyRPG editor (XML) | refused with a message |
-| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, saving, loading after the app was stopped, settings, turning the phone), not on a phone yet |
+| The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, saving, loading after the app was stopped, settings, turning the phone, music and sound effects with their volumes, a soundfont, silence in the background), not on a phone yet. The emulator was too slow to play a soundfont without gaps |
 
 "Done" means equal state and equal pictures in everything that is compared below. The places
 where the port differs on purpose have a comment in the code.
@@ -132,6 +132,21 @@ python3 reference/menu_games.py resume --games WORK_DIR/menus --saves RUN_DIR --
 python3 reference/scenarios.py compare A B
 ```
 
+### Sound
+
+`sound_cases.py` writes lists of sound commands with files of all kinds, and `compare_sound.sh` runs
+them in both programs. OGG and MP3 are rounded elsewhere (see [ARCHITECTURE.md](ARCHITECTURE.md),
+section 14), so a list may be `near`; one that plays many of them at once can be up to 10 away.
+
+```sh
+python3 reference/sound_cases.py WORK_DIR/sound-lists --seed 1 --count 120 --games WORK_DIR/testgame
+TOLERANCE=2 reference/compare_sound.sh $CPP $RUST WORK_DIR/sound-lists 2
+```
+
+The walks above are compared with sound if `--audio --layers state,sound` follows after `--`. If
+only `snd` differs, play the walk with `--sound-out FILE` in both programs:
+`samples_away.py TRACE_A TRACE_B FILE_A FILE_B` tells how far away the samples are.
+
 ### Single parts
 
 The scripts `reference/check_*.py` give both programs the same input:
@@ -149,6 +164,6 @@ python3 reference/check_setup.py "$@"    # everything decided at the start of a 
 
 ### Without building the original
 
-`app-cases` has 471 recorded results of the original. `rust/app-cases/check.sh` compares the port
+`app-cases` has 505 recorded results of the original. `rust/app-cases/check.sh` compares the port
 with them in a few seconds. This covers less than the scripts and walks. See
 [app-cases/README.md](app-cases/README.md).

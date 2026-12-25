@@ -3,7 +3,7 @@
 # the headless reference driver and the tools for the test data.
 #
 # Needs: cmake, ninja, a C++17 compiler and the development packages of fmt, ICU,
-# inih, pixman, libpng, expat, zlib, lhasa, nlohmann-json, vorbis and opusfile.
+# inih, pixman, libpng, expat, zlib, lhasa, nlohmann-json, vorbis and opusfile, and bzip2.
 set -eu
 
 PLAYER=63a773fa5ac5de9138e4d592c0267e8bc34ac8a4
@@ -26,19 +26,25 @@ fetch() { # repository commit folder
 	touch "$work/$3/.complete"
 }
 
+patches="0001-reference-hooks 0003-fixes 0004-sound"
+patched=$work/player/.patched
+if [ -e "$patched" ] && [ "$(cat "$patched")" != "$patches" ]; then
+	# From an older version of this script
+	rm -f "$work/player/.complete"
+fi
 fetch EasyRPG/Player "$PLAYER" player
 fetch EasyRPG/liblcf "$LIBLCF" liblcf
 fetch EasyRPG/TestGame "$TESTGAME" testgame
 fetch libretro/libretro-common "$LIBRETRO_COMMON" libretro-common
 
-if [ ! -e "$work/player/.patched" ]; then
-	for name in 0001-reference-hooks 0003-fixes 0004-sound; do
+if [ ! -e "$patched" ]; then
+	for name in $patches; do
 		patch -d "$work/player" -p1 < "$here/patches/$name.patch"
 	done
 	mkdir -p "$work/player/lib" "$work/player/builds/libretro/libretro-common"
 	cp -R "$work/liblcf" "$work/player/lib/liblcf"
 	cp -R "$work/libretro-common/." "$work/player/builds/libretro/libretro-common/"
-	touch "$work/player/.patched"
+	echo "$patches" > "$patched"
 fi
 
 # What plays the sound is the same as in the Android app, except for modules (xmp) and WildMidi.

@@ -468,8 +468,9 @@ Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Sp
 - `Kind` is the type of a file, found in its first bytes and never in its name.
 - MIDI files are played with a soundfont, if the settings or the game have one, or else with the
   built-in FM synthesizer. The soundfont is read once for each game.
-- **Comparing.** `headless sound FILE` decodes one file, `play --audio --layers sound` adds the hash
-  of all that is heard in a frame to its line, and `Case { sound: true, .. }` does that in a test.
+- **Comparing.** `headless sound SCRIPT` runs a list of sound commands without a game (`open FILE` and
+  `read` decode one file). `play --audio --layers sound` adds the hash of all that is heard in a frame
+  to its line, and `Case { sound: true, .. }` does that in a test.
   `play` asks for the samples of each frame after it, so both programs change sounds at the same
   sample. In the app the system asks when it wants to. `reference/compare_sound.sh` compares lists
   of sound commands (`reference/sound_cases.py` writes them) without a game.
@@ -481,7 +482,14 @@ Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Sp
   - A second MIDI file next to the first one is heard. In the original it is silent with a
     soundfont.
   - MIDI in a file for a sound, which has to be named as a WAV file for that, is played at its
-    speed. The original decodes it at a hundredth of the speed, which takes minutes.
+    speed. The original decodes it at a hundredth of the speed, which takes minutes. A `.link` file
+    of the KeyPatch can name a MIDI file too.
   - A MIDI file that is cut off plays what is there. The original can hang.
   - An MP3 file whose channels change on the way goes on as it should. The original plays the rest at
     half or double speed. The frames of damaged MP3 files can sound differently.
+  - MP3 files of 24 kHz and less with intensity stereo, which LAME does not write, have another right
+    channel in some bands (crate `nanomp3-core`).
+  - The FM synthesizer keeps at most 128 notes in a channel. The original has no limit and gets
+    slower and slower if a song never lifts the pedal.
+  - A chosen soundfont is also found if its line in `config.ini` is longer than 199 bytes, as many
+    addresses on Android are. The original cuts the line there.

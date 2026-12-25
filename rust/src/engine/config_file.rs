@@ -34,7 +34,7 @@ pub fn load(ui: Ui, args: &[String], storages: &Storages) -> Loaded {
     if let Some(folder) = &settings.folder
         && let Some(file) = read_file(folder)
     {
-        let ini = Ini::parse(&file);
+        let ini = Ini::parse_long_lines(&file);
         if ini.error_line() == 0 {
             read_ini(&mut settings, &ini);
         } else {
@@ -403,6 +403,7 @@ pub fn save(game: &Game, silent: bool) -> bool {
 mod tests {
     use super::super::keys::KeySet;
     use super::super::player_settings::{LanguageAtStart, Resolution, Scaling};
+    use super::super::testing::TestFolder;
     use super::*;
 
     fn read(file: &str) -> PlayerSettings {
@@ -465,16 +466,20 @@ mod tests {
             settings.has_audio = true;
             settings.settings_in_menu = true;
             if ui == Ui::Android {
-                settings.audio.soundfont = "content://a/tree/b%2Fc.sf2".into();
+                // The original loses the end of a long line
+                let name = "%EC%82%AC%EC%9A%B4%EB%93%9C".repeat(10);
+                settings.audio.soundfont = format!("content://a/tree/b%2F{name}.sf2");
                 settings.font1 = "content://a/tree/b%2Fc.ttf".into();
                 settings.hides_fonts = true;
             }
             settings.input.speed_b = 40;
             settings.input.mapping.add(Button::Decision, Key::Q);
             let file = String::from_utf8(write(&settings)).unwrap();
-            let mut again = PlayerSettings::new(ui);
+            let folder = TestFolder::new("config-file");
+            std::fs::write(folder.0.join("config.ini"), &file).unwrap();
+            let args = ["--config-path".into(), folder.0.display().to_string()];
+            let mut again = load(ui, &args, &Storages::default()).settings;
             again.has_audio = true;
-            read_ini(&mut again, &Ini::parse(file.as_bytes()));
             assert_eq!(String::from_utf8(write(&again)).unwrap(), file);
             assert_eq!(again.audio.soundfont, settings.audio.soundfont);
             assert_eq!(again.font1, settings.font1);

@@ -12,7 +12,7 @@ use crate::engine::player_settings::ShowFps;
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
 use crate::engine::testing::{self, Case, TestFolder, command, count_in, event, map_with};
-use crate::files::{View, zip_for_tests as zip};
+use crate::files::{PhoneForTests, View, zip_for_tests as zip};
 use crate::gfx::image::Image;
 use crate::lcf::{self, Database, EventCommand, EventPage};
 use crate::probe::play;
@@ -353,6 +353,63 @@ fn music_waits_for_the_player() {
     assert!(session.app.settings().has_audio);
     session.app.fail("the end");
     assert!(!is_heard());
+}
+
+/// Sounds do not go on in the title, unlike music, which fades out.
+#[test]
+fn a_reset_ends_the_sounds() {
+    let database = testing::database();
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    let play = testing::text_command(EventCommand::PLAY_SOUND, 0, "long", &[100, 100, 50]);
+    let map = map_with(vec![event(1, 8, 3, trigger, vec![play, erase_event()])]);
+    let mut case = Case::new("app-sound", &database, vec![map]);
+    case.files = vec![("Sound/long.wav", testing::wave(22050, 2, 60000))];
+    let mut session = Session::new(&case, &["--new-game"]);
+    let speaker = Speaker::new(44100);
+    session.app.speaker = Some(speaker.clone());
+    let is_heard = || {
+        let mut samples = [0; 2000];
+        speaker.play(&mut samples);
+        samples.iter().any(|&sample| sample != 0)
+    };
+    session.until(SceneKind::Map);
+    session.pictures(10);
+    assert!(is_heard());
+    session.app.request(Request::Reset);
+    session.until(SceneKind::Title);
+    assert!(!is_heard());
+
+    let app = App::new(vec!["--no-audio".into()], |_| None);
+    assert!(!app.settings().has_audio);
+}
+
+/// The Java page writes the address of the file into the settings.
+#[test]
+fn soundfont_in_a_folder_of_the_phone() {
+    let (phone, storages) = PhoneForTests::new("app-soundfont");
+    phone.add(
+        "easyrpg/soundfonts/좋은 사운드폰트.sf2",
+        &testing::soundfont(),
+    );
+    let database = testing::database();
+    let case = Case::new("app-with-soundfont", &database, vec![map_with(vec![])]);
+    for (name, is_there) in [("좋은 사운드폰트", true), ("none", false)] {
+        let mut session = Session::new(&case, &["--new-game"]);
+        let path = format!("content://easyrpg/soundfonts/{name}.sf2");
+        session.app.storages = storages.clone();
+        session.app.settings.audio.soundfont.clone_from(&path);
+        session.until(SceneKind::Map);
+        let Stage::Playing(game) = &mut session.app.stage else {
+            panic!("no game");
+        };
+        let settings = (&game.player_settings.audio, &game.files);
+        let text = match is_there {
+            true => format!("Using soundfont {path}"),
+            false => "Could not load soundfont.".into(),
+        };
+        let status = game.audio.soundfonts.check(settings.0, settings.1);
+        assert_eq!(status, (is_there, text));
+    }
 }
 
 /// "Logging" of the settings counts at once.

@@ -2,9 +2,11 @@
 //! with the reader of `readers.c`.
 //! Follows mpg123 1.34.1, by Michael Hipp, Thomas Orgis and the mpg123 project, LGPL 2.1.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 
 use super::header::{Header, MAX_BODY};
+use crate::files::Stream;
 
 /// The most bytes of junk at the start of a file
 const START_LIMIT: u64 = 65536;
@@ -12,22 +14,82 @@ const START_LIMIT: u64 = 65536;
 /// Frames whose position is kept, for going back to them
 const INDEX_LEN: usize = 16;
 
-/// The file, with a position that can be behind its end
+/// Bytes that are read at once
+const READ_SIZE: usize = 1 << 15;
+
+/// The file, with a position that can be behind its end. Only a part of it is in memory.
 struct Input {
+    file: Stream,
+    size: u64,
+    /// What is in memory: the bytes from `start` on. The next ones that `file` gives follow them.
     data: Vec<u8>,
+    start: u64,
     position: u64,
     /// Without an ID3v1 tag at the end
     length: u64,
 }
 
 impl Input {
-    /// Up to `count` bytes, fewer at the end of the file
+    /// A file that cannot be read is empty.
+    fn new(mut file: Stream) -> Self {
+        let size = file.seek(SeekFrom::End(0)).unwrap_or(0);
+        let mut tag = [0; 3];
+        let has_tag = size >= 128
+            && file.seek(SeekFrom::Start(size - 128)).is_ok()
+            && file.read_exact(&mut tag).is_ok()
+            && tag == *b"TAG";
+        let is_readable = file.rewind().is_ok();
+        Self {
+            file,
+            size: if is_readable { size } else { 0 },
+            data: Vec::with_capacity(READ_SIZE),
+            start: 0,
+            position: 0,
+            length: if has_tag { size - 128 } else { size },
+        }
+    }
+
+    /// Up to `count` bytes, fewer at the end of the file. They stay in `data` until the next call.
     fn take(&mut self, count: usize) -> Range<usize> {
-        let size = self.data.len();
-        let start = usize::try_from(self.position).map_or(size, |start| start.min(size));
-        let end = start.saturating_add(count).min(size);
-        self.position += (end - start) as u64;
-        start..end
+        let from = self.position.min(self.size);
+        let count = usize::try_from(self.size - from).map_or(count, |rest| rest.min(count));
+        let end = self.start + self.data.len() as u64;
+        if from < self.start || from + count as u64 > end {
+            self.load(from, count);
+        }
+        let start = (from - self.start) as usize;
+        let range = start..(start + count).min(self.data.len());
+        self.position += range.len() as u64;
+        range
+    }
+
+    /// Brings `count` bytes from `from` on into the memory, and some more.
+    fn load(&mut self, from: u64, count: usize) {
+        let end = self.start + self.data.len() as u64;
+        if (self.start..=end).contains(&from) {
+            self.data.drain(..(from - self.start) as usize);
+        } else {
+            self.data.clear();
+            if self.file.seek(SeekFrom::Start(from)).is_err() {
+                self.size = 0;
+            }
+        }
+        self.start = from;
+        let missing = count.max(READ_SIZE).saturating_sub(self.data.len());
+        // What cannot be read is missing, as at the end of the file
+        _ = (&mut self.file)
+            .take(missing as u64)
+            .read_to_end(&mut self.data);
+    }
+
+    /// Goes past `count` bytes, which have to be there.
+    fn pass(&mut self, count: u64) -> Result<(), Stop> {
+        if self.position + count > self.size {
+            self.position = self.position.max(self.size);
+            return Err(Stop::Failed);
+        }
+        self.position += count;
+        Ok(())
     }
 
     /// All `count` bytes
@@ -111,17 +173,9 @@ pub struct Parser {
 }
 
 impl Parser {
-    pub fn new(data: Vec<u8>, resync_limit: u64) -> Self {
-        let mut length = data.len() as u64;
-        if data.len() >= 128 && data[data.len() - 128..].starts_with(b"TAG") {
-            length -= 128;
-        }
+    pub fn new(file: Stream, resync_limit: u64) -> Self {
         Self {
-            input: Input {
-                data,
-                position: 0,
-                length,
-            },
+            input: Input::new(file),
             resync_limit,
             first: None,
             free_len: None,
@@ -132,8 +186,8 @@ impl Parser {
         }
     }
 
-    pub fn into_data(self) -> Vec<u8> {
-        self.input.data
+    pub fn into_file(self) -> Stream {
+        self.input.file
     }
 
     pub fn body(&self, frame: &Frame) -> &[u8] {
@@ -343,7 +397,7 @@ impl Parser {
         if is_skipped {
             self.input.skip((length + footer) as u64);
         } else {
-            self.input.read(length + footer)?;
+            self.input.pass((length + footer) as u64)?;
         }
         Ok(())
     }
@@ -426,4 +480,34 @@ fn read_info(header: Header, body: &[u8]) -> Option<Encoding> {
         encoding.padding = u64::from(lame[22] & 15) << 8 | u64::from(lame[23]);
     }
     Some(encoding)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    /// Only a piece of a long file is in memory.
+    #[test]
+    fn frames_across_the_pieces() {
+        let file: Vec<_> = (0..400_u16)
+            .flat_map(|number| {
+                let mut frame = vec![0; 417];
+                frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
+                frame[4..6].copy_from_slice(&number.to_be_bytes());
+                frame
+            })
+            .collect();
+        let mut parser = Parser::new(Stream::Memory(Cursor::new(file)), 1024);
+        for _ in 0..2 {
+            for number in 0..400_u16 {
+                let frame = parser.next_frame().unwrap();
+                assert_eq!(parser.body(&frame)[..2], number.to_be_bytes());
+                assert!(parser.input.data.len() <= READ_SIZE);
+            }
+            assert_eq!(parser.next_frame().err(), Some(Stop::End));
+            parser.jump(0);
+        }
+    }
 }

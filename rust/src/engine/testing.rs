@@ -181,6 +181,66 @@ pub fn wave(rate: u32, channels: u16, frames: u32) -> Vec<u8> {
     file
 }
 
+fn chunk(name: &[u8; 4], content: &[u8]) -> Vec<u8> {
+    let size = content.len() as u32;
+    let padding = &[0][..content.len() % 2];
+    [name, &size.to_le_bytes()[..], content, padding].concat()
+}
+
+/// A soundfont with one instrument for everything: a triangle wave of 100 samples that repeats
+pub fn soundfont() -> Vec<u8> {
+    let name = |name: &str| {
+        let mut bytes = name.as_bytes().to_vec();
+        bytes.resize(20, 0);
+        bytes
+    };
+    let numbers = |numbers: &[u16]| -> Vec<u8> {
+        let bytes = numbers.iter().flat_map(|number| number.to_le_bytes());
+        bytes.collect()
+    };
+    let wave = (0..500).map(|index| (index % 100 - 50_i32).abs() * 1200 - 30_000);
+    let mut samples: Vec<_> = wave
+        .flat_map(|sample| (sample as i16).to_le_bytes())
+        .collect();
+    samples.extend([0; 92]);
+    let info = [chunk(b"ifil", &[2, 0, 1, 0]), chunk(b"INAM", b"test")].concat();
+    // Number and bank, first zone, six bytes for nothing
+    let preset = |title, zone| [name(title), numbers(&[0, 0, zone, 0, 0, 0, 0, 0, 0])].concat();
+    let header = {
+        let places = [0_u32, 500, 100, 400, 44100];
+        let places: Vec<_> = places
+            .iter()
+            .flat_map(|place| place.to_le_bytes())
+            .collect();
+        [name("wave"), places, vec![69, 0, 0, 0, 1, 0]].concat()
+    };
+    let (instrument, mode, sample) = (41, 54, 53);
+    let lists = [
+        chunk(b"phdr", &[preset("all", 0), preset("EOP", 1)].concat()),
+        chunk(b"pbag", &numbers(&[0, 0, 1, 0])),
+        chunk(b"pmod", &[0; 10]),
+        chunk(b"pgen", &numbers(&[instrument, 0, 0, 0])),
+        chunk(
+            b"inst",
+            &[name("all"), numbers(&[0]), name("EOI"), numbers(&[1])].concat(),
+        ),
+        chunk(b"ibag", &numbers(&[0, 0, 2, 0])),
+        chunk(b"imod", &[0; 10]),
+        chunk(b"igen", &numbers(&[mode, 1, sample, 0, 0, 0])),
+        chunk(b"shdr", &[header, name("EOS"), vec![0; 26]].concat()),
+    ];
+    let content = [
+        b"sfbk".to_vec(),
+        chunk(b"LIST", &[&b"INFO"[..], &info].concat()),
+        chunk(
+            b"LIST",
+            &[b"sdta".to_vec(), chunk(b"smpl", &samples)].concat(),
+        ),
+        chunk(b"LIST", &[b"pdta".to_vec(), lists.concat()].concat()),
+    ];
+    chunk(b"RIFF", &content.concat())
+}
+
 /// Maps 1 to 9 without music. A new game starts on map 1 at 0, 0.
 pub fn tree() -> TreeMap {
     let maps = (0..=MAPS).map(|id| MapInfo {
