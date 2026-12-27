@@ -259,7 +259,8 @@ pub(super) fn update(game: &mut Game, id: InterpreterId) -> bool {
 
     // A patch can have changed it
     if game.variables.get(variable) == 0 {
-        game.interpreter_mut(id).keyinput.wait_frames += 1;
+        let keyinput = &mut game.interpreter_mut(id).keyinput;
+        keyinput.wait_frames = keyinput.wait_frames.wrapping_add(1);
         return false;
     }
     let state = &game.interpreter(id).keyinput;

@@ -118,6 +118,15 @@ impl Area {
         &mut dst.row_mut(self.y + row)[self.x..self.x + self.width]
     }
 
+    /// Copies the row before `row`.
+    pub fn repeat_row(&self, dst: &mut Bitmap, row: usize) {
+        let width = dst.width() as usize;
+        let start = (self.y + row) * width + self.x;
+        let before = start - width;
+        dst.pixels_mut()
+            .copy_within(before..before + self.width, start);
+    }
+
     pub fn clear(&self, dst: &mut Bitmap) {
         for row in 0..self.height {
             self.row_mut(dst, row).fill(0);

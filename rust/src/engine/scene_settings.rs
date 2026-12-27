@@ -415,7 +415,7 @@ impl SceneSettings {
 
     fn update_button_add(&mut self, game: &mut Game) {
         let button = self.button();
-        let down = game.input.keys.count();
+        let down = game.input.raw_pressed.count();
         let frame = self.options.frame();
         if frame.waited == ADD_FRAMES {
             self.finish_mapping(game);
@@ -430,7 +430,7 @@ impl SceneSettings {
             }
             frame.keys_were_up = true;
         }
-        let key = game.input.keys.iter().next();
+        let key = game.input.raw_pressed.iter().next();
         if let Some((button, key)) = button.zip(key) {
             game.player_settings.input.mapping.add(button, key);
             self.finish_mapping(game);
@@ -449,7 +449,7 @@ impl SceneSettings {
     /// `RefreshInputEmergencyReset`: four keys that are held give the buttons back their
     /// keys. True while they are held.
     fn update_emergency_reset(&mut self, game: &mut Game) -> bool {
-        if game.input.keys.count() < 4 {
+        if game.input.raw_pressed.count() < 4 {
             if self.reset_counter > 0.0 {
                 output::info(format_args!("Input emergency reset ended"));
                 self.reset_counter = 0.0;
@@ -460,9 +460,7 @@ impl SceneSettings {
             output::info(format_args!("Input emergency reset started"));
             output::info(format_args!("Hold the keys for 3 seconds"));
         }
-        // By the clock, so frames count less while the game is fast
-        let speed = game.player_settings.input.speed(&game.input);
-        self.reset_counter += 1.0 / f64::from(speed);
+        self.reset_counter += game.system.options.frame_length();
         if self.reset_counter >= RESET_FRAMES {
             if self.input.window.active {
                 self.input.list.set_index(&mut self.input.window, 0);
@@ -495,9 +493,8 @@ fn main_window(game: &Game) -> (Vec<Mode>, WindowCommand) {
         (Mode::License, "License"),
         (Mode::Save, "<Save Settings>"),
     ];
-    let below = game.scenes.stack.iter().rev().nth(1);
-    let is_at_start =
-        below.is_some_and(|below| matches!(below.kind, SceneKind::Title | SceneKind::Language));
+    let below = game.scenes.previous();
+    let is_at_start = matches!(below, SceneKind::Title | SceneKind::Language);
     if !game.env.languages.is_empty() && !is_at_start {
         options.insert(3, (Mode::Language, "Language"));
     }

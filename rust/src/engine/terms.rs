@@ -7,10 +7,9 @@ use super::env::Env;
 use crate::lcf::{self, Attribute, Enemy, Item, Skill, State, Terms};
 use crate::text::replace_placeholders;
 
-/// `Player::IsCP932`: Japanese texts are put together in another way. M6 asks the
-/// translation first.
+/// `Player::IsCP932`: Japanese texts are put together in another way.
 fn is_japanese(env: &Env) -> bool {
-    env.encoding.code_page() == Some(932)
+    env.code_page() == Some(932)
 }
 
 /// `ActorMessage::GetLevelUpMessage`
@@ -54,6 +53,15 @@ pub fn level_up_message(env: &Env, actor_name: &str, level: i32) -> String {
     }
 }
 
+/// What the Maniac patch puts before a message, with a space
+fn maniac_term(env: &Env, term: &str) -> String {
+    if env.is_patch_maniac() && !term.is_empty() {
+        format!("{term} ")
+    } else {
+        String::new()
+    }
+}
+
 /// `ActorMessage::GetLearningMessage`
 pub fn learning_message(env: &Env, actor_name: &str, skill_name: &str) -> String {
     let terms = &env.db.terms;
@@ -61,10 +69,7 @@ pub fn learning_message(env: &Env, actor_name: &str, skill_name: &str) -> String
         let values = [('S', actor_name), ('O', skill_name)];
         return replace_placeholders(&terms.skill_learned, &values);
     }
-    let mut message = String::new();
-    if env.is_patch_maniac() && !terms.maniac_skill_learned_a.is_empty() {
-        message = format!("{} ", terms.maniac_skill_learned_a);
-    }
+    let mut message = maniac_term(env, &terms.maniac_skill_learned_a);
     message += skill_name;
     if env.is_rpg2k3_e() {
         message += " ";
@@ -447,7 +452,7 @@ pub fn escape_start_message_2k3(env: &Env, source: Battler) -> String {
     start_message_2k3(env, source, term, "Escape")
 }
 
-// `PartyMessage`: after a victory. The Maniac patch puts more in front of them (M6).
+// `PartyMessage`: after a victory
 
 /// `GetExperienceGainedMessage`
 pub fn experience_gained_message(env: &Env, exp: i32) -> String {
@@ -457,7 +462,8 @@ pub fn experience_gained_message(env: &Env, exp: i32) -> String {
         return replace_placeholders(&terms.exp_received, &values);
     }
     let space = if env.is_rpg2k3_e() { " " } else { "" };
-    format!("{exp}{space}{}", terms.exp_received)
+    let before = maniac_term(env, &terms.maniac_exp_received_a);
+    format!("{before}{exp}{space}{}", terms.exp_received)
 }
 
 /// `GetGoldReceivedMessage`
@@ -482,7 +488,8 @@ pub fn item_received_message(env: &Env, item: Option<&Item>) -> String {
         return replace_placeholders(&terms.item_recieved, &[('S', name)]);
     }
     let space = if env.is_rpg2k3_e() { " " } else { "" };
-    format!("{name}{space}{}", terms.item_recieved)
+    let before = maniac_term(env, &terms.maniac_item_received_a);
+    format!("{before}{name}{space}{}", terms.item_recieved)
 }
 
 #[cfg(test)]
@@ -545,6 +552,14 @@ mod tests {
             texts,
             ["Got 7 E", "8 G found", "Sword!", "??? BAD ITEM ???!"]
         );
+        let mut env = env(RPG2K3 | MAJOR_UPDATED | ENGLISH, |database| {
+            database.terms.maniac_exp_received_a = "You".into();
+            database.terms.maniac_item_received_a = "The".into();
+        });
+        assert_eq!(messages(&env)[0], "7 received");
+        env.config.patch_maniac = 1;
+        assert_eq!(messages(&env)[0], "You 7 received");
+        assert_eq!(messages(&env)[2], "The Sword found");
     }
 
     /// Battles of 2000 in 2003 can have the texts of the English 2000.

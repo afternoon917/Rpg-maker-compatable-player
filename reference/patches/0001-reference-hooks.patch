@@ -86,3 +86,32 @@
  	return ExecuteCommand(frame.commands[index]);
  }
  
+--- a/src/input_source.cpp
++++ b/src/input_source.cpp
+@@ -106,7 +106,13 @@
+ 	}
+ }
+ 
++void (*g_reference_input_hook)(Input::KeyStatus& keys, Point& mouse) = nullptr;
++
+ void Input::LogSource::Update() {
++	if (g_reference_input_hook) {
++		g_reference_input_hook(keystates, mouse_pos);
++	}
++
+ 	if (version == 2) {
+ 		if (!Main_Data::game_system) {
+ 			return;
+--- a/src/system.h
++++ b/src/system.h
+@@ -37,6 +37,10 @@
+ // libretro must be first to prevent conflicts with other defines
+ #  define SUPPORT_JOYSTICK
+ #  define SUPPORT_JOYSTICK_AXIS
++// As in the Android app: there is a position of the mouse and there are keys for patches. The
++// keys of `keys.h` get those for touches at the end, which this target never presses.
++#  define SUPPORT_TOUCH
++#  define SUPPORT_KEYBOARD
+ #elif defined(OPENDINGUX)
+ #  include <sys/types.h>
+ #elif defined(__ANDROID__)

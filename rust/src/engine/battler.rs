@@ -102,6 +102,9 @@ pub struct BattlerData {
     pub battle_order: i32,
     pub shake: Shake,
     pub flash: Flash,
+    /// States of which the Maniac patch does not know yet, see
+    /// [`run_state_hooks`](super::battle::run_state_hooks)
+    pub new_states: Vec<i32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -153,6 +156,7 @@ impl Default for BattlerData {
             battle_order: 0,
             shake: Shake::default(),
             flash: Flash::default(),
+            new_states: Vec::new(),
         }
     }
 }
@@ -449,16 +453,18 @@ impl<'a> Battler<'a> {
     fn base(self, env: &Env, parameter: Parameter, weapon: Weapon) -> i32 {
         let enemy = match self {
             Battler::Actor(actor) => return actor.base_with_weapon(env, parameter, weapon),
-            Battler::Enemy(enemy) => enemy.db(env),
+            Battler::Enemy(enemy) => enemy,
         };
-        match parameter {
-            Parameter::MaxHp => enemy.max_hp,
-            Parameter::MaxSp => enemy.max_sp,
-            Parameter::Attack => enemy.attack,
-            Parameter::Defense => enemy.defense,
-            Parameter::Spirit => enemy.spirit,
-            Parameter::Agility => enemy.agility,
-        }
+        let db = enemy.db(env);
+        let value = match parameter {
+            Parameter::MaxHp => db.max_hp,
+            Parameter::MaxSp => db.max_sp,
+            Parameter::Attack => db.attack,
+            Parameter::Defense => db.defense,
+            Parameter::Spirit => db.spirit,
+            Parameter::Agility => db.agility,
+        };
+        enemy.scaling.apply(parameter, value)
     }
 
     /// What this battle has added to a value: `GetAtkModifier` and so on
@@ -961,18 +967,19 @@ impl<'a> BattlerMut<'a> {
             data.drop_action();
         }
         // The skill of an item needs nothing from the battler
-        let skill_id = match self.data().algorithm.as_ref().map(|action| &action.kind) {
-            Some(Kind::Skill {
-                skill_id,
-                item_id: None,
-                ..
-            }) => *skill_id,
-            _ => return true,
-        };
-        if !self.get().is_skill_usable(env, skill_id) {
+        if let Some(&Kind::Skill {
+            skill_id,
+            item_id: None,
+            ..
+        }) = self.data().algorithm.as_ref().map(|action| &action.kind)
+            && !self.get().is_skill_usable(env, skill_id)
+        {
             let data = self.data();
             data.charged = false;
             data.drop_action();
+        }
+        if env.is_patch_maniac() {
+            self.data().new_states.push(state_id);
         }
         true
     }

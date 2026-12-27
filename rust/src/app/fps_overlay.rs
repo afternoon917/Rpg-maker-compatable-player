@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::clock::Clock;
+use crate::engine::env::FPS;
 use crate::engine::font::Font;
 use crate::engine::game::Game;
 use crate::engine::player_settings::ShowFps;
@@ -15,8 +16,9 @@ const REFRESH_FREQUENCY: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct FpsOverlay {
-    /// Pictures in a second, as they were at `last_refresh`
+    /// Pictures and frames of the game in a second, as they were at `last_refresh`
     fps: i32,
+    target_fps: u32,
     last_refresh: Option<Duration>,
     /// What was drawn since then: a new font of the game waits for the next refresh.
     fps_image: Option<Bitmap>,
@@ -41,6 +43,7 @@ impl FpsOverlay {
         if self.last_refresh.is_none_or(is_old) {
             self.last_refresh = Some(now);
             self.fps = clock.fps().round() as i32;
+            self.target_fps = clock.target_fps();
             self.fps_image = None;
         }
     }
@@ -54,13 +57,17 @@ impl FpsOverlay {
             self.speed_image = None;
         }
         let shows_fps = game.player_settings.video.fps != ShowFps::Off;
-        let font = Font::current(&game.env, &game.system.data);
+        let font = Font::built_in(&game.env, &game.system.data);
         let Some(dst) = game.view.screen_mut() else {
             return;
         };
         if shows_fps {
             if self.fps_image.is_none() {
-                self.fps_image = image(&font, &format!("FPS: {}", self.fps));
+                let mut text = format!("FPS: {}", self.fps);
+                if ![0, FPS as u32].contains(&self.target_fps) {
+                    text += &format!(" | TPS: {}", self.target_fps);
+                }
+                self.fps_image = image(&font, &text);
             }
             if let Some(text) = &self.fps_image {
                 dst.blit(1, 2, text, &text.rect(), Opacity::OPAQUE);

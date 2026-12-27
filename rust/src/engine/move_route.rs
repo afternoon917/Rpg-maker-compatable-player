@@ -35,6 +35,11 @@ fn index_mut(game: &mut Game, id: CharId, which: RouteRef) -> &mut i32 {
     }
 }
 
+fn count_move_failure(game: &mut Game, id: CharId) {
+    let count = &mut game.character_mut(id).easyrpg_move_failure_count;
+    *count = count.wrapping_add(1);
+}
+
 /// An update ends at the latest after one round and this many commands. The original goes on
 /// for ever if an event in the way gives the character a new route at every attempt.
 const MORE_COMMANDS: i32 = 10_000;
@@ -99,7 +104,7 @@ pub fn update(game: &mut Game, id: CharId, which: RouteRef) {
 
                 if game.character(id).is_stopping() {
                     if !route(game, id, which).skippable {
-                        game.character_mut(id).easyrpg_move_failure_count += 1;
+                        count_move_failure(game, id);
                         return;
                     }
                     restore(game);
@@ -127,7 +132,7 @@ pub fn update(game: &mut Game, id: CharId, which: RouteRef) {
                 if !begin_jump(game, id, which) {
                     if !route(game, id, which).skippable {
                         *index_mut(game, id, which) = saved_index;
-                        game.character_mut(id).easyrpg_move_failure_count += 1;
+                        count_move_failure(game, id);
                         return;
                     }
                     restore(game);
@@ -199,8 +204,12 @@ fn simple_command(game: &mut Game, id: CharId, code: i32) {
         }
         MoveCommand::STOP_ANIMATION => character.anim_paused = 1,
         MoveCommand::START_ANIMATION => character.anim_paused = 0,
-        MoveCommand::INCREASE_TRANSP => character.set_transparency(character.transparency + 1),
-        MoveCommand::DECREASE_TRANSP => character.set_transparency(character.transparency - 1),
+        MoveCommand::INCREASE_TRANSP => {
+            character.set_transparency(character.transparency.wrapping_add(1))
+        }
+        MoveCommand::DECREASE_TRANSP => {
+            character.set_transparency(character.transparency.wrapping_sub(1))
+        }
         _ => {}
     }
 }

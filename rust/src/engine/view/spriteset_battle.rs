@@ -209,6 +209,7 @@ pub fn add_float_text(game: &mut Game, (x, y): (i32, i32), color: i32, text: &st
     /// Of `FloatText`
     const FRAMES: i32 = 30;
     let font = Font::current(&game.env, &game.system.data);
+    let text = &text_draw::resolve_symbols(game, text);
     let rect = text_draw::size(&font, text);
     let Some(mut image) = Bitmap::new(rect.width, rect.height, true) else {
         return;

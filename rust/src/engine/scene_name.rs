@@ -21,8 +21,8 @@ pub struct SceneName {
     keyboard: WindowKeyboard,
 }
 
-/// The pages of characters for an encoding, and what the key shows that ends the input.
-/// Letters and symbols are there always. M6: a translation chooses by its language.
+/// The pages of characters for the letters of a game, and what the key shows that ends the
+/// input. Latin letters and symbols are there always.
 fn pages_of(code_page: Option<u32>) -> (Vec<Page>, &'static str) {
     use Page::*;
     let (first, done): (&[Page], _) = match code_page {
@@ -30,7 +30,7 @@ fn pages_of(code_page: Option<u32>) -> (Vec<Page>, &'static str) {
         Some(949) => (&[Hangul1, Hangul2], "<결정>"),
         Some(936) => (&[ZhCn1, ZhCn2], "<确定>"),
         Some(950) => (&[ZhTw1, ZhTw2], "<確定>"),
-        // Russian: there is no way to tell it from other languages with these letters
+        // Russian: an encoding does not tell it from other languages with these letters
         Some(1251) => (&[RuCyrl], "<OK>"),
         _ => (&[], DONE),
     };
@@ -46,7 +46,7 @@ impl SceneName {
         let old_name = actor.map_or("", |actor| actor.name(&game.env)).to_owned();
         let name = WindowName::new(game, x + 64, y + 32, 192, 32, &old_name);
 
-        let (pages, done) = pages_of(game.env.encoding.code_page());
+        let (pages, done) = pages_of(game.env.code_page());
         let keyboard = WindowKeyboard::new(game, x, y + 64, 256, 160, done);
         let last = pages.len() as i32 - 1;
         let page = charset.clamp(0, last);

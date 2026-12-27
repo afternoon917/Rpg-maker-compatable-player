@@ -181,7 +181,7 @@ mod tests {
         let path = folder.0.join("a.mp3");
         std::fs::write(&path, file(500, 0, 0)).unwrap();
         let open = || Stream::File(BufReader::new(File::open(&path).unwrap()));
-        let mut decoder = Decoder::open(open(), || unreachable!("no MIDI")).unwrap();
+        let mut decoder = Decoder::open(open(), |_| unreachable!("no MIDI")).unwrap();
         decoder.set_looping(true);
         let mut samples = [1; 2000];
         decoder.read(&mut samples).unwrap();

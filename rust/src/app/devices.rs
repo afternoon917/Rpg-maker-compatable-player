@@ -30,6 +30,9 @@ pub struct Devices {
     /// From 0 to 1
     pub left_trigger: f32,
     pub right_trigger: f32,
+    /// `mouse_pos`: where the screen was touched last, in pixels of the game. It is also set
+    /// next to the picture, see [`super::layout::position_in_picture`].
+    pub mouse: (i32, i32),
     fingers: [Finger; FINGERS],
 }
 
@@ -43,6 +46,14 @@ struct Finger {
 }
 
 impl Devices {
+    /// Everything is up. The mouse stays where it is.
+    pub fn let_go(&mut self) {
+        *self = Self {
+            mouse: self.mouse,
+            ..Self::default()
+        };
+    }
+
     pub fn finger_down(&mut self, id: u64, now: Duration) {
         if let Some(finger) = self.fingers.iter_mut().find(|finger| finger.id.is_none()) {
             finger.id = Some(id);
@@ -167,6 +178,19 @@ mod tests {
         (0..9).for_each(|id| devices.finger_down(id, ms(3000)));
         (0..99).for_each(|id| devices.finger_up(id, ms(3001)));
         assert_eq!(tap(&devices, 3001), Some(Key::FIVE_FINGERS));
+    }
+
+    #[test]
+    fn only_the_mouse_stays() {
+        let mut devices = Devices {
+            mouse: (3, 4),
+            ..Devices::default()
+        };
+        devices.keys.set(Key::A, true);
+        devices.finger_down(1, ms(0));
+        devices.let_go();
+        assert_eq!((devices.mouse, devices.keys.count()), ((3, 4), 0));
+        assert!(devices.fingers.iter().all(|finger| finger.id.is_none()));
     }
 
     #[test]

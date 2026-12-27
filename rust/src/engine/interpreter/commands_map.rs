@@ -1,13 +1,14 @@
 //! Commands for the map and places.
 
 use super::command::Command;
-use super::set_variable;
 use super::shared::{
     command_string_or_variable_bitfield, value_or_variable, value_or_variable_bitfield,
 };
+use super::{on_variable_changed, set_variable};
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::parallax::{self, Params};
 use crate::engine::player::{TeleportTarget, TeleportType};
+use crate::engine::variables::Op;
 use crate::engine::view::spriteset_map;
 use crate::engine::{map, message, passability};
 
@@ -60,8 +61,14 @@ fn teleport(
 pub fn command_memorize_location(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
     let player = &game.player.data.base;
     let place = [player.map_id, player.position_x, player.position_y];
-    for (index, value) in place.into_iter().enumerate() {
-        set_variable(game, com.param(index), value);
+    let variables = [0, 1, 2].map(|index| com.param(index));
+    for (id, value) in variables.into_iter().zip(place) {
+        game.variables.op(id, Op::Set, value);
+        game.map.set_need_refresh_for_var_change(id);
+    }
+    // Patches answer when all three are there
+    for id in variables {
+        on_variable_changed(game, id);
     }
     true
 }
@@ -101,8 +108,9 @@ pub fn command_change_map_tileset(game: &mut Game, _id: InterpreterId, com: &Com
 
 /// `CommandChangePBG`
 pub fn command_change_pbg(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+    let name = command_string_or_variable_bitfield(game, com, 6, 0, 7).to_owned();
     let params = Params {
-        name: command_string_or_variable_bitfield(game, com, 6, 0, 7),
+        name: &name,
         scroll_horz: com.param(0) != 0,
         scroll_vert: com.param(1) != 0,
         scroll_horz_auto: com.param(2) != 0,

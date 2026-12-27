@@ -7,10 +7,10 @@ use super::algo;
 use super::battler::{self, Battler, BattlerData, BattlerId, BattlerMut, Weapon, clamp};
 use super::env::Env;
 use super::game::Game;
-use super::output;
 use super::pending_message::PendingMessage;
 use super::state::{self, PermanentStates};
 use super::terms;
+use super::{battle, output};
 use crate::lcf::{self, Item, SaveActor, Skill, State};
 
 /// More than any game has; see [`Actor::max_level`].
@@ -64,20 +64,6 @@ impl Actors {
         };
         self.list.iter().map(save).collect()
     }
-
-    /// `SetSaveData`. Actors that are not in the saved game stay as they are.
-    pub fn set_save_data(&mut self, env: &Env, save: Vec<SaveActor>) {
-        let (saved, count) = (save.len(), self.list.len());
-        if saved > count {
-            output::warning(format_args!(
-                "Game_Actors: Save game array size {saved} is larger than number of LDB actors \
-                {count} : Dropping extras ..."
-            ));
-        }
-        for (actor, save) in self.list.iter_mut().zip(save) {
-            actor.set_save_data(env, save);
-        }
-    }
 }
 
 /// `Game_Actor::...Type` for changes of the parameters
@@ -129,8 +115,28 @@ fn reset_modifiers(data: &mut SaveActor) {
     data.agility_mod = 0;
 }
 
+/// The slots, and the kinds of items in them, that can carry states
+const ARMOR_TYPES: [i32; 4] = [
+    Item::TYPE_SHIELD,
+    Item::TYPE_ARMOR,
+    Item::TYPE_HELMET,
+    Item::TYPE_ACCESSORY,
+];
+
 fn is_armor(item: &Item) -> bool {
     (Item::TYPE_SHIELD..=Item::TYPE_ACCESSORY).contains(&item.r#type)
+}
+
+/// The states that armor of 2003 gives instead of preventing them (`AdjustEquipmentStates`)
+fn inflicted_states(env: &Env, item: Option<&Item>) -> Vec<i32> {
+    let Some(item) = item else {
+        return Vec::new();
+    };
+    if !(env.is_rpg2k3() && is_armor(item) && item.reverse_state_effect) {
+        return Vec::new();
+    }
+    let states = (1..).zip(&item.state_set);
+    states.filter(|(_, set)| **set).map(|(id, _)| id).collect()
 }
 
 fn base_limit(env: &Env, parameter: Parameter) -> i32 {
@@ -187,7 +193,8 @@ impl Actor {
         }
 
         actor.data.status.resize(env.db.states.len(), 0);
-        actor.fixup(env);
+        actor.remove_invalid_data(env);
+        actor.reset_equipment_states(env, false);
         actor
     }
 
@@ -563,23 +570,9 @@ impl Actor {
         BattlerMut::Actor(self).remove_all_states(env);
     }
 
-    pub fn full_heal(&mut self, env: &Env) {
-        self.remove_all_states(env);
-        self.set_hp(env, self.max_hp(env));
-        self.set_sp(env, self.max_sp(env));
-        // RPG_RT also brings back the states of the equipment that only last a battle
-        self.reset_equipment_states(env, true);
-    }
-
     /// The armor in the four slots that can carry states.
     fn worn_armor<'a>(&self, env: &'a Env) -> [Option<&'a Item>; 4] {
-        [
-            Item::TYPE_SHIELD,
-            Item::TYPE_ARMOR,
-            Item::TYPE_HELMET,
-            Item::TYPE_ACCESSORY,
-        ]
-        .map(|slot| self.equipment_of_type(env, slot, slot))
+        ARMOR_TYPES.map(|slot| self.equipment_of_type(env, slot, slot))
     }
 
     /// `GetPermanentStates`: from armor of RPG Maker 2003.
@@ -609,16 +602,7 @@ impl Actor {
         add: bool,
         allow_battle_states: bool,
     ) {
-        let Some(item) = item else {
-            return;
-        };
-        if !(env.is_rpg2k3() && is_armor(item) && item.reverse_state_effect) {
-            return;
-        }
-        for (id, set) in (1..).zip(&item.state_set) {
-            if !*set {
-                continue;
-            }
+        for id in inflicted_states(env, item) {
             if add {
                 self.add_state(env, id, allow_battle_states);
             } else {
@@ -627,7 +611,7 @@ impl Actor {
         }
     }
 
-    pub fn reset_equipment_states(&mut self, env: &Env, allow_battle_states: bool) {
+    fn reset_equipment_states(&mut self, env: &Env, allow_battle_states: bool) {
         for item in self.worn_armor(env) {
             self.adjust_equipment_states(env, item, true, allow_battle_states);
         }
@@ -635,12 +619,19 @@ impl Actor {
 
     /// `SetEquipment`: the item that was there before, without a look at the inventory.
     pub fn set_equipment(&mut self, env: &Env, equip_type: i32, item_id: i32) -> Option<i32> {
+        let old_id = self.place_equipment(env, equip_type, item_id)?;
+        let new = lcf::element(&env.db.items, item_id);
+        self.adjust_equipment_states(env, new, true, false);
+        Some(old_id)
+    }
+
+    /// `SetEquipment` up to the states that the new item gives
+    fn place_equipment(&mut self, env: &Env, equip_type: i32, item_id: i32) -> Option<i32> {
         let index = usize::try_from(equip_type).ok()?.checked_sub(1)?;
         let old_id = i32::from(*self.data.equipped.get(index)?);
         let old = lcf::element(&env.db.items, old_id);
-        let new = lcf::element(&env.db.items, item_id);
         let mut item_id = item_id;
-        if item_id != 0 && new.is_none() {
+        if item_id != 0 && lcf::element(&env.db.items, item_id).is_none() {
             output::warning(format_args!(
                 "SetEquipment: Can't equip item with invalid ID {item_id}"
             ));
@@ -648,7 +639,6 @@ impl Actor {
         }
         self.data.equipped[index] = item_id as i16;
         self.adjust_equipment_states(env, old, false, false);
-        self.adjust_equipment_states(env, new, true, false);
         Some(old_id)
     }
 
@@ -1102,11 +1092,11 @@ impl Actor {
             self.data.super_guard = actor.super_guard;
         }
         self.make_exp_list(env);
-        self.fixup(env);
+        self.remove_invalid_data(env);
     }
 
-    /// `Fixup`: `RemoveInvalidData` and the states of the equipment.
-    fn fixup(&mut self, env: &Env) {
+    /// `RemoveInvalidData`, the first part of `Fixup`
+    fn remove_invalid_data(&mut self, env: &Env) {
         let types = [
             Item::TYPE_WEAPON,
             if self.has_two_weapons() {
@@ -1184,7 +1174,6 @@ impl Actor {
             ));
             self.set_level(env, valid);
         }
-        self.reset_equipment_states(env, false);
     }
 }
 
@@ -1309,18 +1298,82 @@ pub fn learn_skill(
     learned
 }
 
+/// States from equipment. In a battle the Maniac patch gets to know each one before the next
+/// one comes.
+fn add_states(game: &mut Game, actor_id: i32, states: &[i32], allow_battle_states: bool) {
+    for &state_id in states {
+        if let Some(actor) = game.actors.get_mut(actor_id) {
+            actor.add_state(&game.env, state_id, allow_battle_states);
+        }
+        battle::run_state_hooks(game, BattlerId::Actor(actor_id));
+    }
+}
+
+/// `Game_Actors::SetSaveData`. Actors that are not in the saved game stay as they are.
+pub fn set_save_data(game: &mut Game, save: Vec<SaveActor>) {
+    let (saved, count) = (save.len(), game.actors.list.len());
+    if saved > count {
+        output::warning(format_args!(
+            "Game_Actors: Save game array size {saved} is larger than number of LDB actors \
+            {count} : Dropping extras ..."
+        ));
+    }
+    for (index, save) in save.into_iter().take(count).enumerate() {
+        let actor = &mut game.actors.list[index];
+        actor.set_save_data(&game.env, save);
+        // Not all at once: when a battle is left like this, it still runs, with its hooks
+        let actor_id = actor.data.id;
+        reset_equipment_states(game, actor_id, false);
+    }
+}
+
+/// `ResetEquipmentStates`: gives the actor the states of the armor again, also those that only
+/// last a battle if these are allowed.
+pub fn reset_equipment_states(game: &mut Game, actor_id: i32, allow_battle_states: bool) {
+    for slot in ARMOR_TYPES {
+        // The event of a hook can have changed the armor
+        let Some(actor) = game.actors.get(actor_id) else {
+            return;
+        };
+        let item = actor.equipment_of_type(&game.env, slot, slot);
+        let states = inflicted_states(&game.env, item);
+        add_states(game, actor_id, &states, allow_battle_states);
+    }
+}
+
+/// `FullHeal`
+pub fn full_heal(game: &mut Game, actor_id: i32) {
+    let Game { actors, env, .. } = game;
+    if let Some(actor) = actors.get_mut(actor_id) {
+        actor.remove_all_states(env);
+        actor.set_hp(env, actor.max_hp(env));
+        actor.set_sp(env, actor.max_sp(env));
+    }
+    // RPG_RT also brings back the states of the equipment that only last a battle
+    reset_equipment_states(game, actor_id, true);
+}
+
 /// `ChangeEquipment`: takes the item out of the inventory and puts the old one back.
 pub fn change_equipment(game: &mut Game, actor_id: i32, equip_type: i32, item_id: i32) {
-    let Game {
-        actors, party, env, ..
-    } = game;
+    let Game { actors, env, .. } = game;
     let Some(actor) = actors.get_mut(actor_id) else {
         return;
     };
     if item_id != 0 && !actor.is_item_usable(env, item_id) {
         return;
     }
-    let old = actor.set_equipment(env, equip_type, item_id).unwrap_or(-1);
+    let old = actor.place_equipment(env, equip_type, item_id);
+    if old.is_some() {
+        let states = inflicted_states(env, lcf::element(&env.db.items, item_id));
+        add_states(game, actor_id, &states, false);
+    }
+    let old = old.unwrap_or(-1);
+    let Game {
+        actors, party, env, ..
+    } = game;
+    let Some(actor) = actors.get_mut(actor_id) else {
+        return;
+    };
     if old != 0 {
         party.add_item(env, old, 1);
     }

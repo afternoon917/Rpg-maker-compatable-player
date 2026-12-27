@@ -51,7 +51,7 @@ impl CommonEvent {
     }
 }
 
-fn is_switch_on(game: &Game, event: &lcf::CommonEvent) -> bool {
+pub fn is_switch_on(game: &Game, event: &lcf::CommonEvent) -> bool {
     !event.switch_flag || game.switches.get(event.switch_id)
 }
 

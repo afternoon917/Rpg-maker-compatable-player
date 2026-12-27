@@ -217,9 +217,11 @@ impl Scene for SceneBattle2k {
             && !self.base.is_window_moving()
             && !message::is_message_active(game)
             && !is_event_running(game)
+            && !self.base.process_sub_events(game)
             && self.base.check_wait(game)
             && self.process_scene_action(game) == SceneAction::ContinueThisFrame
         {}
+        self.base.renew_options(game);
         spriteset_battle::update(game);
     }
 

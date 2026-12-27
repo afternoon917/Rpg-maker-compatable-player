@@ -14,6 +14,7 @@ use super::sprite_airship_shadow::SpriteAirshipShadow;
 use super::sprite_character::SpriteCharacter;
 use super::sprite_timer::SpriteTimer;
 use super::tilemap::Tilemap;
+use crate::engine::dynrpg;
 use crate::engine::game::{CharId, Game};
 use crate::engine::map::{self, SCREEN_TILE_SIZE, TILE_SIZE};
 use crate::engine::parallax;
@@ -95,6 +96,7 @@ pub fn refresh(game: &mut Game) {
 /// had to stop for a command, and before the first picture of a transition
 pub fn update(game: &mut Game) {
     with_map(game, SpritesetMap::update);
+    dynrpg::update(game);
 }
 
 pub fn chipset_updated(game: &mut Game) {
@@ -143,6 +145,13 @@ pub fn system_graphic_updated(game: &mut Game) {
 pub fn on_substitute(game: &mut Game, layer: usize) {
     with_map(game, |map, game| {
         map.tilemap.on_substitute(&game.map, layer)
+    });
+}
+
+/// After `map_tiles` has changed tiles of the layer
+pub fn on_tiles_changed(game: &mut Game, layer: usize) {
+    with_map(game, |map, game| {
+        map.tilemap.on_tiles_changed(&game.map, layer)
     });
 }
 

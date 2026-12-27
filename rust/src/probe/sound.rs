@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::sync::Arc;
 
+use super::play::FIXED_TIME;
 use super::{Failure, Outcome, fnv1a};
 use crate::engine::output;
 use crate::files::{Stream, View};
@@ -212,7 +213,8 @@ impl Commands {
             "midi" => {
                 self.midi = None;
                 let file = open_file(words.file());
-                self.midi = file.and_then(|file| Decoder::open(file, || Box::new(MessagePrinter)));
+                self.midi =
+                    file.and_then(|file| Decoder::open(file, |_| Some(Box::new(MessagePrinter))));
                 println!("O {}", i32::from(self.midi.is_some()));
                 if let Some(midi) = &mut self.midi {
                     midi.set_looping(true);
@@ -250,15 +252,19 @@ impl Commands {
     fn open(&mut self, path: &str) -> Option<Decoder> {
         let file = open_file(path)?;
         let (font, has_told) = (&self.soundfont, &mut self.has_told);
-        Decoder::open(file, || match font {
-            Some(font) => Box::new(SoundFontSynth::new_checked(font.clone())),
-            None => {
-                if !std::mem::replace(has_told, true) {
-                    output::debug(format_args!("Fluidsynth: Could not load soundfont."));
+        let mut decoder = Decoder::open(file, |_| {
+            Some(match font {
+                Some(font) => Box::new(SoundFontSynth::new_checked(font.clone())),
+                None => {
+                    if !std::mem::replace(has_told, true) {
+                        output::debug(format_args!("Fluidsynth: Could not load soundfont."));
+                    }
+                    Box::new(FmSynth::new())
                 }
-                Box::new(FmSynth::new())
-            }
-        })
+            })
+        })?;
+        decoder.seed(FIXED_TIME as u32);
+        Some(decoder)
     }
 
     fn set_soundfont(&mut self, path: &str) {

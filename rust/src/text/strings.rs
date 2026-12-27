@@ -1,19 +1,34 @@
 /// Text of a file that should be UTF-8. An invalid sequence is left out together
 /// with all the bytes that its first byte announces, as `Utils::UTF8Next` does it.
 pub fn read_utf8(bytes: &[u8]) -> String {
+    read_sequences(bytes, |sequence| match sequence[0] {
+        0..0xc2 => 1,
+        0xc2..0xe0 => 2,
+        0xe0..0xf0 => 3,
+        0xf0.. => 4,
+    })
+}
+
+/// The same for what the original reads with `Utils::DecodeUTF32`, for example `Tokenize`: less
+/// is left out after a byte that begins two bytes or nothing.
+pub fn decode_utf8(bytes: &[u8]) -> String {
+    read_sequences(bytes, |sequence| match sequence {
+        [0xc2..0xe0, 0x80..0xc0, ..] => 2,
+        [0xe0..0xf0, ..] => 3,
+        [0xf0..0xf5, ..] => 4,
+        _ => 1,
+    })
+}
+
+/// `length_of`: how many bytes at the start of a rest belong together
+fn read_sequences(bytes: &[u8], length_of: impl Fn(&[u8]) -> usize) -> String {
     if let Ok(text) = str::from_utf8(bytes) {
         return text.to_owned();
     }
     let mut text = String::with_capacity(bytes.len());
     let mut rest = bytes;
-    while let Some(&first) = rest.first() {
-        let length = match first {
-            0..0xc2 => 1,
-            0xc2..0xe0 => 2,
-            0xe0..0xf0 => 3,
-            0xf0.. => 4,
-        };
-        let Some((character, after)) = rest.split_at_checked(length) else {
+    while !rest.is_empty() {
+        let Some((character, after)) = rest.split_at_checked(length_of(rest)) else {
             break;
         };
         text.push_str(str::from_utf8(character).unwrap_or_default());
@@ -74,7 +89,7 @@ pub(super) fn is_space(byte: u8) -> bool {
 }
 
 /// `text` without white space at both ends.
-pub(super) fn trim(text: &[u8]) -> &[u8] {
+pub(crate) fn trim(text: &[u8]) -> &[u8] {
     let start = text.iter().position(|&byte| !is_space(byte));
     let end = text.iter().rposition(|&byte| !is_space(byte));
     match (start, end) {
@@ -107,6 +122,14 @@ mod tests {
         assert_eq!(read_utf8("가a".as_bytes()), "가a");
         assert_eq!(read_utf8(b"a\xffbcde"), "ae");
         assert_eq!(read_utf8(b"a\x80\xc0b\xe3\x81"), "ab");
+        // "Grüße, ä" in Windows-1252, and what has three and four bytes
+        let bytes = b"Gr\xfc\xdfe, \xe4";
+        assert_eq!(read_utf8(bytes), "Gr ");
+        assert_eq!(decode_utf8(bytes), "Gre, ");
+        assert_eq!(
+            decode_utf8(b"\xc3\xa4\xc3b\xe4bcd\xf1bcde\xf5f\xc3"),
+            "\u{e4}bdef"
+        );
     }
 
     #[test]

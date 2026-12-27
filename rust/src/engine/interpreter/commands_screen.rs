@@ -1,9 +1,11 @@
 //! Commands for the screen: transitions, tint, flash, shake, weather, panning and animations.
 
 use super::command::Command;
+use super::shared::value_or_variable_bitfield;
 use super::{get_character, this_event_id};
 use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{Game, InterpreterId};
+use crate::engine::player::{self, PixelPan};
 use crate::engine::scene::SceneKind;
 use crate::engine::system::SystemTransition;
 use crate::engine::{character, message, screen, transition};
@@ -22,10 +24,21 @@ pub fn command_pan_screen(game: &mut Game, id: InterpreterId, com: &Command) -> 
         _ => {}
     }
     if env.is_patch_maniac() && com.param_count() > 5 {
-        waits = com.param(4) & 1 != 0;
-        if (4..=7).contains(&com.param(0)) {
-            // Scrolls by pixels
-            game.command_missing(com.code);
+        // Moves the map by pixels
+        let flags = com.param(4);
+        waits = flags & 1 != 0;
+        let operation = com.param(0);
+        if (4..=7).contains(&operation) {
+            let x = value_or_variable_bitfield(game, com, 1, 0, 2);
+            let y = value_or_variable_bitfield(game, com, 1, 1, 3);
+            let speed = value_or_variable_bitfield(game, com, 1, 2, 5);
+            let is_absolute = operation >= 6;
+            let pan = PixelPan {
+                interpolated: matches!(operation, 5 | 7),
+                centered: is_absolute && flags & 2 != 0,
+                relative: !is_absolute || flags & 4 != 0,
+            };
+            player::start_pixel_pan(game, x, y, speed, pan);
         }
     }
     if waits {

@@ -42,6 +42,10 @@ impl TileImage {
         }
     }
 
+    pub fn image(&self) -> &Rc<Bitmap> {
+        &self.image
+    }
+
     /// The tone of the screen is another one now.
     pub fn forget_tinted(&mut self) {
         self.is_tinted.fill(false);

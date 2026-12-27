@@ -39,7 +39,8 @@ impl SceneEnd {
         command.list.set_index(&mut command.window, 1);
 
         let font = Font::current(&game.env, &game.system.data);
-        let width = text_draw::size(&font, &question).width + 16;
+        let resolved = text_draw::resolve_symbols(game, &question);
+        let width = text_draw::size(&font, &resolved).width + 16;
         let x = x + MENU_WIDTH / 2 - width / 2;
         let mut help = WindowHelp::new(game, x, y + 72, width, 32);
         help.set_text_with(game, &question, system_color::DEFAULT, Align::Left, false);

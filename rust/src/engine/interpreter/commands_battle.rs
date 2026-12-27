@@ -2,7 +2,10 @@
 
 use super::command::Command;
 use super::shared::check_operator;
-use super::{ExecutionType, SUBCOMMAND_SENTINEL, on_event_hp_changed, push_common_event};
+use super::{
+    ExecutionType, SUBCOMMAND_SENTINEL, command_option_generic, on_event_hp_changed,
+    push_common_event, skip_to_next_conditional,
+};
 use crate::engine::async_op::AsyncOp;
 use crate::engine::battle::{self, BattleResult};
 use crate::engine::battler::{BattlerId, Side};
@@ -57,7 +60,7 @@ pub fn command_call_common_event(game: &mut Game, id: InterpreterId, com: &Comma
 }
 
 /// `CommandForceFlee`
-pub fn command_force_flee(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
+pub fn command_force_flee(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     if !game.env.is_rpg2k3_commands() {
         return true;
     }
@@ -72,7 +75,7 @@ pub fn command_force_flee(game: &mut Game, _id: InterpreterId, com: &Command) ->
     match com.param(0) {
         0 => {
             if !ignore_surrounded || condition != System::BATTLE_CONDITION_PINCERS {
-                game.battle.interpreter.force_flee_enabled = true;
+                game.battle.interpreter_mut(id).force_flee_enabled = true;
             }
         }
         1 => {
@@ -144,6 +147,7 @@ pub fn command_change_monster_hp(game: &mut Game, _id: InterpreterId, com: &Comm
     }
     let (mut enemy, env) = game.battler_mut(id);
     enemy.change_hp(env, change, lethal);
+    battle::run_state_hooks(game, id);
     // The number that is shown is the one of the command, not what was possible
     on_event_hp_changed(game, id, change);
 
@@ -186,12 +190,14 @@ pub fn command_change_monster_condition(
         return true;
     };
     let state_id = com.param(2);
-    let (mut enemy, env) = game.battler_mut(BattlerId::Enemy(index));
+    let id = BattlerId::Enemy(index);
+    let (mut enemy, env) = game.battler_mut(id);
     if com.param(1) > 0 {
         // As in RPG_RT, a monster that was dead disappears at once without its animation
         enemy.remove_state(env, state_id, false);
     } else {
         enemy.add_state(env, state_id, true);
+        battle::run_state_hooks(game, id);
     }
     true
 }
@@ -289,14 +295,14 @@ pub fn command_conditional_branch_battle(
             .is_some_and(|index| game.battler(BattlerId::Enemy(index)).can_act(&game.env)),
         // Monster is the current target
         4 => {
-            let interpreter = &game.battle.interpreter;
+            let interpreter = game.battle.interpreter(id);
             game.env.is_rpg2k3_commands()
                 && interpreter.targets_single_enemy
                 && interpreter.target_enemy_index == com.param(1)
         }
         // Hero uses the ... command
         5 => {
-            let actor_id = game.battle.interpreter.current_actor_id;
+            let actor_id = game.battle.interpreter(id).current_actor_id;
             game.env.is_rpg2k3_commands()
                 && actor_id == com.param(1)
                 && (game.actors.get(actor_id))
@@ -305,20 +311,23 @@ pub fn command_conditional_branch_battle(
         _ => false,
     };
 
-    let interpreter = game.interpreter_mut(id);
     let mut option = SUBCOMMAND_SENTINEL;
     if !result {
         option = OPTION_BRANCH_BATTLE_ELSE;
         let next = [EventCommand::ELSE_BRANCH_B, EventCommand::END_BRANCH_B];
-        interpreter.skip_to_next_conditional(&next, com.indent);
+        skip_to_next_conditional(game, id, &next, com.indent);
     }
-    interpreter.set_subcommand_index(com.indent, option);
+    let indent = com.reread(game, id).indent;
+    let interpreter = game.interpreter_mut(id);
+    interpreter.set_subcommand_index(indent, option);
     true
 }
 
 /// `CommandElseBranchBattle`
 pub fn command_else_branch_battle(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
-    game.interpreter_mut(id).command_option_generic(
+    command_option_generic(
+        game,
+        id,
         com.indent,
         OPTION_BRANCH_BATTLE_ELSE.into(),
         &[EventCommand::END_BRANCH_B],
@@ -369,6 +378,7 @@ mod tests {
             battle: Default::default(),
             enemy_id: 1,
             member: Default::default(),
+            scaling: Default::default(),
             states: Vec::new(),
             hp: 10,
             sp: 0,

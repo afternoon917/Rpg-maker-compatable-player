@@ -17,6 +17,7 @@ use super::game::Game;
 use super::interpreter::battle::{
     RequiredCondition, is_waiting_for_wait_command, schedule_next_page,
 };
+use super::interpreter::commands_maniac_battle;
 use super::message;
 use super::scene::{self, Continuation, SceneKind};
 use super::scene_battle::{
@@ -28,7 +29,7 @@ use super::view::window::Window;
 use super::view::window_actorsp::WindowActorSp;
 use super::view::{sprite_actor, sprite_enemy, sprite_weapon, spriteset_battle};
 use crate::lcf::{BattleCommands, SaveActor, SaveSystem, System};
-use action::{ActionState, Cba};
+use action::{ActionState, Cba, FloatText};
 
 pub struct SceneBattle2k3 {
     pub base: Base,
@@ -75,6 +76,7 @@ impl SceneBattle2k3 {
         this.reset_windows(true);
         this.set_state(game, State::Start);
 
+        commands_maniac_battle::reset_hooks(game);
         this.init_battle_condition(game);
         for index in 0..game.battle.enemies.len() {
             sprite_enemy::add(game, index);
@@ -256,6 +258,7 @@ impl SceneBattle2k3 {
         }
         if self.is_atb_accumulating(game) {
             battle::update_atb_gauges(game);
+            self.base.renew_options(game);
         }
         self.create_enemy_actions(game);
         self.create_actor_auto_actions(game);
@@ -349,9 +352,11 @@ impl Scene for SceneBattle2k3 {
             && !self.base.is_window_moving()
             && !message::is_message_active(game)
             && (self.is_ending() || !is_event_running(game))
+            && !self.base.process_sub_events(game)
             && self.base.check_wait(game)
             && self.process_scene_action(game) == SceneAction::ContinueThisFrame
         {}
+        self.base.renew_options(game);
         self.update_animations(game);
         spriteset_battle::update(game);
     }
@@ -559,11 +564,11 @@ pub fn place_actors(game: &mut Game) {
 
 /// `OnEventHpChanged`: an event has hurt or healed somebody, which a number shows.
 pub fn on_event_hp_changed(game: &mut Game, battler: BattlerId, change: i32) {
-    let color = if change < 0 {
-        system_color::DEFAULT
+    let (color, kind) = if change < 0 {
+        (system_color::DEFAULT, FloatText::Damage)
     } else {
-        system_color::HEAL
+        (system_color::HEAL, FloatText::Heal)
     };
-    let place = game.battler_data(battler).position;
-    spriteset_battle::add_float_text(game, place, color, &change.unsigned_abs().to_string());
+    let text = change.unsigned_abs().to_string();
+    action::draw_float_text(game, battler, color, &text, kind);
 }

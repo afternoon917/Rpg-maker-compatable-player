@@ -179,6 +179,14 @@ pub fn run(args: &[String]) -> Outcome {
             }
             return refused;
         }
+        ("texts", [path]) => {
+            let mut database = Database::read(&std::fs::read(path)?, encoding()?)?;
+            let mut lines = String::new();
+            database.each_text(&mut |list, field, _| {
+                let _ = writeln!(lines, "{list}.{field}");
+            });
+            out.write_all(lines.as_bytes())?;
+        }
         ("new", [kind]) => {
             let mut file = match *kind {
                 "lmu" => File::Map(Map::default()),

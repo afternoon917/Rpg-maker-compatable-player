@@ -13,6 +13,7 @@ use crate::engine::battler::{self, BattlerId, Side};
 use crate::engine::enemy::{BLINK_FRAMES, DEATH_FRAMES};
 use crate::engine::font::system_color;
 use crate::engine::game::Game;
+use crate::engine::interpreter::commands_maniac_battle::{self, Hook};
 use crate::engine::scene_battle::{self, State};
 use crate::engine::system::{self, Sfx};
 use crate::engine::view::sprite_actor::{self, LoopState, state as pose};
@@ -197,7 +198,7 @@ impl SceneBattle2k3 {
                 return ActionReturn::Finished;
             }
             if !matches!(action.kind, Kind::None | Kind::DoNothing) {
-                if game.env.is_english() {
+                if game.env.is_english() || game.env.is_patch_dynrpg() {
                     system::se_play_system(game, Sfx::EnemyAttacks);
                 }
                 let data = game.battler_data_mut(source);
@@ -389,7 +390,8 @@ impl SceneBattle2k3 {
                 system::se_play(game, &sound, false);
             }
             let db = game.env.db.clone();
-            draw_float_text(game, target, system_color::DEFAULT, &db.terms.miss);
+            let kind = FloatText::Miss;
+            draw_float_text(game, target, system_color::DEFAULT, &db.terms.miss, kind);
         }
         self.base.status_window.refresh(game);
 
@@ -585,12 +587,7 @@ fn show_success(game: &mut Game, action: &Algorithm, target: BattlerId) {
     if hp != 0 || is_damage {
         draw_change(game, target, hp);
         if effect.hp.is_absorbed {
-            let color = if hp > 0 {
-                system_color::DEFAULT
-            } else {
-                system_color::HEAL
-            };
-            draw_float_text(game, action.source, color, &hp.unsigned_abs().to_string());
+            draw_change(game, action.source, hp.wrapping_neg());
         }
     }
     if is_damage {
@@ -606,16 +603,52 @@ fn show_success(game: &mut Game, action: &Algorithm, target: BattlerId) {
 
 /// The number for a change of HP
 fn draw_change(game: &mut Game, battler: BattlerId, change: i32) {
-    let color = if change > 0 {
-        system_color::HEAL
+    let (color, kind) = if change > 0 {
+        (system_color::HEAL, FloatText::Heal)
     } else {
-        system_color::DEFAULT
+        (system_color::DEFAULT, FloatText::Damage)
     };
-    draw_float_text(game, battler, color, &change.unsigned_abs().to_string());
+    let text = change.unsigned_abs().to_string();
+    draw_float_text(game, battler, color, &text, kind);
 }
 
-/// `DrawFloatText`
-fn draw_float_text(game: &mut Game, battler: BattlerId, color: i32, text: &str) {
+/// `FloatTextType`
+#[derive(Clone, Copy)]
+pub(super) enum FloatText {
+    Damage = 0,
+    Heal = 1,
+    Miss = 2,
+}
+
+/// `DrawFloatText`: an event of the Maniac patch can show the number itself.
+pub(super) fn draw_float_text(
+    game: &mut Game,
+    battler: BattlerId,
+    color: i32,
+    text: &str,
+    kind: FloatText,
+) {
     let place = game.battler_data(battler).position;
+    if game.env.is_patch_maniac() {
+        let values = [place.0, place.1, kind as i32, leading_number(text)];
+        if commands_maniac_battle::run_hook(game, Hook::DamagePop, battler, &values) {
+            return;
+        }
+    }
     spriteset_battle::add_float_text(game, place, color, text);
+}
+
+/// What `std::istream` reads as an `int`: 0 for a text that begins with something else
+fn leading_number(text: &str) -> i32 {
+    let text = text.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (is_negative, digits) = match text.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let digits = digits.bytes().take_while(u8::is_ascii_digit);
+    let value = digits.fold(0i64, |value, digit| {
+        (value * 10 + i64::from(digit - b'0')).min(1 << 31)
+    });
+    let value = if is_negative { -value } else { value };
+    value.min(i32::MAX.into()) as i32
 }

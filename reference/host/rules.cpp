@@ -1125,7 +1125,9 @@ int RulesMain(int argc, char** argv) {
 	Player::CreateGameObjects();
 	const int code = Battle();
 	std::fflush(stdout);
-	unlink((std::string(config_dir) + "/config.ini").c_str());
+	for (const char* name : {"/config.ini", "/EasyRPG-Player.log"}) {
+		unlink((std::string(config_dir) + name).c_str());
+	}
 	rmdir(config_dir);
 	// Skip static destructors: nothing of the engine is shut down.
 	std::_Exit(code);

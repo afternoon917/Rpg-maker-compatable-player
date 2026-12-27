@@ -396,7 +396,7 @@ void Transformed(const std::string& name, Bitmap& dst, Line& line, F&& image) {
 		return;
 	}
 	int x = line.Int(), y = line.Int();
-	if (name == "zoom" || name == "rotate" || name == "effects") {
+	if (name == "zoom" || name == "rotate" || name == "effects" || name == "mixed") {
 		int ox = line.Int(), oy = line.Int();
 		Bitmap& src = source();
 		Rect rect = line.Rectangle();
@@ -413,7 +413,8 @@ void Transformed(const std::string& name, Bitmap& dst, Line& line, F&& image) {
 		}
 		int depth = line.Int();
 		double phase = line.Double();
-		dst.EffectsBlit(x, y, ox, oy, src, rect, opacity, zoom_x, zoom_y, angle, depth, phase);
+		auto mode = static_cast<Bitmap::BlendMode>(name == "mixed" ? line.Int() : 0);
+		dst.EffectsBlit(x, y, ox, oy, src, rect, opacity, zoom_x, zoom_y, angle, depth, phase, mode);
 		return;
 	}
 	Bitmap& src = source();

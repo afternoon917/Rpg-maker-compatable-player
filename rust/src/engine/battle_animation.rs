@@ -105,6 +105,13 @@ impl BattleAnimation {
         }
     }
 
+    /// On the map: the target is at another place of the list.
+    pub fn set_target(&mut self, new: CharId) {
+        if let Target::Map { target, .. } = &mut self.target {
+            *target = new;
+        }
+    }
+
     /// In a battle
     pub fn battlers(&self) -> &[BattlerId] {
         match &self.target {

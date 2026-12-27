@@ -1,6 +1,6 @@
 //! The scene `Title`: `src/scene_title.cpp`.
 
-use super::env::SCREEN_SIZE;
+use super::env::{Env, SCREEN_SIZE};
 use super::game::Game;
 use super::input::Button;
 use super::player_settings::Resolution;
@@ -12,7 +12,7 @@ use super::view::list::Id;
 use super::view::window::Window;
 use super::view::window_command::WindowCommand;
 use super::view::{self, message_overlay, title};
-use super::{output, program};
+use super::{ineluki, output, program};
 use crate::lcf::BattleCommands;
 
 pub struct SceneTitle {
@@ -31,6 +31,15 @@ enum TitleItem {
     /// Only with translations
     Language,
     Exit,
+}
+
+/// `GetExVocabTranslateTitleText`
+fn language_term(env: &Env) -> String {
+    let language = env.language.as_ref().unwrap_or(&env.default_language);
+    match language.term.as_str() {
+        "" => "Language".into(),
+        term => term.into(),
+    }
 }
 
 /// `Check2k3ShowTitle`, `new_game` and `battle_test`: else the game starts at once.
@@ -64,11 +73,7 @@ impl SceneTitle {
             TitleItem::NewGame => terms.new_game.clone(),
             TitleItem::Load => terms.load_game.clone(),
             TitleItem::Settings => "Settings".into(),
-            // `GetExVocabTranslateTitleText`, without a translation in use
-            TitleItem::Language => match game.env.default_language.term.as_str() {
-                "" => "Language".into(),
-                term => term.into(),
-            },
+            TitleItem::Language => language_term(&game.env),
             TitleItem::Exit => terms.exit_game.clone(),
         });
         let mut command = WindowCommand::new(game, names.collect(), None, None);
@@ -150,6 +155,9 @@ impl Scene for SceneTitle {
             game.images.clear_all();
             game.audio.forget_sounds();
             program::reset_game_objects(game);
+            if game.env.is_patch_key_patch() {
+                ineluki::autorun(game);
+            }
             *self = Self::start(game);
             game.view.list.add(Id::Window(0));
             game.scenes.restart_title = false;

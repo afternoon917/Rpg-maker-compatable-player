@@ -48,6 +48,10 @@ impl Field {
     fn is(&self, mark: u8) -> bool {
         self.marks & mark != 0
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.is(EMPTY)
+    }
 }
 
 /// Anything that a file has as the content of a field.
@@ -61,6 +65,8 @@ pub(crate) trait Value: std::any::Any {
     fn count(&self) -> usize {
         0
     }
+    /// Gives `act` the structure that this is, or each one that is in this list.
+    fn each_record(&mut self, _act: &mut dyn FnMut(&mut dyn Record)) {}
 }
 
 /// Makes a value of some type.
@@ -93,6 +99,21 @@ pub(crate) trait Record: Value {
         Self: Default,
     {
         Self::default()
+    }
+}
+
+/// Gives `act` the texts of a structure with the names of their fields, but not those of the
+/// structures in it. Texts that are [`IN_PLACE`], as the names of music, are no text for a
+/// player: `ForEachString` of liblcf leaves them out too.
+pub(crate) fn each_text(record: &mut dyn Record, act: &mut dyn FnMut(&'static str, &mut String)) {
+    for field in record.fields() {
+        if field.is(IN_PLACE | SIZE | COUNT | EMPTY) {
+            continue;
+        }
+        let value: &mut dyn std::any::Any = record.field_mut(field.code);
+        if let Some(text) = value.downcast_mut() {
+            act(field.name, text);
+        }
     }
 }
 
@@ -229,6 +250,9 @@ impl<T: Record + Default + PartialEq> Value for T {
     fn write_xml(&self, xml: &mut XmlWriter) {
         write_record_xml(self, xml);
     }
+    fn each_record(&mut self, act: &mut dyn FnMut(&mut dyn Record)) {
+        act(self);
+    }
     equals!();
 }
 
@@ -259,6 +283,11 @@ impl<T: Record + Default + Clone + PartialEq> Value for Vec<T> {
     fn write_xml(&self, xml: &mut XmlWriter) {
         for item in self {
             write_record_xml(item, xml);
+        }
+    }
+    fn each_record(&mut self, act: &mut dyn FnMut(&mut dyn Record)) {
+        for item in self {
+            act(item);
         }
     }
     equals!();

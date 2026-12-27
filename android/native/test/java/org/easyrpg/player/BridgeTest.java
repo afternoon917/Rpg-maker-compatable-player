@@ -252,9 +252,33 @@ public class BridgeTest {
         Method draw = SettingsFontActivity.class.getDeclaredMethod(
                 "DrawText", String.class, int.class, boolean.class);
         draw.setAccessible(true);
-        for (Object font : new Object[] {"", null, "content://a/tree/b/document/b%2Ffont.ttf"}) {
-            check("font", 304 * 16 * 6 * 4, ((byte[]) draw.invoke(null, font, 12, true)).length);
-        }
+        byte[] builtIn = (byte[]) draw.invoke(null, "", 12, true);
+        check("font", 304 * 16 * 6 * 4, builtIn.length);
+        check("no font", true, Arrays.equals(builtIn, (byte[]) draw.invoke(null, null, 12, true)));
+        Files.writeString(Files.createDirectories(easyRpg.resolve("fonts")).resolve("T.bdf"), """
+                STARTFONT 2.1
+                FONT -test-t-medium-r-normal--12-120-75-75-c-60-iso10646-1
+                SIZE 12 75 75
+                FONTBOUNDINGBOX 6 12 0 -2
+                STARTPROPERTIES 4
+                FONT_ASCENT 10
+                FONT_DESCENT 2
+                CHARSET_REGISTRY "ISO10646"
+                CHARSET_ENCODING "1"
+                ENDPROPERTIES
+                CHARS 1
+                STARTCHAR T
+                ENCODING 84
+                SWIDTH 500 0
+                DWIDTH 6 0
+                BBX 6 12 0 -2
+                BITMAP
+                """ + "FC\n".repeat(12) + "ENDCHAR\nENDFONT\n");
+        String fonts = SettingsManager.getFontsFolderURI(activity).toString();
+        byte[] ofFile = (byte[]) draw.invoke(null, fonts + "%2FT.bdf", 12, true);
+        check("font of a file", builtIn.length, ofFile.length);
+        check("its letter", false, Arrays.equals(builtIn, ofFile));
+        check("missing font", true, draw.invoke(null, fonts + "%2FU.bdf", 12, true) == null);
     }
 
     private static Object hitInfo(String folder, int version) throws Exception {

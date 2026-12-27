@@ -138,8 +138,6 @@ class Cases:
             # The original crashes or never ends. The port must handle it
             self.crashes.append(name)
             return
-        if b"is not ported yet" in err_b:
-            trace_a, a = trace_a[:len(trace_b)], b
         self.check.record(name, (a, b"\n".join(log_a + trace_a)), (b, b"\n".join(log_b + trace_b)), err_a, err_b)
 
     def engines(self):

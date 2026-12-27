@@ -3,10 +3,10 @@
 use std::io::{Read, Seek};
 use std::ops::RangeInclusive;
 
-use super::env::Env;
+use super::env::{Env, FPS};
 use super::game::Game;
 use super::view::{cache, spriteset_map};
-use super::{output, transition};
+use super::{ineluki, output, transition};
 use crate::files::{Stream, path};
 use crate::gfx::color::Color;
 use crate::lcf::{Animation, Music, SaveSystem, Sound};
@@ -98,6 +98,63 @@ impl SystemTransition {
     }
 }
 
+/// What `Set game option` of the Maniac patch changes. It is not saved, and a new game begins with
+/// these. (The patch itself keeps the first two.)
+#[derive(Clone, Copy, Debug)]
+pub struct GameOptions {
+    /// `Game_Clock::GetTargetGameFps`: frames of the game in a second. The app asks for it.
+    pub target_fps: i32,
+    /// `Player::frame_draw_percentage`: how many of the pictures are drawn
+    drawn_percentage: i32,
+    /// `Player::frame_draw_accumulator`
+    draw_accumulator: i32,
+    /// `maniac_fast_forward_text`: the key that skips messages works without the debug mode.
+    pub fast_forward_text: bool,
+    /// `message_mouse`: the left button of the mouse goes on with a message.
+    pub message_mouse: bool,
+}
+
+impl Default for GameOptions {
+    fn default() -> Self {
+        Self {
+            target_fps: FPS,
+            drawn_percentage: 100,
+            draw_accumulator: 0,
+            fast_forward_text: false,
+            message_mouse: false,
+        }
+    }
+}
+
+impl GameOptions {
+    /// `SetTargetGameFps`
+    pub fn set_target_fps(&mut self, fps: i32) {
+        self.target_fps = fps.clamp(10, 500);
+    }
+
+    /// `SetFrameSkip`
+    pub fn set_drawn_percentage(&mut self, percentage: i32) {
+        self.drawn_percentage = percentage;
+        self.draw_accumulator = 0;
+    }
+
+    /// Whether the next picture is drawn, asked once for each (`Player::Draw`)
+    pub fn draws_picture(&mut self) -> bool {
+        self.draw_accumulator += self.drawn_percentage;
+        let draws = self.draw_accumulator >= 100;
+        if draws {
+            self.draw_accumulator -= 100;
+        }
+        draws
+    }
+
+    /// What one frame of the game counts for a timer that measures the time of the player, 1
+    /// for the usual speed
+    pub fn frame_length(&self) -> f64 {
+        f64::from(FPS) / f64::from(self.target_fps)
+    }
+}
+
 #[derive(Default)]
 pub struct System {
     /// `switches`, `variables` and `maniac_strings` are only used while loading and saving.
@@ -105,6 +162,9 @@ pub struct System {
     pub data: SaveSystem,
     /// `bg_color`: around the windows of the menus
     pub background_color: Color,
+    pub options: GameOptions,
+    /// The frame counter of the saved game that was loaded, 0 for a new game
+    pub loaded_frame_count: i32,
 }
 
 impl System {
@@ -130,6 +190,12 @@ impl System {
 
     pub fn inc_frame_counter(&mut self) {
         self.data.frame_count = self.data.frame_count.wrapping_add(1);
+    }
+
+    /// True in the first frame after a saved game was loaded
+    pub fn is_loaded_this_frame(&self) -> bool {
+        let loaded = self.loaded_frame_count;
+        loaded != 0 && loaded.wrapping_add(1) == self.data.frame_count
     }
 
     /// `GetSystemBGM`: from an event or from the database.
@@ -481,9 +547,11 @@ pub fn se_play(game: &mut Game, sound: &Sound, stop_sounds: bool) {
     clamp(("SE", name), "volume", &mut how.volume, VOLUME);
     clamp(("SE", name), "tempo", &mut how.pitch, TEMPO);
     clamp(("SE", name), "balance", &mut how.balance, BALANCE);
-    // M6: `Game_Ineluki::Execute`
-    let is_script = game.env.is_patch_key_patch() && name.ends_with(".script");
-    if game.exit_flag || is_script {
+    if game.exit_flag {
+        return;
+    }
+    if game.env.is_patch_key_patch() && name.ends_with(".script") {
+        ineluki::execute(game, name);
         return;
     }
 
@@ -564,6 +632,7 @@ pub fn reset_system_graphic(game: &mut Game) {
 /// next update.
 pub fn reload_system_graphic(game: &mut Game) {
     let name = game.system.graphic_name(&game.env).to_owned();
+    game.images.request("System", &name);
     game.images.set_system_name(name);
     game.system.background_color = cache::system_or_black(game, false).background_color();
     spriteset_map::system_graphic_updated(game);

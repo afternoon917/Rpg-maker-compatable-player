@@ -82,8 +82,8 @@ pub fn command_change_system_sfx(game: &mut Game, _id: InterpreterId, com: &Comm
 
 /// `CommandChangeSystemGraphics`
 pub fn command_change_system_graphics(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
-    let name = command_string_or_variable_bitfield(game, com, 2, 0, 3);
-    system::set_system_graphic(game, name, com.param(0), com.param(1));
+    let name = command_string_or_variable_bitfield(game, com, 2, 0, 3).to_owned();
+    system::set_system_graphic(game, &name, com.param(0), com.param(1));
     true
 }
 

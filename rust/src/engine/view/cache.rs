@@ -5,11 +5,12 @@
 //! each question has to come at the same moment as in the original.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::{Rc, Weak};
 
 use crate::engine::game::Game;
-use crate::engine::output;
+use crate::engine::{dynrpg, output};
+use crate::files::path;
 use crate::gfx::bitmap::{Bitmap, Flags};
 use crate::gfx::color::{Color, Tone};
 use crate::gfx::opacity::Opacity;
@@ -49,6 +50,8 @@ enum Material {
     BattleCharset,
     BattleWeapon,
     Frame,
+    /// Of a plugin of the DynRPG patch, anywhere in the folder of the game
+    DynRpgAsset,
 }
 
 struct Spec {
@@ -101,6 +104,7 @@ impl Material {
             Self::BattleCharset => spec("BattleCharSet", true, (144, 384), (144, 384), true, false),
             Self::BattleWeapon => spec("BattleWeapon", true, (192, 512), (192, 512), true, false),
             Self::Frame => spec("Frame", true, (320, 240), (320, 240), true, true),
+            Self::DynRpgAsset => spec("", true, (1, 1), (640, 480), false, true),
         }
     }
 
@@ -113,6 +117,9 @@ impl Material {
                 ..Default::default()
             };
             return Bitmap::from_file(SYSTEM_PNG, "", true, flags);
+        }
+        if self == Self::DynRpgAsset {
+            return Bitmap::new(1, 1, true);
         }
         const SQUARE: i32 = 16;
         const COLORS: [Color; 2] = [
@@ -167,6 +174,8 @@ pub struct Cache {
     system2_name: String,
     /// Time of the frame in microseconds
     time: u64,
+    /// Paths of all files that [`Cache::request`] knows
+    requested: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -183,13 +192,14 @@ struct Lists {
 
 impl Default for Cache {
     fn default() -> Self {
-        let black = Bitmap::new(160, 80, false).expect("the size is valid");
+        let black = Bitmap::needed(160, 80, false);
         Self {
             lists: RefCell::default(),
             black: Rc::new(black),
             system_name: String::new(),
             system2_name: String::new(),
             time: 0,
+            requested: BTreeSet::new(),
         }
     }
 }
@@ -211,6 +221,33 @@ impl Cache {
     /// `Clear`: files can have changed.
     pub fn clear(&mut self) {
         self.lists = RefCell::default();
+    }
+
+    /// `Invalidate`: files in this folder can have changed. The original compares the beginning
+    /// of its keys, `folder:name:...`, and does not subtract the bytes of what it forgets.
+    pub fn invalidate(&mut self, section: &str) {
+        for (kind, images) in &mut self.lists.get_mut().images {
+            let folder = kind.material.spec().folder;
+            if folder.starts_with(section) {
+                images.clear();
+            } else if let Some(name) =
+                { section.strip_prefix(folder) }.and_then(|section| section.strip_prefix(':'))
+            {
+                images.retain(|other, _| !format!("{other}:").starts_with(name));
+            }
+        }
+    }
+
+    /// `AsyncHandler::RequestFile`: whether this file was asked for before. The files are here
+    /// at once, but an event still waits for a frame after the first request for something that
+    /// a text picture needs.
+    pub fn request(&mut self, folder: &str, name: &str) -> bool {
+        !self.requested.insert(path::join(folder, name))
+    }
+
+    /// `AsyncHandler::ClearRequests`
+    pub fn forget_requests(&mut self) {
+        self.requested.clear();
     }
 
     /// `ClearAll`
@@ -332,8 +369,10 @@ fn read(
         output::warning(format_args!("Invalid image: {folder}/{name}"));
         return None;
     };
-    // An active translation allows them too (M6)
-    let allows_colors = game.env.has_easyrpg_extensions() || game.env.is_patch_maniac();
+    // A translation allows them for all images, not only for its own
+    let allows_colors = game.env.has_easyrpg_extensions()
+        || game.env.is_patch_maniac()
+        || game.env.language.is_some();
     if bitmap.original_bpp() > 8 && !allows_colors {
         output::warning(format_args!(
             "Image {folder}/{name} has a bit depth of {} that is not supported by RPG_RT. Enable \
@@ -409,6 +448,19 @@ pub fn chipset(game: &Game, name: &str) -> Rc<Bitmap> {
     load_default(game, Material::Chipset, name)
 }
 
+/// `DynRpgAsset`: `name` is a path from the folder of the game, with or without extension. An
+/// image that is missing is empty.
+pub fn dynrpg_asset(game: &Game, name: &str, transparent: bool) -> Rc<Bitmap> {
+    let name = dynrpg::strip_image_extension(name);
+    load(
+        game,
+        Material::DynRpgAsset,
+        name,
+        transparent,
+        Flags::default(),
+    )
+}
+
 pub fn faceset(game: &Game, name: &str) -> Rc<Bitmap> {
     load_default(game, Material::Faceset, name)
 }
@@ -442,11 +494,16 @@ pub fn title(game: &Game, name: &str) -> Rc<Bitmap> {
 /// background of windows is visible behind it.
 pub fn system(game: &Game, keep_background: bool) -> Option<Rc<Bitmap>> {
     let name = &game.images.system_name;
+    (!name.is_empty()).then(|| system_with_name(game, name, keep_background))
+}
+
+/// `System(file, bg_preserve_transparent_color)`: any system graphic
+pub fn system_with_name(game: &Game, name: &str, keep_background: bool) -> Rc<Bitmap> {
     let flags = Flags {
         keep_system_background: keep_background || game.env.is_rpg2k(),
         ..Default::default()
     };
-    (!name.is_empty()).then(|| load(game, Material::System, name, true, flags))
+    load(game, Material::System, name, true, flags)
 }
 
 /// `SystemOrBlack`
@@ -477,7 +534,8 @@ pub fn tile(game: &Game, chipset_name: &str, tile_id: i32) -> Rc<Bitmap> {
         _ => (288, 128, 0),
     };
     let rect = Rect::new(x + index % 6 * SIZE, y + index / 6 * SIZE, SIZE, SIZE);
-    let mut bitmap = Bitmap::from_part(&chipset, &rect, true).expect("the size is valid");
+    let mut bitmap = Bitmap::needed(SIZE, SIZE, true);
+    bitmap.blit(0, 0, &chipset, &rect, Opacity::OPAQUE);
     bitmap.set_id(format!("{}/{tile_id}", chipset.id()));
     let bitmap = Rc::new(bitmap);
     let tiles = &mut game.images.lists.borrow_mut().tiles;
@@ -601,6 +659,18 @@ mod tests {
         assert_eq!(left, expected);
     }
 
+    /// The game goes on without them, also when no image can be made any more.
+    #[test]
+    fn no_room_for_images() {
+        let game = game(vec![]);
+        let full: Vec<_> = std::iter::from_fn(|| Bitmap::new(256, 512, true)).collect();
+        assert!(full.len() > 1000);
+        assert_eq!(tile(&game, "", 1).width(), 16);
+        assert_eq!(tile(&game, "Basis", 60).width(), 16);
+        assert!(charset(&game, "Hero").width() > 0);
+        assert!(system_or_black(&game, true).width() > 0);
+    }
+
     #[test]
     fn a_missing_image_warns_again_after_three_seconds() {
         let (_folder, mut game) = game_with_files("cache-missing", &[]);
@@ -641,6 +711,11 @@ mod tests {
         let (_folder, mut game) = game_with_files("cache-replaced", &files);
         assert_eq!(picture(&game, "bad", true).width(), 640);
         assert_eq!(warnings().last().unwrap(), "Invalid image: Picture/bad");
+        // Images of plugins are empty then, instead of a board over the whole screen
+        assert_eq!(dynrpg_asset(&game, "Picture\\bad.xyz", true).width(), 1);
+        assert_eq!(dynrpg_asset(&game, "no.PNG", true).pixels(), [0]);
+        let warning = ["Invalid image: /Picture\\bad", "Image not found: /no"];
+        assert_eq!(warnings()[1..], warning);
         // Nobody misses a monster: it is empty
         let bitmap = monster(&game, "no");
         assert_eq!((bitmap.width(), bitmap.height()), (16, 16));

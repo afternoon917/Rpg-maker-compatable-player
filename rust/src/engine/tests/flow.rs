@@ -9,7 +9,8 @@ fn play_only_here(case: &Case, frames: i32) -> Game {
     let folder = TestFolder::new(case.name);
     write_game(&folder.0, case);
     let path = folder.0.to_str().unwrap();
-    let arguments = ["--project-path", path, "--new-game"].map(String::from);
+    let arguments = [&["--project-path", path, "--new-game"], case.options].concat();
+    let arguments: Vec<_> = arguments.into_iter().map(String::from).collect();
     let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
     play::play(&mut game, frames, Layers::default(), |_, _, _, _| {});
     game
@@ -25,6 +26,79 @@ fn teleports_without_end() {
     let database = database();
     let case = Case::new("endless", &database, vec![to(2), to(1)]);
     assert!(play_only_here(&case, 200).report.error.is_some());
+}
+
+/// A saved game in which the next command loads it
+#[test]
+fn loads_without_end() {
+    let commands = vec![
+        command(EventCommand::MANIAC_SAVE, &[0, 1, 0, 0]),
+        command(EventCommand::MANIAC_LOAD, &[0, 1]),
+    ];
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+    let database = database();
+    let case = Case {
+        options: &["--patch-maniac"],
+        ..Case::new("endless-loads", &database, vec![map])
+    };
+    assert!(play_only_here(&case, 200).report.error.is_some());
+}
+
+/// An event with a copy in its place, which begins anew
+#[test]
+fn copies_without_end() {
+    let clone = &[0, 0, 0, 1, 0, 5, 0, 5, 0, 1, 0, 0];
+    let commands = vec![command(EventCommand::EASYRPG_CLONE_MAP_EVENT, clone)];
+    let trigger = EventPage::TRIGGER_PARALLEL;
+    let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+    let database = database();
+    let case = Case {
+        options: &["--patch-easyrpg"],
+        ..Case::new("endless-copies", &database, vec![map])
+    };
+    assert!(play_only_here(&case, 200).report.error.is_some());
+}
+
+/// Thousands of commands in one frame that the scene does between two parts of an event
+#[test]
+fn many_operations_in_a_frame() {
+    use EventCommand as C;
+    let destroy = command(C::EASYRPG_DESTROY_MAP_EVENT, &[0, 77]);
+    let teleport = |map_id| command(C::SET_VEHICLE_LOCATION, &[-1, 0, map_id, 5, 5]);
+    let loop_of = |mut commands: Vec<EventCommand>, times| {
+        commands.push(count(1));
+        for command in &mut commands {
+            command.indent = 1;
+        }
+        let leave = [
+            command(C::CONDITIONAL_BRANCH, &[1, 1, 0, times, 1, 0]),
+            command(C::BREAK_LOOP, &[]),
+            command(C::END_BRANCH, &[]),
+        ];
+        commands.extend((0..).zip(leave).map(|(number, mut command)| {
+            command.indent = 1 + number % 2;
+            command
+        }));
+        let begin = vec![set_variable(1, 0), command(C::LOOP, &[])];
+        [begin, commands, vec![command(C::END_LOOP, &[])]].concat()
+    };
+    let database = database();
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    for (name, commands, times) in [
+        ("operations", vec![destroy], 2500),
+        ("quick-teleports", vec![teleport(1), teleport(2)], 100),
+    ] {
+        let commands = [loop_of(commands, times), vec![count(2), wait(1)]].concat();
+        let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+        let game = compare_with_original(&Case {
+            options: &["--patch-easyrpg"],
+            frames: 40,
+            ..Case::new(name, &database, vec![map.clone(), map])
+        });
+        assert_eq!(game.variables.get(1), times, "{name}");
+        assert!(game.variables.get(2) > 1, "{name}");
+    }
 }
 
 /// Two commands for other scenes in one frame, also when the screen is dark already.

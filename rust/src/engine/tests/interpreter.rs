@@ -42,12 +42,12 @@ fn in_engines(
 }
 
 /// Sets variables `first`, `first + 1` and so on.
-fn set_variables(first: i32, values: &[i32]) -> Vec<EventCommand> {
+pub fn set_variables(first: i32, values: &[i32]) -> Vec<EventCommand> {
     let ids = (first..).zip(values);
     ids.map(|(id, value)| set_variable(id, *value)).collect()
 }
 
-fn parallel(id: i32, commands: Vec<EventCommand>) -> Event {
+pub fn parallel(id: i32, commands: Vec<EventCommand>) -> Event {
     event(id, id, 14, EventPage::TRIGGER_PARALLEL, commands)
 }
 
@@ -418,49 +418,6 @@ fn mouse_input() {
     }
 }
 
-/// Scripts in comments and variables that start something are reported, but only with their patch.
-#[test]
-fn missing_patches() {
-    let comment = |code, text: &str| (code, vec![text_command(code, 0, text, &[])]);
-    let cases = [
-        comment(C::COMMENT, "@effect"),
-        comment(C::COMMENT, "$v[1] = 2"),
-        comment(C::COMMENT, "@easyrpg_add 1, 2"),
-        (C::CONTROL_VARS, set_variables(5, &[90, 0, 1])),
-        (
-            C::CONTROL_VARS,
-            vec![command(C::CONTROL_VARS, &[1, 2, 5, 0, 0, 1, 0])],
-        ),
-    ];
-    let patches: [fn(&mut Game); 5] = [
-        |_| {},
-        |game| game.env.config.patch_dynrpg = true,
-        |game| game.env.config.patch_destiny = true,
-        |game| game.env.config.patch_easyrpg = true,
-        |game| game.env.config.patch_powermode = 1,
-    ];
-    let reported = [
-        [false; 5],
-        [true, false, true, false, false],
-        [false, true, false, false, false],
-        [false, false, true, false, false],
-        [false, false, false, true, true],
-    ];
-    for (set_patch, reported) in patches.iter().zip(reported) {
-        for ((code, commands), reported) in cases.iter().zip(reported) {
-            let mut commands = commands.clone();
-            // These are never the start of a script
-            commands.push(text_command(C::COMMENT, 0, "effect", &[]));
-            commands.push(text_command(C::COMMENT_2, 0, "@effect", &[]));
-            let mut game = game(vec![parallel(1, commands)]);
-            set_patch(&mut game);
-            update_map(&mut game);
-            let expected: Vec<i32> = reported.then_some(*code).into_iter().collect();
-            assert!(game.report.missing_commands.iter().eq(&expected));
-        }
-    }
-}
-
 /// A command that waits for a key stands still while there is a message.
 #[test]
 fn key_input_and_message() {
@@ -482,7 +439,7 @@ fn key_input_and_message() {
 }
 
 /// Counts in `variable` if the condition is met and in the next one if not.
-fn branch(variable: i32, name: &str, parameters: &[i32]) -> [EventCommand; 5] {
+pub fn branch(variable: i32, name: &str, parameters: &[i32]) -> [EventCommand; 5] {
     [
         text_command(C::CONDITIONAL_BRANCH, 0, name, parameters),
         count_in(1, variable),
@@ -494,7 +451,7 @@ fn branch(variable: i32, name: &str, parameters: &[i32]) -> [EventCommand; 5] {
 
 /// Changes the state that conditions and values are about: money, items, party, equipment,
 /// states, timers, switches and variables 1 to 9.
-fn prepare(numbers: &mut Numbers) -> Vec<EventCommand> {
+pub fn prepare(numbers: &mut Numbers) -> Vec<EventCommand> {
     let mut commands = set_variables(1, &[0, 1, 2, 3, 4, 5, 10005, 10001, -7]);
     commands.extend([
         command(C::CONTROL_SWITCHES, &[1, 2, 4, 0]),

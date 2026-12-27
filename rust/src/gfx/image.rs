@@ -142,7 +142,8 @@ fn read_bmp(bytes: &[u8], transparent: bool) -> Result<Image, String> {
     let mut pixels = Vec::with_capacity(count);
     for y in 0..height {
         let line = if is_upwards { height - 1 - y } else { y };
-        let line = bytes.get(start + line * line_length..).unwrap_or_default();
+        let line = start.saturating_add(line * line_length);
+        let line = bytes.get(line..).unwrap_or_default();
         let indices = line.iter().copied().chain(std::iter::repeat(0));
         let end = pixels.len() + width;
         if depth == 8 {
@@ -283,6 +284,18 @@ mod tests {
         assert_eq!(read(&colors), info(3, 3, 24));
         assert_eq!(read(&colors[..colors.len() - 1]), None);
         assert_eq!(read(b""), None);
+    }
+
+    /// The place of the pixels has 32 bits, and with that of the line it can be more.
+    #[test]
+    fn pixels_behind_the_end_are_missing() {
+        let mut file = files::bmp(2, 4, 8);
+        for (color, bytes) in (0..=255).zip(file[54..].chunks_exact_mut(4)) {
+            bytes[0] = color;
+        }
+        file[10..14].copy_from_slice(&0xFFFF_FFF8_u32.to_le_bytes());
+        let image = Image::read(&file, "", false).unwrap();
+        assert_eq!(image.pixels, [0xFF00_0000; 8]);
     }
 
     /// The data of a tiny image that would go on for hours: a chunk that says it has 2 GB, and

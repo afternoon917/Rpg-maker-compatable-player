@@ -2,7 +2,7 @@
 
 use super::command::Command;
 use super::shared::*;
-use super::{BranchTarget, SUBCOMMAND_SENTINEL};
+use super::{BranchTarget, SUBCOMMAND_SENTINEL, command_option_generic};
 use crate::engine::async_op::AsyncOp;
 use crate::engine::battle::BattleResult;
 use crate::engine::game::{Game, InterpreterId};
@@ -115,22 +115,19 @@ pub fn command_victory_handler(game: &mut Game, id: InterpreterId, com: &Command
         EventCommand::DEFEAT_HANDLER,
         EventCommand::END_BATTLE,
     ];
-    game.interpreter_mut(id)
-        .command_option_generic(com.indent, VICTORY.into(), next)
+    command_option_generic(game, id, com.indent, VICTORY.into(), next)
 }
 
 /// `CommandEscapeHandler`
 pub fn command_escape_handler(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::DEFEAT_HANDLER, EventCommand::END_BATTLE];
-    game.interpreter_mut(id)
-        .command_option_generic(com.indent, ESCAPE.into(), next)
+    command_option_generic(game, id, com.indent, ESCAPE.into(), next)
 }
 
 /// `CommandDefeatHandler`
 pub fn command_defeat_handler(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::END_BATTLE];
-    game.interpreter_mut(id)
-        .command_option_generic(com.indent, DEFEAT.into(), next)
+    command_option_generic(game, id, com.indent, DEFEAT.into(), next)
 }
 
 /// `CommandEndBattle`
@@ -157,15 +154,13 @@ pub fn command_open_shop(game: &mut Game, id: InterpreterId, com: &Command) -> b
 /// `CommandTransaction`
 pub fn command_transaction(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::NO_TRANSACTION, EventCommand::END_SHOP];
-    game.interpreter_mut(id)
-        .command_option_generic(com.indent, TRANSACTION.into(), next)
+    command_option_generic(game, id, com.indent, TRANSACTION.into(), next)
 }
 
 /// `CommandNoTransaction`
 pub fn command_no_transaction(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = &[EventCommand::END_SHOP];
-    game.interpreter_mut(id)
-        .command_option_generic(com.indent, NO_TRANSACTION.into(), next)
+    command_option_generic(game, id, com.indent, NO_TRANSACTION.into(), next)
 }
 
 /// `CommandEndShop`

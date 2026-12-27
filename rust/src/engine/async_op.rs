@@ -20,12 +20,12 @@ pub enum AsyncOp {
     TerminateBattle {
         result: i32,
     },
-    /// M6. `result_var` is 0 or the variable that gets the result.
+    /// Without a menu. `result_var` is the variable that gets 1 if it worked, or not above 0.
     Save {
         slot: i32,
         result_var: i32,
     },
-    /// M6
+    /// Without a menu, while the map is shown
     Load {
         slot: i32,
     },

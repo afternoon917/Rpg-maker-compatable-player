@@ -101,11 +101,16 @@ fn common_params(game: &Game, com: &Command) -> Params {
 }
 
 /// Zoom and transparency can be variables since RPG Maker 2003 1.12. With the Maniac patch the
-/// height has its own zoom in the parameter `height_index`.
-fn read_extended_params(game: &Game, com: &Command, params: &mut Params, height_index: usize) {
+/// height has its own zoom in the parameter `height_index`, and one digit of `mode` is for colors.
+fn read_extended_params(
+    game: &Game,
+    com: &Command,
+    params: &mut Params,
+    mode: i32,
+    height_index: usize,
+) {
     let maniac = game.env.is_patch_maniac();
     if maniac {
-        let mode = com.param(17);
         for color in [
             &mut params.red,
             &mut params.green,
@@ -186,7 +191,7 @@ pub fn command_show_picture(game: &mut Game, _id: InterpreterId, com: &Command) 
         if com.param(19) != 0 {
             show.name = replace_name(game, &show.name, variable(com.param(19)), com.param(18));
         }
-        read_extended_params(game, com, params, 31);
+        read_extended_params(game, com, params, mode, 31);
         if com.param(22) > 0 {
             show.spritesheet_cols = com.param(22);
             show.spritesheet_rows = com.param(23);
@@ -246,7 +251,8 @@ pub fn command_move_picture(game: &mut Game, id: InterpreterId, com: &Command) -
         if com.param_count() > 17 && (env.is_rpg2k3e_commands() || maniac) {
             let mode = maniac_bitmask(game, com.param(17), 0xFF);
             picture_id = value_or_variable(game, mode, picture_id);
-            read_extended_params(game, com, &mut params, 18);
+            // Sic: here negative numbers have no digits
+            read_extended_params(game, com, &mut params, com.param(17).max(0), 18);
         }
         params.bottom_trans = params.top_trans;
         if maniac && com.param_count() > 16 {
@@ -305,7 +311,18 @@ pub fn command_erase_picture(game: &mut Game, _id: InterpreterId, com: &Command)
                 (picture_id, picture_id)
             }
             2 => (picture_id, com.param(2)),
-            3 if maniac => (variables.get(picture_id), variables.get(com.param(2))),
+            3 if maniac => {
+                let has_last = com.param_count() > 2;
+                let first = variables.get(picture_id);
+                (
+                    first,
+                    if has_last {
+                        variables.get(com.param(2))
+                    } else {
+                        0
+                    },
+                )
+            }
             4 if maniac => {
                 let picture_id = variables.get_indirect(picture_id);
                 (picture_id, picture_id)

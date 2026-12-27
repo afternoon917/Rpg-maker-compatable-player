@@ -2,6 +2,7 @@
 //!
 //! The passages are in `passability`, the background picture in `parallax`.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -15,12 +16,14 @@ use super::game::{CharId, Game, InterpreterId};
 use super::interpreter::{self, ExecutionType, Interpreter};
 use super::map_data::*;
 use super::parallax::{self, Parallax};
-use super::scene::{self, SceneRequest};
+use super::scene::{self, SceneKind, SceneRequest};
 use super::scene_battle::{BattleArgs, BattleEnd};
 use super::variables::Op;
 use super::vehicle::{self, Vehicle, VehicleType};
 use super::view::spriteset_map;
-use super::{character, message, output, party, passability, pictures, player, screen, system};
+use super::{
+    character, message, output, party, passability, pictures, player, screen, system, translation,
+};
 use crate::lcf::{
     self, Chipset, EventPage, MapInfo, SaveMapEvent, SaveMapInfo, SavePanorama, System, TreeMap,
 };
@@ -54,8 +57,13 @@ pub struct Map {
     /// Size of the screen in 1/16 pixels
     pub screen_width: i32,
     pub screen_height: i32,
+    /// `translation_changed`: the common events begin anew on the next map, in this language.
+    needs_common_events: bool,
     need_refresh: bool,
     need_delayed_refresh: bool,
+    /// A variable that a plugin of the DynRPG patch has written while a command wrote another
+    /// one, 0 for none. It has no map then, so [`Map::is_refresh_delayed`] looks at it.
+    pub written_by_plugin: Rc<Cell<i32>>,
     cache: RefreshCache,
 }
 
@@ -86,8 +94,10 @@ impl Map {
             animation_fast: false,
             screen_width: env.screen_width * TILE_SIZE,
             screen_height: env.screen_height * TILE_SIZE,
+            needs_common_events: false,
             need_refresh: true,
             need_delayed_refresh: false,
+            written_by_plugin: Rc::default(),
             cache: RefreshCache::default(),
         };
         map.init_common_events(env);
@@ -98,6 +108,7 @@ impl Map {
         self.common_events = (env.db.commonevents.iter())
             .map(|event| CommonEvent::new(env, event.id))
             .collect();
+        self.needs_common_events = false;
     }
 
     pub fn tiles_x(&self) -> i32 {
@@ -175,15 +186,31 @@ impl Map {
     }
 
     pub fn set_need_refresh_for_switch_change(&mut self, switch_id: i32) {
-        if self.need_delayed_refresh || self.cache.switches.contains(&switch_id) {
+        if self.is_refresh_delayed() || self.cache.switches.contains(&switch_id) {
             self.need_refresh = true;
         }
     }
 
+    #[inline]
     pub fn set_need_refresh_for_var_change(&mut self, variable_id: i32) {
-        if self.need_delayed_refresh || self.cache.variables.contains(&variable_id) {
+        if self.is_refresh_delayed() || self.cache.variables.contains(&variable_id) {
             self.need_refresh = true;
         }
+    }
+
+    fn is_refresh_delayed(&self) -> bool {
+        let written = self.written_by_plugin.get();
+        self.need_delayed_refresh || (written != 0 && self.cache.variables.contains(&written))
+    }
+
+    /// For switches and variables that plugins of the DynRPG patch change: the pages of events are
+    /// chosen anew with the next one that the command of an event changes.
+    pub fn set_need_delayed_refresh_for_switch_change(&mut self, switch_id: i32) {
+        self.need_delayed_refresh |= self.cache.switches.contains(&switch_id);
+    }
+
+    pub fn set_need_delayed_refresh_for_var_change(&mut self, variable_id: i32) {
+        self.need_delayed_refresh |= self.cache.variables.contains(&variable_id);
     }
 
     fn add_event_to_cache(&mut self, event: &EventData) {
@@ -344,6 +371,13 @@ fn setup_permissions(game: &mut Game, mut info: MapInfo) {
 /// the game was saved, its events begin anew and the one that ran ends.
 pub fn setup_from_save(game: &mut Game, map: lcf::Map, mut save: lcf::Save) {
     let saved_events = std::mem::take(&mut save.map_info.events);
+    let is_clone = |event: &&SaveMapEvent| {
+        event.base.easyrpg_clone_map_id as i32 > 0 || event.base.easyrpg_clone_event_id as i32 > 0
+    };
+    let clones: Vec<SaveMapEvent> = match game.env.has_easyrpg_extensions() {
+        true => saved_events.iter().filter(is_clone).cloned().collect(),
+        false => Vec::new(),
+    };
     game.map.info = save.map_info;
     game.map.panorama = save.panorama;
     setup_common(game, map);
@@ -362,8 +396,22 @@ pub fn setup_from_save(game: &mut Game, map: lcf::Map, mut save: lcf::Save) {
     if same_map {
         map.load_events(env, saved_events);
     }
-    // M6: events that `CloneMapEvent` has made
-    map.foreground.clear();
+    // Those that `CloneMapEvent` has made, also if the map was changed
+    for save in clones {
+        let character = &save.base;
+        let source = (
+            character.easyrpg_clone_map_id as i32,
+            character.easyrpg_clone_event_id as i32,
+        );
+        let position = (character.position_x, character.position_y);
+        let name = &character.easyrpg_clone_event_name;
+        if clone_map_event(game, source, position, save.id, name)
+            && let Some(index) = game.event_index(save.id)
+        {
+            game.map.events[index].set_save_data(&game.env, save);
+        }
+    }
+    game.map.foreground.clear();
 
     vehicle::set_save_data(game, VehicleType::Boat, save.boat_location);
     vehicle::set_save_data(game, VehicleType::Ship, save.ship_location);
@@ -389,7 +437,7 @@ pub fn setup_from_save(game: &mut Game, map: lcf::Map, mut save: lcf::Save) {
 
 impl Map {
     /// The list is sorted like the events of the map. An event that is not in it was destroyed
-    /// by a command.
+    /// by a command. The cache keeps its switches and variables, as in the original.
     fn load_events(&mut self, env: &Env, saved_events: Vec<SaveMapEvent>) {
         let mut saved_events = saved_events.into_iter().peekable();
         self.events.retain_mut(|event| {
@@ -409,11 +457,6 @@ impl Map {
             event.set_save_data(env, save);
             true
         });
-        self.cache = RefreshCache::default();
-        for index in 0..self.events.len() {
-            let event = self.events[index].event.clone();
-            self.add_event_to_cache(&event);
-        }
     }
 }
 
@@ -457,12 +500,16 @@ fn setup_common(game: &mut Game, mut data: lcf::Map) {
     }
 
     let map_id = game.map_id();
+    translation::rewrite_map(game, map_id, &mut data);
     let events = std::mem::take(&mut data.events);
     let map = &mut game.map;
     map.data = data;
     map.screen_width = game.env.screen_width * TILE_SIZE;
     map.screen_height = game.env.screen_height * TILE_SIZE;
     map.need_refresh = true;
+    if map.needs_common_events {
+        map.init_common_events(&game.env);
+    }
     map.cache = RefreshCache::default();
 
     // A page condition can use the state of the game, but not the other events
@@ -513,6 +560,15 @@ pub fn set_chipset(game: &mut Game, id: i32) {
     }
 }
 
+/// `OnTranslationChanged`: the passages stay those of the chipset before.
+pub fn on_translation_changed(game: &mut Game) {
+    let map = &mut game.map;
+    let id = map.info.chipset_id;
+    map.chipset = lcf::element(&game.env.db.chipsets, id).map_or(0, |_| id);
+    // Now they can be running
+    map.needs_common_events = true;
+}
+
 pub fn chipset(game: &Game) -> Option<&Chipset> {
     lcf::element(&game.env.db.chipsets, game.map.chipset)
 }
@@ -526,6 +582,7 @@ pub fn refresh(game: &mut Game) {
     }
     game.map.need_refresh = false;
     game.map.need_delayed_refresh = false;
+    game.map.written_by_plugin.set(0);
 }
 
 /// `GetNeedRefresh`: the AntiLag patch can hold refreshes back.
@@ -1062,21 +1119,111 @@ fn substitute(game: &mut Game, layer: usize, old_id: i32, new_id: i32) {
     }
 }
 
-/// Runs between frames, because it changes the length of `events`.
-#[allow(clippy::too_many_arguments)]
+/// `CloneMapEvent`: puts a copy of an event on this map. `source` is a map and an event. The copy
+/// takes the place of the event `target`, or gets a new ID if that is not above 0. An empty
+/// `name` keeps that of the source.
+///
+/// Runs between frames, because it changes the length of `events`. The saved game does not get
+/// the name, `easyrpg_clone_event_name` is always empty.
 pub fn clone_map_event(
-    _game: &mut Game,
-    _map_id: i32,
-    _source: i32,
-    _x: i32,
-    _y: i32,
-    _target: i32,
-    _name: &str,
+    game: &mut Game,
+    source: (i32, i32),
+    position: (i32, i32),
+    target: i32,
+    name: &str,
 ) -> bool {
-    todo!("M6: game_map.cpp CloneMapEvent")
+    let (source_map, source_event) = source;
+    let event = if source_map == game.map_id() {
+        let index = game.event_index(source_event);
+        index.map(|index| EventData::clone(&game.map.events[index].event))
+    } else {
+        // Without the file the original ends
+        let Some(mut map) = load_map_file(game, source_map) else {
+            return false;
+        };
+        translation::rewrite_map(game, source_map, &mut map);
+        let mut events = map.events.into_iter();
+        let event = events.find(|event| event.id == source_event);
+        event.map(EventData::new)
+    };
+    let Some(mut event) = event else {
+        output::warning(format_args!(
+            "CloneMapEvent: Event ID {source_event} not found on source map {source_map}"
+        ));
+        return false;
+    };
+    event.id = if target > 0 {
+        remove_event(game, target);
+        target
+    } else {
+        // Not the highest one if the events of the map are not sorted
+        let last = game.map.events.last();
+        last.map_or(1, |last| last.event.id.wrapping_add(1))
+    };
+    (event.x, event.y) = position;
+    if !name.is_empty() {
+        event.name = name.to_owned();
+    }
+
+    let event = Rc::new(event);
+    game.map.add_event_to_cache(&event);
+    let mut event = event::create(game, game.map_id(), event);
+    event.data.base.easyrpg_clone_event_id = source_event as u32;
+    event.data.base.easyrpg_clone_map_id = source_map as u32;
+    let index = place_of_event(&game.map.events, event.event.id);
+    game.map.events.insert(index, event);
+    on_events_changed(game);
+    true
 }
 
-/// Like `clone_map_event` only between frames.
-pub fn destroy_map_event(_game: &mut Game, _event_id: i32) -> bool {
-    todo!("M6: game_map.cpp DestroyMapEvent")
+/// `std::upper_bound`: behind the last one with a smaller or the same ID. The steps are those of
+/// the C++ library, which decide for a list that is not sorted.
+fn place_of_event(events: &[Event], id: i32) -> usize {
+    let (mut first, mut count) = (0, events.len());
+    while count > 0 {
+        let half = count / 2;
+        if id < events[first + half].event.id {
+            count = half;
+        } else {
+            first += half + 1;
+            count -= half + 1;
+        }
+    }
+    first
+}
+
+/// `DestroyMapEvent`. Like [`clone_map_event`] only between frames.
+pub fn destroy_map_event(game: &mut Game, event_id: i32) {
+    if remove_event(game, event_id) {
+        on_events_changed(game);
+    } else {
+        output::warning(format_args!(
+            "DestroyMapEvent: Event ID {event_id} not found on current map"
+        ));
+    }
+}
+
+/// `DestroyMapEvent`, the part for an event that a copy replaces. The cache keeps its switches
+/// and variables: the original only forgets that they were for this event.
+fn remove_event(game: &mut Game, event_id: i32) -> bool {
+    let Some(index) = game.event_index(event_id) else {
+        return false;
+    };
+    game.map.events.remove(index);
+    // The rest of its commands runs without an event
+    if let Some(frame) = game.map.foreground.stack.first_mut()
+        && frame.data.event_id == event_id
+    {
+        frame.data.event_id = 0;
+    }
+    true
+}
+
+/// `UpdateUnderlyingEventReferences` and what else follows a change of the list
+fn on_events_changed(game: &mut Game) {
+    screen::update_target_of_animation(game);
+    if game.scenes.contains(SceneKind::Map) {
+        spriteset_map::refresh(game);
+        game.map.set_need_refresh(true);
+    }
 }

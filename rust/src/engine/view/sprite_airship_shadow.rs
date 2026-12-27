@@ -23,7 +23,7 @@ pub struct SpriteAirshipShadow {
 
 impl SpriteAirshipShadow {
     pub fn new(game: &Game, offset: (i32, i32)) -> Self {
-        let mut bitmap = Bitmap::new(TILE_SIZE, TILE_SIZE, true).expect("the size is valid");
+        let mut bitmap = Bitmap::needed(TILE_SIZE, TILE_SIZE, true);
         // Sic: always the same name, so an image with the tone of the screen that another copy
         // still has is found again when the system graphic has changed
         bitmap.set_id("AirshipShadow".into());

@@ -17,8 +17,9 @@ use super::actors::Actor;
 use super::battler::{self, Battler, BattlerData, BattlerId, BattlerMut, Side, Weapon};
 use super::env::Env;
 use super::game::Game;
-use super::{algo, battle, enemy, enemy_ai, party};
-use crate::lcf::{self, Item, Skill};
+use super::interpreter::commands_maniac_battle::{self, Hook};
+use super::{algo, battle, enemy, enemy_ai, party, runtime_patches};
+use crate::lcf::{self, EnemyAction, Item, Skill};
 
 /// An action of somebody
 #[derive(Clone, Debug)]
@@ -322,6 +323,26 @@ impl Algorithm {
         }
     }
 
+    /// `GetActionType` and `GetActionId`: how the Maniac patch names the action
+    pub fn action_type_and_id(&self) -> (i32, i32) {
+        let basic = |id| (EnemyAction::KIND_BASIC, id);
+        match self.kind {
+            Kind::None | Kind::DoNothing => basic(EnemyAction::BASIC_NOTHING),
+            Kind::Normal(normal) if self.source.is_enemy() && normal.hits_multiplier == 2 => {
+                basic(EnemyAction::BASIC_DUAL_ATTACK)
+            }
+            Kind::Normal(_) => basic(EnemyAction::BASIC_ATTACK),
+            Kind::Skill { skill_id, .. } => (EnemyAction::KIND_SKILL, skill_id),
+            Kind::Item { item_id } => (3, item_id),
+            Kind::Defend => basic(EnemyAction::BASIC_DEFENSE),
+            Kind::Observe => basic(EnemyAction::BASIC_OBSERVE),
+            Kind::Charge => basic(EnemyAction::BASIC_CHARGE),
+            Kind::SelfDestruct => basic(EnemyAction::BASIC_AUTODESTRUCTION),
+            Kind::Escape => basic(EnemyAction::BASIC_ESCAPE),
+            Kind::Transform { new_enemy_id } => (EnemyAction::KIND_TRANSFORMATION, new_enemy_id),
+        }
+    }
+
     pub fn current_repeat(&self) -> i32 {
         self.cur_repeat
     }
@@ -505,6 +526,7 @@ impl Algorithm {
         let switch_id = self.effect.switch_id;
         if switch_id > 0 {
             game.switches.set(switch_id, true);
+            runtime_patches::update_scaling(game);
         }
         switch_id
     }
@@ -515,65 +537,80 @@ impl Algorithm {
         if self.target().is_none_or(is_dead) {
             return 0;
         }
-        self.apply_change(game, self.effect.hp, |battler, env, value| {
+        self.apply_change(game, self.effect.hp, None, |battler, env, value| {
             battler.change_hp(env, value, true)
         })
     }
 
     pub fn apply_sp_effect(&mut self, game: &mut Game) -> i32 {
-        self.apply_change(game, self.effect.sp, |battler, env, value| {
+        self.apply_change(game, self.effect.sp, Some(3), |battler, env, value| {
             battler.change_sp(env, value)
         })
     }
 
     pub fn apply_atk_effect(&mut self, game: &mut Game) -> i32 {
-        self.apply_change(game, self.effect.atk, |battler, env, value| {
+        self.apply_change(game, self.effect.atk, Some(4), |battler, env, value| {
             battler.change_atk_modifier(env, value)
         })
     }
 
     pub fn apply_def_effect(&mut self, game: &mut Game) -> i32 {
-        self.apply_change(game, self.effect.def, |battler, env, value| {
+        self.apply_change(game, self.effect.def, Some(5), |battler, env, value| {
             battler.change_def_modifier(env, value)
         })
     }
 
     pub fn apply_spi_effect(&mut self, game: &mut Game) -> i32 {
-        self.apply_change(game, self.effect.spi, |battler, env, value| {
+        self.apply_change(game, self.effect.spi, Some(6), |battler, env, value| {
             battler.change_spi_modifier(env, value)
         })
     }
 
     pub fn apply_agi_effect(&mut self, game: &mut Game) -> i32 {
-        self.apply_change(game, self.effect.agi, |battler, env, value| {
+        self.apply_change(game, self.effect.agi, Some(7), |battler, env, value| {
             battler.change_agi_modifier(env, value)
         })
     }
 
-    /// Changes the target, and the source by what was possible if it absorbs.
+    /// Changes the target, and the source by what was possible if it absorbs. `kind` is the
+    /// number of the value for the Maniac patch, which does not want to know changes of HP.
     fn apply_change(
         &self,
         game: &mut Game,
         change: Change,
+        kind: Option<i32>,
         apply: impl Fn(&mut BattlerMut, &Env, i32) -> i32,
     ) -> i32 {
-        let Some(target) = self.target().filter(|_| change.value != 0) else {
+        let Some(target_id) = self.target().filter(|_| change.value != 0) else {
             return 0;
         };
-        let (mut target, env) = game.battler_mut(target);
+        let (mut target, env) = game.battler_mut(target_id);
         let value = apply(&mut target, env, change.value);
+        battle::run_state_hooks(game, target_id);
         if change.is_absorbed {
             let (mut source, env) = game.battler_mut(self.source);
             apply(&mut source, env, value.wrapping_neg());
+            battle::run_state_hooks(game, self.source);
+        }
+        if let Some(kind) = kind
+            && game.env.is_patch_maniac()
+        {
+            let (x, y) = (game.battler(target_id)).display_position(&game.env, &game.screen);
+            commands_maniac_battle::run_hook(
+                game,
+                Hook::StatChange,
+                target_id,
+                &[x, y, kind, value],
+            );
         }
         value
     }
 
     pub fn apply_state_effect(&mut self, game: &mut Game, effect: StateEffect) -> bool {
-        let Some(target) = self.target() else {
+        let Some(target_id) = self.target() else {
             return false;
         };
-        let (mut target, env) = game.battler_mut(target);
+        let (mut target, env) = game.battler_mut(target_id);
         let was_dead = target.get().is_dead();
         let is_changed = match effect.change {
             StateChange::Inflicted => target.add_state(env, effect.state_id, true),
@@ -582,6 +619,8 @@ impl Algorithm {
             }
             StateChange::None | StateChange::AlreadyInflicted => false,
         };
+        battle::run_state_hooks(game, target_id);
+        let (mut target, env) = game.battler_mut(target_id);
         // Who comes back to life has 1 HP.
         if was_dead && !target.get().is_dead() {
             target.change_hp(env, self.effect.hp.value.wrapping_sub(1), false);
@@ -630,6 +669,7 @@ impl Algorithm {
         for &switch_id in &self.switch_off {
             game.switches.set(switch_id, false);
         }
+        runtime_patches::update_scaling(game);
     }
 
     pub fn is_target_valid(&self, game: &Game, target: BattlerId) -> bool {

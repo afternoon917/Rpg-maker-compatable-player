@@ -1,5 +1,6 @@
 //! PNG files: `src/image_png.cpp` and the part of libpng 1.6 behind it, also its checks and
-//! its messages for damaged files. [`write`] is for screenshots.
+//! its messages for damaged files. [`read_glyph`] is for the pictures in a font, [`write`] for
+//! screenshots, [`write_part`] for a command of a patch.
 //!
 //! Left out are the messages for the log about mistakes that do not matter.
 
@@ -10,8 +11,11 @@ use flate2::{Compression, Crc, write::ZlibEncoder};
 
 use super::bitmap::Bitmap;
 use super::blend::ALPHA;
+use super::blend_mode::BlendMode;
 use super::image::{Image, MAX_PIXELS, array, inflate_all};
 use super::inflate::{Inflater, Stop};
+use super::opacity::Opacity;
+use super::rect::Rect;
 
 type Result<T = ()> = std::result::Result<T, String>;
 
@@ -25,7 +29,7 @@ pub fn read(bytes: &[u8], transparent: bool) -> Result<Image> {
     }
     let mut lines = match reader.read_good_lines(&header, length) {
         Some(lines) => lines,
-        None => reader.read_lines(&header, length)?,
+        None => reader.read_lines(&header, length, header.height as usize)?,
     };
     reader.read_end()?;
 
@@ -33,16 +37,13 @@ pub fn read(bytes: &[u8], transparent: bool) -> Result<Image> {
     let mut row = Row::new(&header);
     let mut rest = &mut lines[..];
     let mut previous: &[u8] = &[];
-    for (width, line_in_pass) in header.lines().take(header.height as usize) {
-        let (line, next) = rest.split_at_mut(1 + header.line_length(width));
-        rest = next;
-        let (filter, line) = line.split_at_mut(1);
-        if line_in_pass == 0 {
-            previous = &[];
-        }
-        unfilter(filter[0], line, previous, header.bytes_per_pixel());
+    // The original reads only the first `height` lines, also when the image is interlaced: then
+    // these are lines of the first passes.
+    for place in header.lines().take(header.height as usize) {
+        let line;
+        (line, rest) = header.next_line(rest, &place, previous);
         previous = line;
-        row.read(line, width as usize);
+        row.read(line, place.width as usize);
         row.push_pixels(&mut pixels, transparent);
     }
     Ok(Image {
@@ -53,36 +54,169 @@ pub fn read(bytes: &[u8], transparent: bool) -> Result<Image> {
     })
 }
 
-/// A file with a picture that is `scale` times as big. The alpha channel is left out.
+/// Width and height of the picture of a glyph, or `None` if FreeType refuses it because of what
+/// comes before its pixels (the first half of `Load_SBit_Png`)
+pub fn glyph_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let is_whole = has_whole_chunks(bytes, b"IDAT");
+    let (header, _) = Reader::new(bytes).ok()?.read_header().ok()?;
+    is_whole.then_some((header.width, header.height))
+}
+
+/// The pixels of a glyph with B, G, R and A. The colors are multiplied with alpha
+/// (`premultiply_data`). Unlike [`read`] this knows interlaced images, and transparent colors of
+/// all kinds of images.
+pub fn read_glyph(bytes: &[u8]) -> Option<Vec<u8>> {
+    if !has_whole_chunks(bytes, b"IEND") {
+        return None;
+    }
+    let mut reader = Reader::new(bytes).ok()?;
+    let (header, length) = reader.read_header().ok()?;
+    let (width, height) = (header.width as usize, header.height as usize);
+    if width as u64 * height as u64 > MAX_PIXELS {
+        return None;
+    }
+    let mut lines = match reader.read_good_lines(&header, length) {
+        Some(lines) => lines,
+        None => reader.read_lines(&header, length, usize::MAX).ok()?,
+    };
+    reader.read_end().ok()?;
+
+    let colors = (header.color_type == Header::PALETTE).then(|| header.glyph_colors());
+    let mut pixels = vec![0; width * height * 4];
+    let mut row = Row::new(&header);
+    let mut rest = &mut lines[..];
+    let mut previous: &[u8] = &[];
+    for place in header.lines() {
+        let line;
+        (line, rest) = header.next_line(rest, &place, previous);
+        previous = line;
+        row.read_glyph(line, place.width as usize);
+        let line = pixels.chunks_exact_mut(width * 4).nth(place.y as usize)?;
+        let line = line.as_chunks_mut::<4>().0.get_mut(place.x as usize..);
+        let (line, step) = (line.unwrap_or_default(), place.step as usize);
+        if let Some(colors) = &colors {
+            let indices = row.bytes.iter();
+            put(line, step, indices.map(|&index| colors[usize::from(index)]));
+        } else {
+            let pixels = row.bytes.as_chunks::<4>().0.iter();
+            put(line, step, pixels.map(|&pixel| multiplied(pixel)));
+        }
+    }
+    Some(pixels)
+}
+
+/// Puts pixels into a line, `step` from one to the next. For 1 a simple loop is much faster.
+fn put(line: &mut [[u8; 4]], step: usize, pixels: impl Iterator<Item = [u8; 4]>) {
+    if step == 1 {
+        for (to, pixel) in line.iter_mut().zip(pixels) {
+            *to = pixel;
+        }
+    } else {
+        for (to, pixel) in line.iter_mut().step_by(step).zip(pixels) {
+            *to = pixel;
+        }
+    }
+}
+
+/// `premultiply_data` of `pngshim.c`: R, G, B and A become B, G, R and A.
+fn multiplied([red, green, blue, alpha]: [u8; 4]) -> [u8; 4] {
+    // Exactly the result for an alpha of 0 and 255, too
+    let multiplied = |color: u8| {
+        let product = u16::from(color) * u16::from(alpha) + 0x80;
+        ((product + (product >> 8)) >> 8) as u8
+    };
+    [multiplied(blue), multiplied(green), multiplied(red), alpha]
+}
+
+/// The end of the data stops FreeType, which [`Reader`] does not know.
+fn has_whole_chunks(bytes: &[u8], last: &[u8; 4]) -> bool {
+    let mut rest = bytes.get(8..).unwrap_or_default();
+    while let Some((length, content)) = rest.split_first_chunk() {
+        let length = u32::from_be_bytes(*length) as usize;
+        if last == b"IDAT" && content.starts_with(last) {
+            return true;
+        }
+        let Some(next) = content.get(length.saturating_add(8)..) else {
+            return false;
+        };
+        if content.starts_with(last) {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// A file with a picture that is `scale` times as big. The alpha channel is left out. A picture
+/// without pixels is an error: the format has none.
 pub fn write(picture: &Bitmap, scale: usize) -> io::Result<Vec<u8>> {
+    if picture.rect().is_empty() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let mut lines = ZlibEncoder::new(Vec::new(), Compression::default());
     let line_length = 3 * picture.width() as usize * scale;
     // A line begins with the number of its filter: 0 is none, with 2 it is the difference to
     // the line above
     let same_line = [&[2][..], &vec![0; line_length]].concat();
+    // Whole lines, because every write costs as much as thousands of bytes
+    let mut bytes = Vec::with_capacity(1 + line_length);
     for line in picture.pixels().chunks_exact(picture.width() as usize) {
-        lines.write_all(&[0])?;
+        bytes.clear();
+        bytes.push(0);
         for pixel in line {
             let [_, red, green, blue] = pixel.to_be_bytes();
             for _ in 0..scale {
-                lines.write_all(&[red, green, blue])?;
+                bytes.extend([red, green, blue]);
             }
         }
+        lines.write_all(&bytes)?;
         for _ in 1..scale {
             lines.write_all(&same_line)?;
         }
     }
+    let size = |length: i32| length as u32 * scale as u32;
+    let size = (size(picture.width()), size(picture.height()));
+    Ok(file(size, RGB, lines.finish()?))
+}
 
-    let size = |length: i32| (length as u32 * scale as u32).to_be_bytes();
-    let (width, height) = (size(picture.width()), size(picture.height()));
-    // 8 bits for each of the three colors
-    let header = [&width[..], &height, &[8, 2, 0, 0, 0]].concat();
+/// `WritePNG` with a part of a picture. It has an alpha channel if the picture has one, and
+/// then the colors stay multiplied with it. Outside of the picture everything is 0. `None` for
+/// an empty part.
+pub fn write_part(picture: &Bitmap, part: &Rect) -> Option<Vec<u8>> {
+    if part.is_empty() {
+        return None;
+    }
+    let mut copy = Bitmap::new(part.width, part.height, true)?;
+    let (all, opaque) = (picture.rect(), Opacity::OPAQUE);
+    let at = (part.x.checked_neg()?, part.y.checked_neg()?);
+    copy.mode_blit(at.0, at.1, picture, &all, opaque, BlendMode::Default);
+    let color_type = if picture.is_transparent() { RGBA } else { RGB };
+    let mut lines = ZlibEncoder::new(Vec::new(), Compression::default());
+    let mut bytes = Vec::new();
+    for line in copy.pixels().chunks_exact(part.width as usize) {
+        bytes.clear();
+        bytes.push(0);
+        for pixel in line {
+            let [alpha, red, green, blue] = pixel.to_be_bytes();
+            let length = if color_type == RGBA { 4 } else { 3 };
+            bytes.extend_from_slice(&[red, green, blue, alpha][..length]);
+        }
+        lines.write_all(&bytes).ok()?;
+    }
+    let size = (part.width as u32, part.height as u32);
+    Some(file(size, color_type, lines.finish().ok()?))
+}
+
+/// Color types of the format
+const RGB: u8 = 2;
+const RGBA: u8 = 6;
+
+/// With 8 bits for each color
+fn file((width, height): (u32, u32), color_type: u8, lines: Vec<u8>) -> Vec<u8> {
+    let (width, height) = (width.to_be_bytes(), height.to_be_bytes());
+    let header = [&width[..], &height, &[8, color_type, 0, 0, 0]].concat();
     let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
-    for (name, content) in [
-        (b"IHDR", header),
-        (b"IDAT", lines.finish()?),
-        (b"IEND", vec![]),
-    ] {
+    for (name, content) in [(b"IHDR", header), (b"IDAT", lines), (b"IEND", vec![])] {
         let mut crc = Crc::new();
         crc.update(name);
         crc.update(&content);
@@ -91,7 +225,7 @@ pub fn write(picture: &Bitmap, scale: usize) -> io::Result<Vec<u8>> {
         file.extend(content);
         file.extend(crc.sum().to_be_bytes());
     }
-    Ok(file)
+    file
 }
 
 struct Header {
@@ -103,6 +237,23 @@ struct Header {
     palette: Option<Vec<[u8; 3]>>,
     /// The transparent color of a gray image
     transparent_gray: Option<u16>,
+    /// The same for other images. Only glyphs have it.
+    transparent_color: Option<[u16; 3]>,
+    /// Alpha for the first colors of the palette, only for glyphs
+    palette_alpha: Vec<u8>,
+}
+
+/// Where a line of the file is in the image
+struct Line {
+    /// Number of pixels
+    width: u32,
+    /// Whether this line begins a pass
+    is_first: bool,
+    /// Of the first pixel
+    x: u32,
+    y: u32,
+    /// From one pixel to the next
+    step: u32,
 }
 
 impl Header {
@@ -139,6 +290,8 @@ impl Header {
             interlaced: interlace == 1,
             palette: None,
             transparent_gray: None,
+            transparent_color: None,
+            palette_alpha: Vec::new(),
         })
     }
 
@@ -160,6 +313,41 @@ impl Header {
         }
     }
 
+    fn is_transparent(&self) -> bool {
+        self.transparent_gray.is_some()
+            || self.transparent_color.is_some()
+            || !self.palette_alpha.is_empty()
+    }
+
+    /// The palette for the picture of a glyph: B, G, R and A
+    fn glyph_colors(&self) -> [[u8; 4]; 256] {
+        let palette = self.palette.as_deref().unwrap_or_default();
+        std::array::from_fn(|index| {
+            let [red, green, blue] = palette.get(index).copied().unwrap_or_default();
+            let alpha = self.palette_alpha.get(index).copied().unwrap_or(255);
+            multiplied([red, green, blue, alpha])
+        })
+    }
+
+    /// The chunk `tRNS`. A wrong length does not matter.
+    fn read_transparency(&mut self, content: &[u8], length: usize) {
+        let colors = self.palette.as_ref().map_or(0, Vec::len);
+        match (self.color_type, length) {
+            (Self::GRAY, 2) => {
+                self.transparent_gray = array(content, 0).map(u16::from_be_bytes);
+            }
+            (2, 6) => {
+                let color = |at| array(content, at).map(u16::from_be_bytes);
+                self.transparent_color = color(0)
+                    .zip(color(2))
+                    .zip(color(4))
+                    .map(|((red, green), blue)| [red, green, blue]);
+            }
+            (Self::PALETTE, 1..) if length <= colors => self.palette_alpha = content.to_vec(),
+            _ => {}
+        }
+    }
+
     /// Number of bytes of a line without its filter
     fn line_length(&self, width: u32) -> usize {
         (width as usize * self.channels() * self.bit_depth as usize).div_ceil(8)
@@ -170,10 +358,8 @@ impl Header {
         (self.channels() * self.bit_depth as usize).div_ceil(8)
     }
 
-    /// Widths of all lines of the file and their numbers in the pass. The original reads only
-    /// the first `height` ones, also when the image is interlaced: then these are lines of
-    /// the first passes.
-    fn lines(&self) -> impl Iterator<Item = (u32, u32)> {
+    /// All lines of the file
+    fn lines(&self) -> impl Iterator<Item = Line> {
         // Start and distance of the columns and lines
         const PASSES: [[u32; 4]; 7] = [
             [0, 8, 0, 8],
@@ -190,12 +376,32 @@ impl Header {
             &[[0, 1, 0, 1]]
         };
         let count = |size: u32, start: u32, step: u32| size.saturating_sub(start).div_ceil(step);
-        let lines = passes.iter().map(move |[x, step_x, y, step_y]| {
-            let width = count(self.width, *x, *step_x);
-            let lines = count(self.height, *y, *step_y);
-            (width, if width == 0 { 0 } else { lines })
-        });
-        lines.flat_map(|(width, lines)| (0..lines).map(move |line| (width, line)))
+        passes.iter().flat_map(move |&[x, step_x, y, step_y]| {
+            let width = count(self.width, x, step_x);
+            let lines = count(self.height, y, step_y);
+            let lines = if width == 0 { 0 } else { lines };
+            (0..lines).map(move |line| Line {
+                width,
+                is_first: line == 0,
+                x,
+                y: y + line * step_y,
+                step: step_x,
+            })
+        })
+    }
+
+    /// Takes a line from the unpacked data and removes its filter.
+    fn next_line<'a>(
+        &self,
+        data: &'a mut [u8],
+        place: &Line,
+        previous: &[u8],
+    ) -> (&'a [u8], &'a mut [u8]) {
+        let (line, rest) = data.split_at_mut(1 + self.line_length(place.width));
+        let (filter, line) = line.split_at_mut(1);
+        let previous = if place.is_first { &[] } else { previous };
+        unfilter(filter[0], line, previous, self.bytes_per_pixel());
+        (line, rest)
     }
 }
 
@@ -310,12 +516,10 @@ impl<'a> Reader<'a> {
                     header = Some(Header::new(content.unwrap_or_default())?);
                 }
                 (b"PLTE", Some(header)) => self.read_palette(header, length)?,
-                (b"tRNS", Some(header))
-                    if header.color_type == Header::GRAY && header.transparent_gray.is_none() =>
-                {
+                (b"tRNS", Some(header)) if !header.is_transparent() => {
                     let content = self.take(length as usize);
-                    if self.finish_chunk(0)? && length == 2 {
-                        header.transparent_gray = array(content, 0).map(u16::from_be_bytes);
+                    if self.finish_chunk(0)? {
+                        header.read_transparency(content, length as usize);
                     }
                 }
                 (_, header) => self.skip_chunk(length, header.is_some())?,
@@ -390,7 +594,7 @@ impl<'a> Reader<'a> {
         let lengths = || {
             header
                 .lines()
-                .map(|(width, _)| 1 + header.line_length(width))
+                .map(|line| 1 + header.line_length(line.width))
         };
         let size = lengths().sum();
         // libpng finds out when lines need more than the window
@@ -413,17 +617,17 @@ impl<'a> Reader<'a> {
         Some(lines)
     }
 
-    /// The lines that the original reads, with all checks in the order of libpng.
-    fn read_lines(&mut self, header: &Header, length: u32) -> Result<Vec<u8>> {
+    /// The first lines, with all checks in the order of libpng.
+    fn read_lines(&mut self, header: &Header, length: u32, count: usize) -> Result<Vec<u8>> {
         let mut data = ImageData {
             reader: self,
             left: length,
             piece: Vec::new(),
             inflater: Inflater::default(),
         };
-        for (width, _) in header.lines().take(header.height as usize) {
+        for line in header.lines().take(count) {
             let start = data.inflater.output.len();
-            let end = start + 1 + header.line_length(width);
+            let end = start + 1 + header.line_length(line.width);
             while data.inflater.output.len() < end {
                 if data.inflater.is_empty() {
                     data.read_piece()?;
@@ -651,6 +855,27 @@ impl<'a> Row<'a> {
         }
     }
 
+    /// The same for all kinds of images
+    fn read_glyph(&mut self, line: &[u8], width: usize) {
+        let header = self.header;
+        self.read(line, width);
+        // `read` left out which pixels have the transparent color.
+        let Some(color) = header.transparent_color else {
+            return;
+        };
+        let size = header.bytes_per_pixel();
+        for (x, pixel) in line.chunks_exact(size).take(width).enumerate() {
+            let is_same = if size == 6 {
+                pixel == color.map(u16::to_be_bytes).concat()
+            } else {
+                pixel == color.map(|color| color as u8)
+            };
+            if is_same {
+                self.bytes[x * 4 + 3] = 0;
+            }
+        }
+    }
+
     /// Makes every pixel larger.
     fn expand<const OLD: usize, const NEW: usize>(
         &mut self,
@@ -690,5 +915,111 @@ impl<'a> Row<'a> {
             let pixel = u32::from_be_bytes([*alpha, *red, *green, *blue]);
             if Some(pixel) == key { 0 } else { pixel }
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::rand::Rand;
+
+    fn picture(width: i32, height: i32, transparent: bool) -> Bitmap {
+        let mut picture = Bitmap::new(width, height, transparent).unwrap();
+        let mut rand = Rand::default();
+        for (number, pixel) in picture.pixels_mut().iter_mut().enumerate() {
+            // Also something that can be compressed
+            *pixel = match number / 100 % 2 {
+                0 => rand.next_u32(),
+                _ => 0x8070_6050,
+            };
+        }
+        picture
+    }
+
+    /// Lines that are shorter and longer than all buffers on the way
+    const SIZES: [(i32, i32); 9] = [
+        (1, 1),
+        (1, 300),
+        (2, 3),
+        (85, 2),
+        (320, 240),
+        (8191, 3),
+        (10923, 2),
+        (32766, 1),
+        (40000, 2),
+    ];
+
+    #[test]
+    fn screenshots_are_read_again() {
+        for (width, height) in SIZES {
+            let picture = picture(width, height, false);
+            for scale in 1..=3 {
+                let file = write(&picture, scale).unwrap();
+                let image = read(&file, true).unwrap();
+                let size = [image.width, image.height].map(|length| length as usize);
+                let [old_width, old_height] = [width, height].map(|length| length as usize);
+                assert_eq!(size, [old_width * scale, old_height * scale]);
+                assert_eq!(image.bits_per_pixel, 24);
+                let mut expected = Vec::new();
+                for line in picture.pixels().chunks_exact(old_width) {
+                    let line = line.iter().map(|pixel| pixel | ALPHA);
+                    let line: Vec<_> = line.flat_map(|pixel| vec![pixel; scale]).collect();
+                    (0..scale).for_each(|_| expected.extend(&line));
+                }
+                assert!(image.pixels == expected, "{width}x{height} times {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn pictures_without_pixels() {
+        for (width, height) in [(5, 0), (0, 0), (0, 5)] {
+            assert!(write(&picture(width, height, false), 2).is_err());
+        }
+    }
+
+    /// Parts inside, over all edges and outside of a picture
+    #[test]
+    fn parts_of_pictures_are_read_again() {
+        for transparent in [true, false] {
+            for (width, height) in SIZES.into_iter().filter(|size| size.0 < 32767) {
+                let picture = picture(width, height, transparent);
+                for part in [
+                    picture.rect(),
+                    Rect::new(-2, -1, width + 5, height + 3),
+                    Rect::new(width / 2, height / 2, width, height),
+                    Rect::new(width - 1, 0, 1, height),
+                    Rect::new(width, height, 3, 2),
+                    Rect::new(-9, 0, 9, 1),
+                ] {
+                    let file = write_part(&picture, &part).unwrap();
+                    let image = read(&file, true).unwrap();
+                    assert_eq!((image.width, image.height), (part.width, part.height));
+                    let places = (part.y..part.bottom())
+                        .flat_map(|y| (part.x..part.right()).map(move |x| (x, y)));
+                    let expected = places.map(|(x, y)| {
+                        let is_inside = (0..width).contains(&x) && (0..height).contains(&y);
+                        let pixel = match is_inside {
+                            true => picture.pixels()[(y * width + x) as usize],
+                            false => 0,
+                        };
+                        if transparent { pixel } else { pixel | ALPHA }
+                    });
+                    let bits = if transparent { 32 } else { 24 };
+                    assert_eq!(image.bits_per_pixel, bits);
+                    assert!(expected.eq(image.pixels), "{width}x{height} {part:?}");
+                }
+            }
+        }
+        let picture = picture(3, 3, true);
+        for part in [
+            (0, 0, 0, 3),
+            (0, 0, 3, 0),
+            (0, 0, -1, -1),
+            (i32::MIN, 0, 1, 1),
+        ] {
+            let (x, y, width, height) = part;
+            assert_eq!(write_part(&picture, &Rect::new(x, y, width, height)), None);
+        }
     }
 }

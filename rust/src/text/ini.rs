@@ -98,7 +98,12 @@ impl Ini {
 
     /// Text of a value. Lower and upper case are the same in `section` and `name`.
     pub fn get(&self, section: &str, name: &str) -> Option<&[u8]> {
-        let value = self.values.get(&key(section.as_bytes(), name.as_bytes()));
+        self.get_in(section.as_bytes(), name)
+    }
+
+    /// Like [`Ini::get`] for a section that a value names, in the encoding of the file.
+    pub fn get_in(&self, section: &[u8], name: &str) -> Option<&[u8]> {
+        let value = self.values.get(&key(section, name.as_bytes()));
         value.map(Vec::as_slice)
     }
 

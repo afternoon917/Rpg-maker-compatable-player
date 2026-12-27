@@ -181,7 +181,7 @@ impl Canvas {
             }
             "font" => {
                 let encoding = encoding(word()?)?;
-                let font = Font::new(encoding, number!() != 0);
+                let font = Font::new(encoding.code_page(), number!() != 0);
                 self.font = Some(font.with_assets(self.assets.clone()));
                 return Ok(());
             }

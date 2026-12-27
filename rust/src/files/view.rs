@@ -139,6 +139,15 @@ impl View {
         self.fs.open(&path::join(&self.folder, path))
     }
 
+    /// The whole path of a file in this folder, for messages. In an archive it begins there.
+    pub fn name_of(&self, path: &str) -> String {
+        let path = path::join(&self.folder, path);
+        match self.fs.parent {
+            Some(_) => path,
+            None => path::join(&self.fs.name, &path),
+        }
+    }
+
     /// Size of a file by its exact path. For a folder it has no meaning.
     pub fn file_size(&self, path: &str) -> Option<u64> {
         self.fs.file_size(&path::join(&self.folder, path))
@@ -444,6 +453,7 @@ pub(crate) mod tests {
             assert_eq!(found.as_deref(), Some("Picture/Title.png"));
             assert_eq!(view.file_size("Picture/Title.png"), Some(5));
             assert!(view.full_path().ends_with("one.zip/Game"));
+            assert_eq!(view.name_of("a.txt"), "Game/a.txt");
         }
         let view = View::zip("app://one.zip", in_app(&game)).unwrap();
         assert_eq!(read(&view, "picture/TITLE.PNG"), b"title");

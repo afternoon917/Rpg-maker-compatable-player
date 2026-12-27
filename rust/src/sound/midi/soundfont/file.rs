@@ -221,7 +221,8 @@ impl FontReader {
         Ok(Some(()))
     }
 
-    /// The waveforms can be 150 MB, so they are not copied.
+    /// The waveforms can be 150 MB, so they are not copied. There are also soundfonts of more than
+    /// 1 GB, which a program with 32 bits cannot hold: that is an error, as in the original.
     fn values(&mut self, count: u32) -> io::Result<Vec<i16>> {
         let position = self.stream.stream_position()?;
         let end = self.stream.seek(SeekFrom::End(0))?;
@@ -230,7 +231,8 @@ impl FontReader {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         let mut left = count as usize;
-        let mut values = Vec::with_capacity(left);
+        let mut values = Vec::new();
+        values.try_reserve_exact(left)?;
         let mut buffer = vec![0; 1 << 16];
         while left > 0 {
             let part = &mut buffer[..(left * 2).min(1 << 16)];

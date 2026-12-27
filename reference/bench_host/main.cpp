@@ -1,6 +1,6 @@
 /*
  * Benchmarks of the original engine for reference/bench_ops.py: the original's own
- * ones for variables, switches and drawing, and the ones in extra.cpp.
+ * ones for variables, switches, drawing, fonts and texts, and the ones in extra.cpp.
  * reference/build_bench.sh builds this program.
  *
  * This file is free software: you can redistribute it and/or modify it under the

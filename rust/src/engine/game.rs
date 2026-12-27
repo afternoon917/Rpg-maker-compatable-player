@@ -4,14 +4,17 @@
 //! There is one `Game`, passed as `&mut Game`. Things inside it that are shared in the
 //! original by pointers are addressed by the ids below. See `rust/ARCHITECTURE.md`.
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use super::actors::Actors;
 use super::audio::Audio;
 use super::battle::Battle;
+use super::destiny::Destiny;
+use super::dynrpg::DynRpg;
 use super::env::Env;
 use super::event::Event;
+use super::global_save::GlobalSave;
+use super::ineluki::Ineluki;
 use super::input::Input;
 use super::interpreter::{Interpreter, InterpreterKey};
 use super::map::Map;
@@ -24,12 +27,14 @@ use super::player_settings::PlayerSettings;
 use super::program::StartOptions;
 use super::rand::Rand;
 use super::scene::Scenes;
+use super::scene_debug;
 use super::screen::Screen;
 use super::strings::Strings;
 use super::switches::Switches;
 use super::system::System;
 use super::targets::Targets;
 use super::transition::Transition;
+use super::translation::Translation;
 use super::variables::Variables;
 use super::vehicle::{Vehicle, VehicleType};
 use super::view::View;
@@ -59,12 +64,15 @@ pub enum InterpreterId {
     Common(usize),
     /// `Game_Battle::GetInterpreter()`
     Battle,
+    /// `maniac_interpreter`, see [`Battle::hook_interpreter`]
+    BattleHook,
 }
 
 pub struct Game {
     // What the game was started with, and services
     pub env: Env,
     pub files: GameFiles,
+    pub translation: Translation,
     pub rand: Rand,
     pub input: Input,
     pub audio: Audio,
@@ -80,14 +88,18 @@ pub struct Game {
     pub time: i32,
     pub exit_flag: bool,
     pub reset_flag: bool,
+    /// `Game_Clock::ResetFrame`: no more frames in this picture, whatever time has passed
+    pub resets_clock: bool,
     pub scenes: Scenes,
+    /// Where the cursor was in the debug menu; `scene_map::start` clears it
+    pub debug_positions: scene_debug::Positions,
     pub transition: Transition,
     /// What is on the screen
     pub view: View,
     /// `Main_Data` was filled: false only while the logo waits for its first update.
     pub objects_ready: bool,
     /// Frames for which RESET must still be held (`Game_Quit::time_left`)
-    pub quit_time_left: i32,
+    pub quit_time_left: f64,
 
     // Game objects, replaced by `program::reset_game_objects`
     pub switches: Switches,
@@ -106,6 +118,12 @@ pub struct Game {
     /// The message window; the original keeps it in the scene of the map or of the battle.
     pub message: Message,
 
+    // Patches, replaced with the objects above
+    pub global_save: GlobalSave,
+    pub dynrpg: DynRpg,
+    pub ineluki: Ineluki,
+    pub destiny: Destiny,
+
     pub report: Report,
 }
 
@@ -114,10 +132,6 @@ pub struct Game {
 pub struct Report {
     /// Text of the first `Output::Error`. The program ends after this frame.
     pub error: Option<String>,
-    /// Scene that a later stage of the port has. The program ends after this frame.
-    pub missing_scene: Option<&'static str>,
-    /// Commands of later stages that were met and skipped.
-    pub missing_commands: BTreeSet<i32>,
     /// Counts of executed commands by code for `--coverage`, `None` if not wanted.
     pub coverage: Option<std::collections::BTreeMap<i32, u64>>,
 }
@@ -131,17 +145,20 @@ impl Game {
             input: Input::default(),
             audio: Audio::default(),
             images: Cache::default(),
+            translation: Translation::default(),
             start: StartOptions::default(),
             player_settings: PlayerSettings::default(),
             frames: 0,
             time: 0,
             exit_flag: false,
             reset_flag: false,
+            resets_clock: false,
             scenes: Scenes::default(),
+            debug_positions: Default::default(),
             transition: Transition::default(),
             view: View::default(),
             objects_ready: false,
-            quit_time_left: 0,
+            quit_time_left: 0.0,
             switches: Switches::default(),
             variables: new_variables(&env),
             strings: Strings::default(),
@@ -156,6 +173,10 @@ impl Game {
             map: Map::new(&env),
             battle: Battle::default(),
             message: Message::default(),
+            global_save: GlobalSave::new(new_variables(&env)),
+            dynrpg: DynRpg::default(),
+            ineluki: Ineluki::default(),
+            destiny: Destiny::default(),
             report: Report::default(),
             env,
         };
@@ -170,14 +191,6 @@ impl Game {
     pub fn error(&mut self, message: fmt::Arguments) {
         output::log(Level::Error, message);
         self.report.error.get_or_insert_with(|| message.to_string());
-    }
-
-    /// Called by commands that belong to a later stage and are skipped in this one.
-    pub fn command_missing(&mut self, code: i32) {
-        if self.report.missing_commands.insert(code) {
-            // Not a warning: the original shows those on the screen
-            output::debug(format_args!("Command {code} is not ported yet"));
-        }
     }
 
     #[inline]
@@ -241,6 +254,7 @@ impl Game {
                 self.map.common_events[index].interpreter.as_ref().unwrap()
             }
             InterpreterId::Battle => &self.battle.interpreter.interpreter,
+            InterpreterId::BattleHook => &self.battle.hook_interpreter.interpreter,
         }
     }
 
@@ -253,6 +267,7 @@ impl Game {
                 self.map.common_events[index].interpreter.as_mut().unwrap()
             }
             InterpreterId::Battle => &mut self.battle.interpreter.interpreter,
+            InterpreterId::BattleHook => &mut self.battle.hook_interpreter.interpreter,
         }
     }
 
@@ -265,6 +280,7 @@ impl Game {
                 InterpreterKey::Common(self.map.common_events[index].id)
             }
             InterpreterId::Battle => InterpreterKey::Battle,
+            InterpreterId::BattleHook => InterpreterKey::BattleHook,
         }
     }
 
@@ -284,6 +300,7 @@ impl Game {
                 Some(InterpreterId::Common(index))
             }
             InterpreterKey::Battle => Some(InterpreterId::Battle),
+            InterpreterKey::BattleHook => Some(InterpreterId::BattleHook),
         }
     }
 

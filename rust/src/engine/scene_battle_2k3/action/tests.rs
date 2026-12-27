@@ -313,7 +313,7 @@ fn battle_with_condition(name: &str, database: &Database, frames: i32, condition
     ];
     let trigger = EventPage::TRIGGER_AUTO_START;
     let map = map_with(vec![event(1, 5, 5, trigger, commands)]);
-    let game = compare_with_original(&Case {
+    compare_with_original(&Case {
         frames,
         keys: fight,
         pixels: Some(2),
@@ -333,9 +333,7 @@ fn battle_with_condition(name: &str, database: &Database, frames: i32, condition
             ("Sound/sound7.wav", wave(22050, 1, 3200)),
         ],
         ..Case::new(name, database, vec![map])
-    });
-    assert_eq!(game.report.missing_scene, None);
-    game
+    })
 }
 
 /// Both weapons with this data, each with another weapon animation

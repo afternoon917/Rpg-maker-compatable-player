@@ -288,6 +288,7 @@ mod tests {
             battle: Default::default(),
             enemy_id: 1,
             member: Default::default(),
+            scaling: Default::default(),
             states: Vec::new(),
             hp,
             sp: 0,

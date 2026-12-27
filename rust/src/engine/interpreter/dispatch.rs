@@ -3,8 +3,9 @@
 
 use super::command::Command;
 use super::{
-    commands_battle, commands_character, commands_flow, commands_map, commands_message,
-    commands_party, commands_patch, commands_picture, commands_scene, commands_screen,
+    commands_battle, commands_character, commands_easyrpg, commands_flow, commands_maniac,
+    commands_maniac_battle, commands_maniac_picture, commands_map, commands_message,
+    commands_party, commands_picture, commands_scene, commands_screen, commands_strings,
     commands_system, commands_values, key_input,
 };
 use crate::engine::game::{Game, InterpreterId};
@@ -23,7 +24,7 @@ pub type Handler = fn(&mut Game, InterpreterId, &Command) -> bool;
 #[inline]
 pub fn handler(code: i32, id: InterpreterId, is_rpg2k: bool) -> Option<(Handler, usize)> {
     common_handler(code).or_else(|| match id {
-        InterpreterId::Battle => battle_handler(code),
+        InterpreterId::Battle | InterpreterId::BattleHook => battle_handler(code),
         _ => map_handler(code, is_rpg2k),
     })
 }
@@ -63,9 +64,14 @@ fn map_handler(code: i32, is_rpg2k: bool) -> Option<(Handler, usize)> {
         EventCommand::OPEN_MAIN_MENU => (commands_scene::command_open_main_menu, 0),
         EventCommand::OPEN_LOAD_MENU => (commands_scene::command_open_load_menu, 0),
         EventCommand::TOGGLE_ATB_MODE => (commands_scene::command_toggle_atb_mode, 0),
-        EventCommand::EASYRPG_TRIGGER_EVENT_AT => (commands_patch::easyrpg, 4),
-        EventCommand::EASYRPG_WAIT_FOR_SINGLE_MOVEMENT => (commands_patch::easyrpg, 6),
-        EventCommand::EASYRPG_PATHFINDER => (commands_patch::easyrpg, 13),
+        EventCommand::EASYRPG_TRIGGER_EVENT_AT => {
+            (commands_easyrpg::command_easyrpg_trigger_event_at, 4)
+        }
+        EventCommand::EASYRPG_WAIT_FOR_SINGLE_MOVEMENT => (
+            commands_easyrpg::command_easyrpg_wait_for_single_movement,
+            6,
+        ),
+        EventCommand::EASYRPG_PATHFINDER => (commands_easyrpg::command_easyrpg_pathfinder, 13),
         _ => return None,
     };
     Some(handler)
@@ -93,10 +99,19 @@ fn battle_handler(code: i32) -> Option<(Handler, usize)> {
         }
         EventCommand::ELSE_BRANCH_B => (commands_battle::command_else_branch_battle, 0),
         EventCommand::END_BRANCH_B => (commands_battle::command_end_branch_battle, 0),
-        EventCommand::MANIAC_CONTROL_BATTLE => (commands_patch::maniac, 4),
-        EventCommand::MANIAC_CONTROL_ATB_GAUGE => (commands_patch::maniac, 7),
-        EventCommand::MANIAC_CHANGE_BATTLE_COMMAND_EX => (commands_patch::maniac, 2),
-        EventCommand::MANIAC_GET_BATTLE_INFO => (commands_patch::maniac, 5),
+        EventCommand::MANIAC_CONTROL_BATTLE => {
+            (commands_maniac_battle::command_maniac_control_battle, 4)
+        }
+        EventCommand::MANIAC_CONTROL_ATB_GAUGE => {
+            (commands_maniac_battle::command_maniac_control_atb_gauge, 7)
+        }
+        EventCommand::MANIAC_CHANGE_BATTLE_COMMAND_EX => (
+            commands_maniac_battle::command_maniac_change_battle_command_ex,
+            2,
+        ),
+        EventCommand::MANIAC_GET_BATTLE_INFO => {
+            (commands_maniac_battle::command_maniac_get_battle_info, 5)
+        }
         _ => return None,
     };
     Some(handler)
@@ -206,29 +221,62 @@ fn common_handler(code: i32) -> Option<(Handler, usize)> {
         EventCommand::EXIT_GAME => (commands_scene::command_exit_game, 0),
         EventCommand::TOGGLE_FULLSCREEN => (commands_scene::command_toggle_fullscreen, 0),
         EventCommand::OPEN_VIDEO_OPTIONS => (commands_scene::command_open_video_options, 0),
-        EventCommand::MANIAC_GET_SAVE_INFO => (commands_patch::maniac, 12),
-        EventCommand::MANIAC_LOAD => (commands_patch::maniac, 3),
-        EventCommand::MANIAC_SAVE => (commands_patch::maniac, 3),
-        EventCommand::MANIAC_END_LOAD_PROCESS => (commands_patch::maniac, 0),
-        EventCommand::MANIAC_GET_MOUSE_POSITION => (commands_patch::maniac, 2),
-        EventCommand::MANIAC_SET_MOUSE_POSITION => (commands_patch::maniac, 3),
-        EventCommand::MANIAC_SHOW_STRING_PICTURE => (commands_patch::maniac, 23),
-        EventCommand::MANIAC_GET_PICTURE_INFO => (commands_patch::maniac, 8),
-        EventCommand::MANIAC_CONTROL_VAR_ARRAY => (commands_patch::maniac, 5),
-        EventCommand::MANIAC_KEY_INPUT_PROC_EX => (commands_patch::maniac, 4),
-        EventCommand::MANIAC_REWRITE_MAP => (commands_patch::maniac, 9),
-        EventCommand::MANIAC_CONTROL_GLOBAL_SAVE => (commands_patch::maniac, 6),
-        EventCommand::MANIAC_CHANGE_PICTURE_ID => (commands_patch::maniac, 6),
-        EventCommand::MANIAC_SET_GAME_OPTION => (commands_patch::maniac, 4),
-        EventCommand::MANIAC_CALL_COMMAND => (commands_patch::maniac, 6),
-        EventCommand::MANIAC_CONTROL_STRINGS => (commands_patch::maniac, 8),
-        EventCommand::MANIAC_GET_GAME_INFO => (commands_patch::maniac, 8),
-        EventCommand::MANIAC_EDIT_PICTURE => (commands_patch::maniac, 8),
-        EventCommand::MANIAC_WRITE_PICTURE => (commands_patch::maniac, 5),
-        EventCommand::EASYRPG_SET_INTERPRETER_FLAG => (commands_patch::easyrpg, 2),
-        EventCommand::EASYRPG_PROCESS_JSON => (commands_patch::easyrpg, 8),
-        EventCommand::EASYRPG_CLONE_MAP_EVENT => (commands_patch::easyrpg, 10),
-        EventCommand::EASYRPG_DESTROY_MAP_EVENT => (commands_patch::easyrpg, 2),
+        EventCommand::MANIAC_GET_SAVE_INFO => (commands_maniac::command_maniac_get_save_info, 12),
+        EventCommand::MANIAC_LOAD => (commands_maniac::command_maniac_load, 3),
+        EventCommand::MANIAC_SAVE => (commands_maniac::command_maniac_save, 3),
+        EventCommand::MANIAC_END_LOAD_PROCESS => {
+            (commands_maniac::command_maniac_end_load_process, 0)
+        }
+        EventCommand::MANIAC_GET_MOUSE_POSITION => {
+            (commands_maniac::command_maniac_get_mouse_position, 2)
+        }
+        EventCommand::MANIAC_SET_MOUSE_POSITION => {
+            (commands_maniac::command_maniac_set_mouse_position, 3)
+        }
+        EventCommand::MANIAC_SHOW_STRING_PICTURE => (
+            commands_maniac_picture::command_maniac_show_string_picture,
+            23,
+        ),
+        EventCommand::MANIAC_GET_PICTURE_INFO => {
+            (commands_maniac_picture::command_maniac_get_picture_info, 8)
+        }
+        EventCommand::MANIAC_CONTROL_VAR_ARRAY => {
+            (commands_maniac::command_maniac_control_var_array, 5)
+        }
+        EventCommand::MANIAC_KEY_INPUT_PROC_EX => {
+            (commands_maniac::command_maniac_key_input_proc_ex, 4)
+        }
+        EventCommand::MANIAC_REWRITE_MAP => (commands_maniac::command_maniac_rewrite_map, 9),
+        EventCommand::MANIAC_CONTROL_GLOBAL_SAVE => {
+            (commands_maniac::command_maniac_control_global_save, 6)
+        }
+        EventCommand::MANIAC_CHANGE_PICTURE_ID => {
+            (commands_maniac_picture::command_maniac_change_picture_id, 6)
+        }
+        EventCommand::MANIAC_SET_GAME_OPTION => {
+            (commands_maniac::command_maniac_set_game_option, 4)
+        }
+        EventCommand::MANIAC_CALL_COMMAND => (commands_maniac::command_maniac_call_command, 6),
+        EventCommand::MANIAC_CONTROL_STRINGS => {
+            (commands_strings::command_maniac_control_strings, 8)
+        }
+        EventCommand::MANIAC_GET_GAME_INFO => (commands_maniac::command_maniac_get_game_info, 8),
+        EventCommand::MANIAC_EDIT_PICTURE => {
+            (commands_maniac_picture::command_maniac_edit_picture, 8)
+        }
+        EventCommand::MANIAC_WRITE_PICTURE => {
+            (commands_maniac_picture::command_maniac_write_picture, 5)
+        }
+        EventCommand::EASYRPG_SET_INTERPRETER_FLAG => {
+            (commands_easyrpg::command_easyrpg_set_interpreter_flag, 2)
+        }
+        EventCommand::EASYRPG_PROCESS_JSON => (commands_strings::command_easyrpg_process_json, 8),
+        EventCommand::EASYRPG_CLONE_MAP_EVENT => {
+            (commands_easyrpg::command_easyrpg_clone_map_event, 10)
+        }
+        EventCommand::EASYRPG_DESTROY_MAP_EVENT => {
+            (commands_easyrpg::command_easyrpg_destroy_map_event, 2)
+        }
         _ => return None,
     };
     Some(handler)

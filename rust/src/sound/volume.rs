@@ -79,17 +79,22 @@ impl Volume {
 
     /// `ApplyLogVolume`
     fn apply(&mut self) {
-        const PAN: f32 = 0.5012;
-        let gain = adjusted(self.volume);
-        let pan = |distance: i32| PAN.powf(distance as f32 / 10.0);
-        let (left, right) = match self.balance {
-            balance @ ..=50 => (1.0, pan(50 - balance)),
-            balance => (pan(balance - 50), 1.0),
-        };
-        self.heard = Stereo {
-            left: gain * left,
-            right: gain * right,
-        };
+        self.heard = heard(self.volume, self.balance);
+    }
+}
+
+/// How loud the sides are for a volume of 0 to 100 and a balance of 0 to 100
+pub fn heard(volume: f32, balance: i32) -> Stereo {
+    const PAN: f32 = 0.5012;
+    let gain = adjusted(volume);
+    let pan = |distance: i32| PAN.powf(distance as f32 / 10.0);
+    let (left, right) = match balance {
+        balance @ ..=50 => (1.0, pan(50 - balance)),
+        balance => (pan(balance - 50), 1.0),
+    };
+    Stereo {
+        left: gain * left,
+        right: gain * right,
     }
 }
 

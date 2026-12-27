@@ -84,12 +84,30 @@ pub fn finish_message_processing(game: &mut Game) {
 /// `ParseParam` of `\V[1]`: the number in brackets after the letter of a command, and where
 /// the text goes on. 0 without brackets. `letter` is `N` for actors, where 0 is the first
 /// member of the party.
-///
-/// M6 adds the lists of numbers of the Maniac patch.
 pub fn parse_param(game: &Game, text: &[char], at: usize, letter: char) -> (i32, usize) {
     // `ParseVariable` has one level less than the others
     let depth = MAX_RECURSION - i32::from(letter == 'V');
-    parse_param_with_depth(game, text, at, letter, depth)
+    parse_param_with_depth(game, text, at, letter, depth, &mut None)
+}
+
+/// `ParseParam` with `parse_array`: the first two numbers in brackets, with commas between them.
+/// The Maniac patch has them for colors and symbols. Without brackets there is none.
+pub fn parse_param_list(game: &Game, text: &[char], at: usize) -> ([Option<i32>; 2], usize) {
+    if text.get(at) != Some(&'[') {
+        return ([None; 2], at);
+    }
+    let mut numbers = Some([None; 2]);
+    let (last, at) = parse_param_with_depth(game, text, at, ' ', MAX_RECURSION, &mut numbers);
+    let mut numbers = numbers.unwrap_or_default();
+    add_number(&mut numbers, last);
+    (numbers, at)
+}
+
+/// More than two are not used.
+fn add_number(numbers: &mut [Option<i32>; 2], number: i32) {
+    if let Some(place) = numbers.iter_mut().find(|place| place.is_none()) {
+        *place = Some(number);
+    }
 }
 
 fn parse_param_with_depth(
@@ -98,6 +116,7 @@ fn parse_param_with_depth(
     mut at: usize,
     letter: char,
     depth: i32,
+    numbers: &mut Option<[Option<i32>; 2]>,
 ) -> (i32, usize) {
     if text.get(at) != Some(&'[') {
         return (0, at);
@@ -110,11 +129,18 @@ fn parse_param_with_depth(
             value = value.wrapping_mul(10).wrapping_add(digit as i32);
             at += 1;
         } else if depth > 0
+            && character == ','
+            && let Some(numbers) = numbers
+        {
+            add_number(numbers, std::mem::take(&mut value));
+            at += 1;
+        } else if depth > 0
             && character == game.env.escape_char
             && matches!(text.get(at + 1), Some('V' | 'v'))
         {
             let variable_id;
-            (variable_id, at) = parse_param_with_depth(game, text, at + 2, 'V', depth - 1);
+            (variable_id, at) =
+                parse_param_with_depth(game, text, at + 2, 'V', depth - 1, &mut None);
             let number = game.variables.get(variable_id);
             // The digits come after those that are there, for 0 and 10 too
             let mut factor = 10i64;
@@ -137,8 +163,120 @@ fn parse_param_with_depth(
     (value, (at + 1).min(text.len()))
 }
 
+/// The color of `\C[1]`, and with the Maniac patch any number and also `\C[column,row]`.
+pub fn parse_color(game: &Game, text: &[char], at: usize) -> (i32, usize) {
+    if !game.env.is_patch_maniac() {
+        let (color, at) = parse_param(game, text, at, 'C');
+        return (if color > 19 { 0 } else { color }, at);
+    }
+    let (numbers, at) = parse_param_list(game, text, at);
+    let color = match numbers {
+        [Some(column), Some(row)] => row.wrapping_mul(10).wrapping_add(column),
+        [color, _] => color.unwrap_or(0),
+    };
+    (color, at)
+}
+
 /// Whether the message on the screen comes from a parallel event.
 pub fn is_from_parallel_interpreter(game: &Game) -> bool {
     let window = game.message.window.as_ref();
     window.is_some_and(|window| !window.pending_message.from_foreground_interpreter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::testing::{database, game_with, map_with};
+    use crate::engine::variables::Op;
+
+    fn game() -> Game {
+        let mut game = game_with(database(), map_with(vec![]));
+        game.party.data.party = vec![3];
+        game.variables.set_data(Vec::new());
+        game
+    }
+
+    fn set(game: &mut Game, id: i32, value: i32) {
+        game.variables.op(id, Op::Set, value);
+    }
+
+    /// The number, and how much of the text is behind it. `text` is without the escape character
+    /// and the letter.
+    fn parse(game: &Game, text: &str, letter: char) -> (i32, usize) {
+        let text: Vec<char> = text.chars().collect();
+        let (number, at) = parse_param(game, &text, 0, letter);
+        (number, text.len() - at)
+    }
+
+    /// The cases of `tests/parse.cpp`
+    #[test]
+    fn numbers_in_brackets() {
+        let mut game = game();
+        for (text, number, left) in [
+            ("[1]", 1, 0),
+            ("[2]", 2, 0),
+            ("[3]HelloWorld", 3, 10),
+            ("[55]HelloWorld", 55, 10),
+            ("[999]", 999, 0),
+            ("[A]", 0, 0),
+            ("[2A]", 2, 0),
+            ("[A2]", 0, 0),
+            ("[2A2]", 2, 0),
+            ("[]", 0, 0),
+            ("[", 0, 0),
+            ("[2", 2, 0),
+            ("", 0, 0),
+            ("[01]", 1, 0),
+            ("[3,4]", 3, 0),
+        ] {
+            for letter in ['N', 'V', 'C', 'S', 'T'] {
+                assert_eq!(parse(&game, text, letter), (number, left), "{letter}{text}");
+            }
+        }
+        // The first one of the party
+        for text in ["[0]", "[000]", r"[\v[0]]", r"[\v[0]\v[0]]"] {
+            assert_eq!(parse(&game, text, 'N'), (3, 0), "{text}");
+            assert_eq!(parse(&game, text, 'C'), (0, 0), "{text}");
+        }
+        set(&mut game, 1, 2);
+        set(&mut game, 2, 3);
+        assert_eq!(parse(&game, r"[\v[2]\v[1]]", 'N'), (32, 0));
+        assert_eq!(parse(&game, r"[\v[1]\v[0]]", 'N'), (20, 0));
+        set(&mut game, 2, 50);
+        for letter in ['N', 'V', 'C', 'S', 'T'] {
+            assert_eq!(parse(&game, r"[\v[\v[1]]]", letter), (50, 0));
+        }
+        // The levels of RPG_RT
+        let text: Vec<char> = r"[\v[\v[1]]]".chars().collect();
+        let deep =
+            |letter, depth| parse_param_with_depth(&game, &text, 0, letter, depth, &mut None);
+        assert_eq!(deep('N', 1), (3, text.len() - 1));
+        assert_eq!(deep('C', 1), (0, text.len() - 1));
+        game.env.escape_char = '\u{3c3}';
+        assert_eq!(parse(&game, "[\u{3c3}v[1]]", 'N'), (2, 0));
+    }
+
+    #[test]
+    fn colors_with_two_numbers() {
+        let mut game = game();
+        set(&mut game, 1, 7);
+        let color = |game: &Game, text: &str| {
+            let text: Vec<char> = text.chars().collect();
+            let (color, at) = parse_color(game, &text, 0);
+            (color, text.len() - at)
+        };
+        assert_eq!(color(&game, "[19]"), (19, 0));
+        assert_eq!(color(&game, "[20]"), (0, 0));
+        assert_eq!(color(&game, "[3,1]"), (3, 0));
+        game.env.config.patch_maniac = 1;
+        assert_eq!(color(&game, "[20]"), (20, 0));
+        assert_eq!(color(&game, "[3,10]"), (103, 0));
+        assert_eq!(color(&game, "[32,4]Hello"), (72, 5));
+        assert_eq!(color(&game, "[3,0004]"), (43, 0));
+        assert_eq!(color(&game, "[3,a]HelloWorld"), (3, 10));
+        assert_eq!(color(&game, "[3,]"), (3, 0));
+        assert_eq!(color(&game, r"[3,\v[1]]"), (73, 0));
+        assert_eq!(color(&game, "[3,1,2]"), (13, 0));
+        assert_eq!(color(&game, "3"), (0, 1));
+    }
 }

@@ -126,6 +126,7 @@ fn read_ini(settings: &mut PlayerSettings, ini: &Ini) {
     number(&mut audio.music_volume, "Audio", "MusicVolume", 0..=100);
     number(&mut audio.sound_volume, "Audio", "SoundVolume", 0..=100);
     flag(&mut audio.fluidsynth, "Audio", "Fluidsynth");
+    flag(&mut audio.wildmidi, "Audio", "WildMidi");
     text(&mut audio.soundfont, "Audio", "Soundfont");
 
     let input = &mut settings.input;
@@ -233,7 +234,7 @@ fn read_args(settings: &mut PlayerSettings, args: &[String]) -> Option<String> {
         } else if parser.next(&["--soundfont-path"], 1).is_some()
             || parser.next(&["--font-path"], 1).is_some()
         {
-            // Fonts from files come later
+            // Only the settings of the original look there, and the app does not pass these
         } else if let Some(arg) = parser.next(&["--music-volume"], 1) {
             number(&mut audio.music_volume, &arg, 0..=100);
         } else if let Some(arg) = parser.next(&["--sound-volume"], 1) {
@@ -341,6 +342,7 @@ pub fn write(settings: &PlayerSettings) -> Vec<u8> {
     file.line("MusicVolume", audio.music_volume);
     file.line("SoundVolume", audio.sound_volume);
     file.flag("Fluidsynth", audio.fluidsynth);
+    file.flag("WildMidi", audio.wildmidi);
     if is_app {
         // It and the fonts are chosen in the Java settings. The original loses them here
         file.line("Soundfont", &audio.soundfont);

@@ -1,0 +1,4 @@
+# The NDK compiles C++ for armeabi-v7a with NEON since its version 21. Without it all drawing would
+# go pixel by pixel.
+[target.armv7-linux-androideabi]
+rustflags = ["-C", "target-feature=+neon"]

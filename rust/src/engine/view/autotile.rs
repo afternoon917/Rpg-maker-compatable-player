@@ -221,8 +221,8 @@ impl Builder {
     fn finish(self, chipset: &Bitmap) -> Autotiles {
         const HALF: i32 = TILE / 2;
         let rows = self.numbers.len().div_ceil(COLUMNS.into()) as i32;
-        let image = Bitmap::new(i32::from(COLUMNS) * TILE, rows * TILE, true);
-        let mut image = image.expect("there are not many different tiles");
+        // There are not many different tiles
+        let mut image = Bitmap::needed(i32::from(COLUMNS) * TILE, rows * TILE, true);
         for (quarters, number) in &self.numbers {
             let (column, row) = (number % COLUMNS, number / COLUMNS);
             for (i, (from_column, from_row)) in (0..).zip(quarters) {

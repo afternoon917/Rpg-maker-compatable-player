@@ -7,7 +7,8 @@
 - all data files below --data and --saves: as XML and written again for both engines
 - --tables (generator/csv of liblcf, found by itself next to --data as reference/build.sh
   puts it): random files with every field of every structure, and every type of field with
-  wrong sizes, cut off and repeated
+  wrong sizes, cut off and repeated; with the generated headers next to it also which texts of
+  a database a translation can replace
 - randomly damaged copies of the files. The original can crash, take very long or need all
   memory with these. Such cases are counted and the port only has to end in time.
 
@@ -16,6 +17,7 @@
 import collections
 import concurrent.futures
 import random
+import re
 import resource
 import struct
 import subprocess
@@ -277,6 +279,21 @@ class Maker:
         return self.tables.fields.get(self.structs[name].base, []) + self.tables.fields[name]
 
 
+def texts_of_database(headers):
+    """The lines of `lcf texts` for a database with one item in each list: the texts that
+    `ForEachString` visits, without those deeper than one level below the database."""
+    def visits(name):
+        text = (headers / f"{name.lower()}.h").read_text()
+        return text[text.index("void ForEachString("):]
+    kinds = re.findall(r"^\t\t(?:std::vector<)?(\w+)>? (\w+);", (headers / "database.h").read_text(), re.M)
+    kinds = {member: kind for kind, member in kinds}
+    lines = []
+    for title, member in re.findall(r'"(\w+)", (?:i|-1), &obj, parent_ctx \};\s*ForEachString\(obj\.(\w+)', visits("database")):
+        fields = re.findall(r'"(\w+)", -1, &obj, parent_ctx \};\s*f\(obj\.\w+, ', visits(kinds[member]))
+        lines += [f"{title}.{field}\n" for field in fields]
+    return "".join(lines)
+
+
 def damage(rng, data):
     data = bytearray(data)
     for _ in range(rng.choice([1, 1, 2, 5])):
@@ -424,6 +441,17 @@ def main():
                 kind, encoding = kinds[i % 4], rng.choice(["1252", *WORDS])
                 made.append((f"random-{i}-{encoding}.{kind}", *maker.file(kind, encoding)))
             damaged.run("random files", made)
+            headers = tables.parents[1] / "src/generated/lcf/rpg"
+            if headers.is_dir():
+                one = [chunk(field.code, b"\1\1\0") for field in maker.rows("Database")
+                       if field.type.startswith("Array<") and not field.size]
+                path = folder / "one-of-each.ldb"
+                path.write_bytes(HEADERS["ldb"] + b"".join(one) + b"\0")
+                expected = texts_of_database(headers).encode()
+                print(expected.count(b"\n"), "texts of a database for translations")
+                check.record("texts for translations", (0, expected), check.run(check.rust, ["lcf", "texts", path])[:2])
+            else:
+                print("without the headers of liblcf: no check of the texts for translations")
             # Damage makes texts invalid, which is a matter of the text module. In 1252 all are valid.
             small += [case for case in made if len(case[1]) < 5000 and "-1252." in case[0]]
         if rounds:

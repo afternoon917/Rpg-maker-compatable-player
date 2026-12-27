@@ -219,7 +219,8 @@ impl Window {
         let Some(contents) = &mut self.contents else {
             return 0;
         };
-        text_draw::draw(contents, at, &font, (&system, color), text, align).0
+        let text = text_draw::resolve_symbols(game, text);
+        text_draw::draw(contents, at, &font, (&system, color), &text, align).0
     }
 
     /// `contents->TextDraw` with a rectangle, in which the text is aligned. Returns its width.
@@ -232,13 +233,14 @@ impl Window {
         align: Align,
     ) -> i32 {
         let font = Font::current(&game.env, &game.system.data);
-        let free = rect.width - text_draw::size(&font, text).width;
+        let text = text_draw::resolve_symbols(game, text);
+        let free = rect.width - text_draw::size(&font, &text).width;
         let x = match align {
             Align::Left => rect.x,
             Align::Center => rect.x + free / 2,
             Align::Right => rect.x + free,
         };
-        self.draw_text(game, (x, rect.y), color, text, Align::Left)
+        self.draw_text(game, (x, rect.y), color, &text, Align::Left)
     }
 
     /// `IsOpeningOrClosing`

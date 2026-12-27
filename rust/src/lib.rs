@@ -6,6 +6,7 @@
 pub mod app;
 pub mod engine;
 pub mod files;
+pub mod fontfile;
 pub mod gfx;
 pub mod lcf;
 pub mod probe;

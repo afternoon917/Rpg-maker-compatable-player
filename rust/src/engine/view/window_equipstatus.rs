@@ -93,7 +93,7 @@ impl WindowEquipStatus {
                     (12 - text_draw::size(&font, arrow).width) / 2,
                     arrow.as_str(),
                 )
-            } else if env.encoding.code_page() == Some(932) {
+            } else if env.code_page() == Some(932) {
                 (0, "→")
             } else {
                 (3, ">")

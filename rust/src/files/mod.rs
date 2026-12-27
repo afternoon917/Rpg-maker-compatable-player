@@ -3,8 +3,6 @@
 //! `View` is a folder, on the disk or inside an archive; `GameFiles` holds the
 //! rules by which a game's pictures, sounds and texts are searched in it.
 //! `Storage` is the disk or another place of the system, where files can also be written.
-//!
-//! Not ported yet: the folders of translations.
 
 mod archive;
 mod game;

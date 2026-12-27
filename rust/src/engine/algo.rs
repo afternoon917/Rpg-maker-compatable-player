@@ -3,8 +3,8 @@
 use super::battler::{Battler, Weapon};
 use super::env::Env;
 use super::game::Game;
-use super::output;
 use super::rand::Rand;
+use super::{output, runtime_patches};
 use crate::lcf::{self, Attribute, Item, SaveActor, Skill, State, System};
 
 /// A normal skill or one of the skills that 2003 lets a game name itself
@@ -319,11 +319,14 @@ pub fn calc_critical_hit_chance(
 
 /// `AdjustDamageForDefend`
 pub fn adjust_damage_for_defend(env: &Env, damage: i32, target: Battler) -> i32 {
-    match (target.data().defending, target.has_strong_defense(env)) {
-        (false, _) => damage,
-        (true, false) => damage / 2,
-        (true, true) => damage / 2 / 2,
+    if !target.data().defending {
+        return damage;
     }
+    let is_strong = target.has_strong_defense(env);
+    runtime_patches::guarded_damage(env, damage, is_strong).unwrap_or(match is_strong {
+        false => damage / 2,
+        true => damage / 2 / 2,
+    })
 }
 
 /// The blow of `calc_normal_attack_effect`

@@ -1,5 +1,5 @@
 //! Engine and patches of a game: `src/game_config_game.cpp`. The settings of the player
-//! itself (`src/game_config.cpp`) come in M4; here they have their defaults.
+//! itself (`src/game_config.cpp`) are in `engine::config_file`.
 
 use super::command_line::Parser;
 use crate::engine::env::{GameConfig, engine_type};

@@ -1,30 +1,39 @@
 //! Reading the parameters of commands: `src/game_interpreter_shared.cpp`.
 
 use super::command::Command;
-use crate::engine::game::Game;
+use crate::engine::game::{Game, InterpreterId};
+use crate::engine::maniac_patch;
 use crate::lcf::MoveCommand;
 
 /// Which targets a command knows besides those that all know.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TargetSupport {
     pub range_indirect: bool,
+    pub expressions: bool,
 }
 
 /// `DecodeTargetEvaluationMode`: the first and the last ID that a command is for, from its
 /// first three parameters. `None` if the way is not supported.
 pub fn decode_target_evaluation_mode(
-    game: &Game,
+    game: &mut Game,
+    id: InterpreterId,
     com: &Command,
     support: TargetSupport,
 ) -> Option<(i32, i32)> {
     let maniac = game.env.is_patch_maniac();
-    let variable = |index| game.variables.get(com.param(index));
+    let variables = &game.variables;
+    let variable = |index| variables.get(com.param(index));
     let (first, last) = match com.param(0) {
         0 => (com.param(1), com.param(1)),
         1 => (com.param(1), com.param(2)),
         2 => (variable(1), variable(1)),
         3 if support.range_indirect && maniac => (variable(1), variable(2)),
-        3 | 4 => return None, // 4 is an expression of the Maniac patch: M6
+        4 if support.expressions && maniac => {
+            let codes = com.sized_params(usize::try_from(com.param(1)).unwrap_or(usize::MAX));
+            let value = maniac_patch::parse_expression(game, id, codes);
+            return Some((value, value));
+        }
+        3 | 4 => return None,
         _ => (0, 0),
     };
     if maniac && last < first {
@@ -76,14 +85,40 @@ pub fn maniac_bitmask(game: &Game, value: i32, mask: i32) -> i32 {
     }
 }
 
-/// `CommandStringOrVariableBitfield`. M6 reads string variables here.
-pub fn command_string_or_variable_bitfield<'a>(
-    _game: &Game,
+/// `CommandStringOrVariable`: the text of the command, or a string variable of the Maniac patch.
+pub fn command_string_or_variable<'a>(
+    game: &'a Game,
     com: &Command<'a>,
-    _mode_index: usize,
-    _shift: u32,
-    _value_index: usize,
+    mode_index: usize,
+    value_index: usize,
 ) -> &'a str {
+    string_or_variable(game, com, mode_index, value_index, |mode| mode)
+}
+
+/// `CommandStringOrVariableBitfield`: the mode is one digit of a hexadecimal number.
+pub fn command_string_or_variable_bitfield<'a>(
+    game: &'a Game,
+    com: &Command<'a>,
+    mode_index: usize,
+    shift: u32,
+    value_index: usize,
+) -> &'a str {
+    string_or_variable(game, com, mode_index, value_index, |mode| {
+        (mode >> (shift * 4)) & 0xF
+    })
+}
+
+fn string_or_variable<'a>(
+    game: &'a Game,
+    com: &Command<'a>,
+    mode_index: usize,
+    value_index: usize,
+    mode: impl Fn(i32) -> i32,
+) -> &'a str {
+    if game.env.is_patch_maniac() && com.param_count() > mode_index.max(value_index) {
+        let (mode, value) = (mode(com.param(mode_index)), com.param(value_index));
+        return (game.strings).get_with_mode(com.string, mode, value, &game.variables);
+    }
     com.string
 }
 

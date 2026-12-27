@@ -28,7 +28,7 @@ callback and the queue of warnings for the screen (`output`), and constant table
 - `game.map`, `player`, `party`, `actors`, `system`, `screen`, `pictures`, `message`, ... are
   the game objects. `program::reset_game_objects` replaces them.
 - `game.view` is what is on the screen, `game.images` the cache of images (section 11).
-- `game.report` is what a run tells the outside: error, missing parts, coverage.
+- `game.report` is what a run tells the outside: error, coverage.
 
 **Method or function?** What touches only its own object is a method (`Party::item_count`,
 `Interpreter::set_index`). What needs more is a free function of the module with the context
@@ -68,7 +68,8 @@ stay in `game.actors`, enemies get a list of their own, and what both share take
    `actor.change_hp(&game.env, -damage, false)`.
 3. **Hold a database entry while the game changes.** `player::move_`:
    `let db = game.env.db.clone();` clones an `Rc`, not the data. At run time the database changes
-   only for a translation and for a setting of battles; those use `Rc::make_mut`.
+   only for a setting of battles, with `Rc::make_mut`, and as a whole for another language, with
+   `Env::set_database`.
 4. **Interpreters stay where they are.** `interpreter::step` clones the `CommandList` of the
    frame, an `Rc`, and calls the command with `game` and the `InterpreterId`:
    ```rust
@@ -181,34 +182,12 @@ After a change of switches or variables call `map.set_need_refresh...` as the or
   and nothing after it, not even `END`.
 - Before a game runs, functions return `Result<_, String>` with that text (`setup`).
 
-## 8. Later stages
+## 8. What there is not
 
-| stage | what is prepared | what happens now |
-|---|---|---|
-| M6 sound | `Decoder::open` chooses the decoder, `SoundFonts::synth` who plays MIDI files | tracker modules (MOD, XM and others) are an unknown format; GUS patches (WildMidi) are not looked for |
-| M6 patches | commands are in `commands_patch`; variables and strings have their hooks | without the patch the command does nothing, as in the original; with it `game.command_missing(code)` notes it once and goes on |
-
-Keep the branches for later stages that the original has in ported functions, for example
-`if game.is_battle_running()`, when they are short. Do not build more for them.
-
-### Finding the places of a stage
-
-- `grep -rn 'todo!("M' src` finds functions without a body (also M6). Nothing reaches
-  them yet: each needs a scene or a patch that is missing.
-- `grep -rnw M6 src` also finds the comments at places where a stage adds something.
-- `SceneKind::is_ported` tells which scenes exist. Section 13 has the steps to add one.
-- `command_missing` marks commands and operands of M6. The first use of each writes
-  `Command ... is not ported yet` to the log. That is no warning: those are on the screen.
-- Some parts of patches do nothing yet and tell nobody: the scripts of the KeyPatch
-  (`autorun.script` and `.script` files) and what the Destiny patch loads at the start.
-  A comment in `program::create_game_objects` marks the place.
-
-Some functions are ported but have no caller yet, and most of them no test. They are not dead
-code:
-
-| stage | functions |
-|---|---|
-| M6 | `map_data::index_to_chip_id`, `passability::check_way` |
+Projects of the EasyRPG editor (XML) are refused with a message (`setup`), and the list of games is
+that of the app and no scene of the engine (`SceneKind::GameBrowser` is never on the stack).
+`--record-input` is accepted but records nothing, automatic screenshots exist only in the app and not in
+`headless`, and the title that a language gives the game is not shown: the app has no window title.
 
 ## 9. Comparing with the original
 
@@ -234,7 +213,7 @@ Three ways, from small to large:
    compares the files byte by byte and goes on with them. Whoever adds a hidden value to an object
    thinks of what it is after loading, and adds a moment to a case.
 
-   If other parts are missing yet, name only your chunks (`Case::chunks`):
+   To compare only a part of the state, name its chunks (`Case::chunks`):
 
    | chunk | what |
    |---|---|
@@ -258,8 +237,8 @@ Three ways, from small to large:
    all lines are equal up to there, with the state and with the pictures (`--layers
    state,pixels`). `reference/pixel_diff.py` shows where pictures differ. The README next to this
    file has the commands. `--save-frame N` of both programs writes a saved game after frame `N`
-   without a menu, and `--load-game-id` goes on with one. Whoever ports a scene removes the ends that name it, see
-   `scenarios.py --help`.
+   without a menu, and `--load-game-id` goes on with one. `reference/scenario_ends.json` holds
+   where these walks end, see `scenarios.py --help`.
 
 For things that are not in the state (encoding, `RPG_RT.exe`, widths of characters) add a command
 to `reference/host` and its twin to `probe`.
@@ -268,8 +247,6 @@ to `reference/host` and its twin to `probe`.
 
 - Agree on one owner for each file. Shared files (`game.rs`, `env.rs`, `engine/mod.rs`,
   `testing.rs`, `async_op.rs`, `interpreter/dispatch.rs`, `rand.rs`) get additions only.
-- Mark what is missing with `todo!("<stage>: <file and function of the original>")`, and only
-  where no game can reach it.
 - Tests belong to the part they check: unit tests next to the code, comparisons in a file of
   `engine/tests/`.
 - Before handing over: `cargo fmt`, `cargo clippy --all-targets` without warnings, `cargo test`
@@ -322,7 +299,7 @@ keeps images with tone, flash and turned around; `Sprite` does all of that by it
 
 **Texts.** `engine::text_draw` draws and measures them with a `Font` of `engine::font`:
 `Font::current(&game.env, &game.system.data)` is the one that the game has chosen. It takes the
-system graphic for its colors, or one plain color.
+system graphic for its colors, or one plain color. A game can have fonts of its own, see section 17.
 
 **Adding a thing**
 
@@ -360,9 +337,6 @@ so tests play minutes in no time (`app/tests.rs`).
   replay, which has its own `game.input.source`.
 - **Errors.** `Output::Error` and a panic both end in `App::fail`: a text over the last picture until
   a key is pressed. Nothing of the game runs any more then.
-- **Missing scenes.** The app sets `StartOptions::skip_missing_scenes`. Then a scene does not
-  end the program because it is not finished. `engine::missing_scene` takes the place of the
-  debug menu: a warning, and the player has left at once.
 
 ## 13. Scenes
 
@@ -435,6 +409,12 @@ the text is old, and `None` leaves it so; do not use `index` instead. `SetHelpWi
 
 Everything else, such as a new name, is written into the game at once by the scene.
 
+**The debug menu** (`scene_debug.rs`) is one scene with a stack of views of its own; its modules
+say what the two windows list (`range`), what a choice does (`actions`) and how running events
+are read (`states`). What has to outlive it, the cursor positions, is `game.debug_positions`,
+which a new map scene clears. It shows values as they are, so what only it needs of another part
+(a JSON string that was read, the data of a string picture) is a small reading function there.
+
 **To add or to fill in a scene**
 
 1. Its file with the struct, `start` and `impl Scene`; its windows in `view/window_*.rs`.
@@ -452,9 +432,9 @@ Everything else, such as a new name, is written into the game at once by the sce
 `engine::system`: everything that wants a sound calls `bgm_play`, `bgm_fade`, `se_play` and so on.
 
 ```text
-Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Speaker::play
-       -> midi::Player (sequencer, synth)    volume,    rate and     33 channels, one sum
-                                             loop       pitch        with a limit
+Stream -> Source (wav, vorbis, opus, mp3, module) -> Decoder -> Resampler -> Mixer -> Speaker::play
+       -> midi::Player (sequencer, synth)            volume,    rate and     33 channels, one sum
+                                                     loop       pitch        with a limit
 ```
 
 - All samples are `i16`, as everything of the original is that Android uses. Music has two
@@ -466,8 +446,10 @@ Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Sp
 - Without a speaker (`--no-audio`, and in `headless` without `--audio`) `Audio` is `EmptyAudio` of
   the original: music never plays, but counts as played once after 5 seconds.
 - `Kind` is the type of a file, found in its first bytes and never in its name.
-- MIDI files are played with a soundfont, if the settings or the game have one, or else with the
-  built-in FM synthesizer. The soundfont is read once for each game.
+- MIDI files are played with a soundfont, if the settings or the game have one, or else with GUS
+  patches, if there is a `wildmidi.cfg`, or else with the built-in FM synthesizer. The soundfont is
+  read once for each game, the patches for each song.
+- `module/` plays tracker music (MOD, XM, S3M, IT) with the same samples as libxmp-lite.
 - **Comparing.** `headless sound SCRIPT` runs a list of sound commands without a game (`open FILE` and
   `read` decode one file). `play --audio --layers sound` adds the hash of all that is heard in a frame
   to its line, and `Case { sound: true, .. }` does that in a test.
@@ -491,6 +473,11 @@ Stream -> Source (wav, vorbis, opus, mp3) -> Decoder -> Resampler -> Mixer -> Sp
     channel in some bands (crate `nanomp3-core`).
   - The FM synthesizer keeps at most 128 notes in a channel. The original has no limit and gets
     slower and slower if a song never lifts the pedal.
+  - A sound effect ends after 25 minutes with two channels. The original decodes all of it before it
+    plays, and a tracker module of 2 KB can go on until the memory is full.
+  - GUS patches and tracker modules sound the same, except for damaged ones: where the libraries read
+    behind the end of a sample, there is silence here. Soundfonts and OPL3 inside of `wildmidi.cfg`
+    are not supported.
   - A chosen soundfont is also found if its line in `config.ini` is longer than 199 bytes, as many
     addresses on Android are. The original cuts the line there.
 
@@ -561,3 +548,130 @@ games of `reference/battle_games.py` leave these cases out, so they are not comp
 | a pose with a battle animation that does not exist | the same warning, no animation |
 | an unknown battle option before "Escape", unknown numbers of algorithms | the option does nothing, the usual algorithm |
 | maximum of HP or SP 0 in a condition, agility 0 of everybody | 0 percent, 0 |
+
+## 16. Patches
+
+A patch is a change that makers of games made to `RPG_RT.exe`. `setup` finds out which ones a game
+has, `env` answers (`is_patch_maniac()`, `is_patch_dynrpg()`, ...), and an event can switch some of
+them on or off for itself (`copy_active_flags`). A command of a patch that is off does nothing.
+
+| file | original | what |
+|---|---|---|
+| `maniac_patch.rs`, `maniac_pixels.rs`, `global_save.rs` | `maniac_patch.cpp` | expressions, arrays, keys; pixels of pictures; `Save.lgs` |
+| `strings.rs`, `json.rs`, `regex.rs` | `game_strings.cpp`, `json_helper.cpp`, and what these use of nlohmann::json and `std::wregex` | string variables |
+| `windows.rs` | `game_windows.cpp` | pictures with texts |
+| `dynrpg/` | `game_dynrpg.cpp`, `dynrpg_*.cpp` | the plugins that EasyRPG has built in; comments call them |
+| `ineluki.rs` | `game_ineluki.cpp` | KeyPatch: scripts with the names of sounds |
+| `destiny.rs` | `game_destiny.cpp` | only reads its scripts, as the original |
+| `runtime_patches.rs` | `game_runtime_patches.cpp` | PowerMode 2003, MonSca, EXPlus, GuardRevamp and other small ones |
+| `interpreter/commands_maniac*.rs`, `commands_strings.rs`, `commands_easyrpg.rs` | `game_interpreter*.cpp` | their commands |
+
+- **Which command runs.** `interpreter::resolve_command` comes before every command: `Call command`
+  of the Maniac patch builds another command out of variables, and the plugin `DynParams` changes
+  the next one. Commands that read the ones behind them (messages, choices, comments) have to ask
+  it, too.
+- **Who hears of a changed variable.** Commands change variables through `interpreter::set_variable`
+  or tell `on_variable_changed` afterwards, which leads to `runtime_patches`. The clock of DynRPG
+  also reads and changes them, by a hook in `Variables`.
+- **Plugins.** `dynrpg::with_plugins` takes the plugins out of the game while one of them runs.
+  They change switches and variables with `dynrpg::set_switch` and `set_variable`.
+- **Texts are UTF-8** and lengths are numbers of characters. Bytes of a file that are none get
+  lost. In the original they stay, so such a string has another hash and another saved game.
+- **Files.** An event reads files of the folder of the game and of its saved games, and writes only into
+  the second one (`SaveFolder::view_to_write`). No name leads out of them (`path::leaves`), and no
+  link in the folder of the saved games is followed when something is written.
+- **Limits.** A game can ask for a string of a gigabyte or a loop without an end. Where the original
+  runs out of memory or never answers, the port has a limit: it stops the operation, mostly with a
+  warning. Each limit is a constant with a comment, for example `strings::MAX_LENGTH`.
+
+**Different on purpose**, besides the limits:
+
+| case | here |
+|---|---|
+| numbers with a fraction that do not fit into a variable | the lowest number, as on a PC. The original on a phone takes the nearest one |
+| a file that an event has just written into a new folder | is found at once. The original finds it after a restart |
+| pictures, texts and `.dyn` files that end too early or say something impossible | what is there is used |
+| the DynRPG clock | counts from its first use, not from the start of the device. Nobody sees that but a game that shows the start of the session itself |
+| times inside the engine (images that nobody uses, the music of an inn) | count frames. The original counts seconds, which is another time if an event has changed the speed of the game |
+| the mouse commands of KeyPatch | do nothing in the app, which has no mouse buttons |
+| names of pictures, sounds and scripts with `..` | reach everything in the folder of the game, but nothing outside of it |
+| a letter that is not ASCII behind a `\` that belongs to no command | stays whole. The original can lose a part of it, and with it the end of the line |
+| a command that needs a text file, another map or the size of a picture in the frame in which the player leaves the game | works, and the screen fades out. The original loads nothing any more, waits and ends at once |
+| a window with text that outlives its scene (map, battle, map) | is drawn. The original uses memory that is no longer its own and can crash |
+| commands that interrupt the map (loading, teleports, copies of events) thousands of times in a frame | end the game with a message. The stack of the original gets full |
+| more than 64 hooks of a battle inside of each other: an event of a hook causes a hook, and so on | end the game with a message. In the original it is the stack that gets full, after some hundred of them. Hooks that cause themselves again never end in both |
+
+**Comparing.** `reference/patch_games.py` and the set `patches` of `reference/scenarios.py`. The original
+crashes or never ends with many wrong parameters; the list is in the docstring of `patch_games.py`,
+and its kind `deadly` plays them with the port alone. `reference/mixed_games.py` has games with several
+patches, fonts, languages and the debug menu together.
+
+## 17. Fonts of a game
+
+A game can bring fonts, `Font/Font` and `Font/Font2`, and pictures with texts can name others.
+`engine::file_font` chooses the files (`load`, `reset`) and draws glyphs of any size and color;
+`engine::font::Font` uses it and falls back to the built-in font for what the file does not have.
+`fontfile/` reads the files. It replaces FreeType 2.15 and HarfBuzz and knows nothing of games.
+
+```text
+face::Face  -> sfnt (.ttf .ttc .otf .woff)  -> truetype: outlines, moved by the program of the font
+ (FTFont)                                      cff.rs: outlines of the crate skrifa
+                                               bitmaps.rs, color.rs: pictures and colored layers
+            -> fnt (.fnt .fon), bdf (.bdf)  -> pictures of fixed sizes
+raster, smooth: from an outline to a picture        shape: glyphs of a text (crate harfrust)
+```
+
+- Glyphs are black and white, as the original asks for them, so the hinting of a font decides each
+  pixel. Therefore the programs in TrueType fonts run here (`truetype/interpreter`).
+- `Font::new`, the built-in font alone, is for what the player has to be able to read: warnings, the
+  counter of pictures, the texts in the debug menu.
+- Texts with one color are not shaped and stand on the top of the line. That is how the original does it.
+- The numbers have 64 bits, like `long` of FreeType on 64-bit systems.
+- `harfrust` compares addresses of constants, so it has to be compiled in one unit (`codegen-units` in
+  `Cargo.toml`, also in that of the app). A test looks after it.
+
+**Different on purpose**
+
+| case | here |
+|---|---|
+| damaged CFF fonts | skrifa treats mistakes in another way: another picture, or no font |
+| accents of fonts with a mistake in GPOS or GSUB, Hebrew vowel points of Unifont | the tables are used as far as they can be read (6 of 980 fonts, 0.02 % of the texts) |
+| programs of glyphs that run for very long, pictures of more than 2^24 pixels | the glyph is missing. Without its colored layers if only these are too large |
+| PCF, Type 1, PFR and Mac fonts | are not read |
+| text pictures with more than three fonts, one of them chosen by the game before the language changed | the font that was not used for the longest time loses the built-in font for what it does not have. In the original it can be any that was not used for 50 ms (the order of a hash table) |
+
+**Comparing.** `reference/extra_games.py` makes games with fonts, tracker and GUS music, languages and the
+debug menu. The fonts for it are not in the repository; `--fonts` names their folder.
+
+## 18. Languages of a game
+
+A game can have translations in the folder `Language`, one folder for each language, with a `Meta.ini`
+(name, code, font), `.po` files, and any images, music, sounds and fonts of its own.
+
+- `setup` finds them: `env.languages`. `env.language` is the chosen one, `None` for that of the game.
+- `translation::select_language` changes it: for `--language` and the start (`scene::replace_with_title`)
+  and for the scene of languages (`scene_language`), which the start, the title, the settings and an event
+  can open. It reads the database and the map tree again and replaces their texts, clears the cache of
+  images and chooses the fonts.
+- `translation/po.rs` reads a `.po` file. A mistake in one ends the game with a message, as in the original.
+- `Database::each_text` finds the texts of the database by the tables of `lcf`, so no field can be
+  forgotten; `reference/check_lcf.py` compares them with the headers of the original.
+- `translation/commands.rs` replaces messages, choices, names and texts of pictures in the commands of
+  common events and battles at once, and of a map each time it is loaded (`map::setup_common`). Event
+  pages that already run go on with their old commands.
+- `GameFiles::language` is asked first for each file of the game, before the folder of the game itself.
+- `env.code_page()` says what depends on the language: the glyphs of the built-in font, the keyboard
+  for names. Texts of a translation are UTF-8, and a saved game notes that.
+
+**Different on purpose**
+
+| case | here |
+|---|---|
+| `--language` with a name in another case than the folder | finds the language. The original ends |
+| another language during a battle or a battle animation on the map | it goes on. The original uses memory that is no longer its own, and can end |
+| another language in an open shop | its messages change too. For the same reason those of the original can become any text |
+| the name of a file becomes one outside of the game, such as `../../file` | there is no such file. The original opens it |
+| texts that grow to more than 256 MB, because a short one stands for many long ones | the rest stays as it was |
+
+**Comparing.** `reference/extra_games.py --kind translations`, and `engine/tests/translations.rs` with random
+files and commands.

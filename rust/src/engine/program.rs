@@ -4,6 +4,7 @@ use super::actors::Actors;
 use super::config_file;
 use super::env::{FPS, SCREEN_SIZE};
 use super::game::Game;
+use super::global_save::{self, GlobalSave};
 use super::input::{self, Button};
 use super::map::Map;
 use super::scene::{self, SceneEntry, SceneKind, SceneRequest};
@@ -11,7 +12,10 @@ use super::scene_battle::{self, BattleArgs};
 use super::variables::Op;
 use super::view::list;
 use super::view::{self, message_overlay, quit_window};
-use super::{actors, output, party, player, system, transition};
+use super::{
+    actors, destiny, dynrpg, file_font, ineluki, output, party, player, runtime_patches, system,
+    transition,
+};
 use crate::lcf::{self, Item};
 use crate::setup::GameSetup;
 
@@ -33,9 +37,6 @@ pub struct StartOptions {
     pub fixed_time: Option<i64>,
     /// `--battle-test`: a battle in place of the title
     pub battle_test: Option<BattleTest>,
-    /// Scenes that are not ported yet are left at once, see `missing_scene`. Without this the
-    /// program ends there, so that it is noticed.
-    pub skip_missing_scenes: bool,
 }
 
 /// `Game_Battle::battle_test`
@@ -73,9 +74,6 @@ pub fn start(setup: GameSetup, options: StartOptions, seed: i32) -> Game {
 pub enum Frame {
     /// It counts, and there are more.
     Done,
-    /// It counts, but the scene that it entered is not ported: the last one.
-    /// `report.missing_scene` has the name.
-    MissingScene,
     /// `Output::Error`: the frame does not count, there are no more. `report.error` has the
     /// text.
     Error,
@@ -95,21 +93,24 @@ pub fn main_loop(game: &mut Game) -> Frame {
 /// One frame without its picture. The app draws only the last of several frames.
 pub fn next_frame(game: &mut Game) -> Frame {
     game.time = game.time.wrapping_add(1);
+    if game.start.fixed_time.is_some() {
+        dynrpg::next_frame(game);
+    }
     game.images.next_frame();
     update_input(game);
     scene::main_function(game);
+    file_font::tell_error(game);
     if game.report.error.is_some() {
         return Frame::Error;
     }
     message_overlay::update(game);
-    if game.report.missing_scene.is_some() {
-        return Frame::MissingScene;
-    }
+    scene::end_covered_battle(game);
     if !game.transition.is_active() && game.scenes.current() == SceneKind::Null {
         // `Player::Exit`
         if game.player_settings.settings_autosave {
             config_file::save(game, true);
         }
+        global_save::save(game, true);
         return Frame::Over;
     }
     Frame::Done
@@ -118,13 +119,21 @@ pub fn next_frame(game: &mut Game) -> Frame {
 /// `UpdateInput`, before each frame. For a picture without any frame the app calls it itself.
 pub fn update_input(game: &mut Game) {
     if game.objects_ready {
-        game.reset_flag |= game.quit_time_left <= 0;
+        game.reset_flag |= game.quit_time_left <= 0.0;
     }
     if game.input.is_triggered(Button::ShowLog) {
         message_overlay::toggle_all(game);
     }
     if game.input.is_triggered(Button::ToggleFps) {
         game.player_settings.video.toggle_fps();
+    }
+}
+
+/// `IncFrame`
+pub fn inc_frame(game: &mut Game) {
+    game.frames = game.frames.wrapping_add(1);
+    if game.objects_ready {
+        game.system.inc_frame_counter();
     }
 }
 
@@ -143,10 +152,7 @@ pub fn update(game: &mut Game, mut update_scene: bool) {
     }
 
     if update_scene {
-        game.frames = game.frames.wrapping_add(1);
-        if game.objects_ready {
-            game.system.inc_frame_counter();
-        }
+        inc_frame(game);
     }
     input::update(game);
     // Not with the other keys of `next_frame`: the first frame of a scene has no input, and
@@ -161,6 +167,10 @@ pub fn update(game: &mut Game, mut update_scene: bool) {
         entry.delay_frames = (entry.delay_frames - 1).max(0);
     }
     if update_scene {
+        if game.objects_ready {
+            ineluki::update(game);
+            dynrpg::on_frame(game);
+        }
         scene::update(game);
     }
 }
@@ -176,25 +186,25 @@ fn update_quit(game: &mut Game) {
         game.quit_time_left = quit_time(game);
         quit_window::update(game, None);
     } else {
-        game.quit_time_left = (game.quit_time_left - 1).max(0);
+        if game.quit_time_left > 0.0 {
+            game.quit_time_left -= game.system.options.frame_length();
+        }
         quit_window::update(game, Some(game.quit_time_left));
     }
 }
 
-fn quit_time(game: &Game) -> i32 {
-    2 * FPS + i32::from(!game.env.debug_flag)
+fn quit_time(game: &Game) -> f64 {
+    f64::from(2 * FPS + i32::from(!game.env.debug_flag))
 }
 
 /// `Player::ResetGameObjects`: everything as before a new game. Limits that came from
 /// `RPG_RT.exe` are lost then, as in the original.
 pub fn reset_game_objects(game: &mut Game) {
+    global_save::save(game, true);
     init_game_objects(game);
+    game.resets_clock = true;
     system::reload_system_graphic(game);
-    // `RuntimePatches::OnResetGameObjects`. The rest of this patch comes in M6
-    if game.env.config.patch_powermode != 0 {
-        game.env.config.new_game = true;
-        set_has_savegame(game);
-    }
+    runtime_patches::on_reset_game_objects(game);
 }
 
 /// A variable of the patch PowerMode2003 tells whether there is a saved game.
@@ -226,6 +236,14 @@ pub(super) fn init_game_objects(game: &mut Game) {
     game.targets = Default::default();
     game.party = Default::default();
     game.player = Default::default();
+    game.global_save = GlobalSave {
+        // It still is after `reset_game_objects` if it could not be saved
+        is_open: game.global_save.is_open,
+        ..GlobalSave::new(super::game::new_variables(&game.env))
+    };
+    game.dynrpg = Default::default();
+    game.ineluki = Default::default();
+    game.destiny = Default::default();
     game.quit_time_left = quit_time(game);
     view::reset_game_objects(game);
 }
@@ -245,7 +263,13 @@ pub fn create_game_objects(game: &mut Game) {
         game.error(format_args!("Variables: Invalid var range: [{min}, {max}]"));
     }
     game.objects_ready = true;
-    // M6: what the KeyPatch (`autorun.script`) and the Destiny patch do at the start
+    file_font::load(game);
+    if game.env.is_patch_key_patch() {
+        ineluki::autorun(game);
+    }
+    if game.env.is_patch_destiny() {
+        destiny::load(game);
+    }
 }
 
 /// `Player::SetupNewGame` and `OnMapFileReady`
@@ -255,6 +279,7 @@ pub fn setup_new_game(game: &mut Game) {
     game.scenes.restart_title = true;
     game.system.data.atb_mode = game.env.db.battlecommands.easyrpg_default_atb_mode;
     party::setup_new_game(game);
+    dynrpg::on_new_game(game);
 
     let start = &game.env.tree.start;
     let map_id = game.start.start_map_id.unwrap_or(start.party_map_id);

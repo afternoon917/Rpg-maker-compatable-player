@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::fmt;
+use std::rc::Rc;
 
 use super::output;
 use super::rand::Rand;
@@ -12,7 +13,7 @@ use super::rand::Rand;
 /// Called with the id and the new value before a variable is written: `false`
 /// keeps the old value. Not called by operations that copy or reorder variables
 /// (sort, shuffle, swap, reverse, dereference).
-pub type WriteHook = fn(&mut Variables, i32, i32) -> bool;
+pub type WriteHook = Rc<dyn Fn(&mut Variables, i32, i32) -> bool>;
 
 /// How the old value and the operand become the new value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -512,13 +513,20 @@ impl Variables {
     #[inline]
     fn write(&mut self, index: usize, value: i32) {
         let value = clamp(value, self.min, self.max);
-        if let Some(hook) = self.hook
-            && !hook(self, index as i32 + 1, value)
-        {
+        if self.hook.is_some() && !self.ask_hook(index, value) {
             return;
         }
         if let Some(old) = self.values.get_mut(index) {
             *old = value;
+        }
+    }
+
+    /// Most games have no hook, so this is not a part of [`write`](Self::write), which is made fast.
+    #[cold]
+    fn ask_hook(&mut self, index: usize, value: i32) -> bool {
+        match self.hook.clone() {
+            Some(hook) => hook(self, index as i32 + 1, value),
+            None => true,
         }
     }
 
@@ -695,12 +703,12 @@ mod tests {
     #[test]
     fn hook_can_refuse_and_change_variables() {
         let mut v = unlimited(&[]);
-        v.set_write_hook(Some(|v, id, value| {
+        v.set_write_hook(Some(Rc::new(|v, id, value| {
             let hook = v.set_write_hook(None);
             v.op(id + 10, Op::Set, value);
             v.set_write_hook(hook);
             value != 2
-        }));
+        })));
         v.enumerate_range(1, 3, 1);
         assert_eq!(v.data(), [1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3]);
     }

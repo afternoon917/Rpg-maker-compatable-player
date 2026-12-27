@@ -57,6 +57,10 @@ impl WindowShopBuy {
                 continue;
             };
             let rect = self.list.item_rect(&self.window, index);
+            // What a font that is higher than a row drew into this one goes away
+            if let Some(contents) = &mut self.window.contents {
+                contents.clear_rect(&rect);
+            }
             let color = item_color(Self::is_enabled(game, item_id));
             let at = (rect.x, rect.y);
             (self.window).draw_text(game, at, color, &item.name, Align::Left);

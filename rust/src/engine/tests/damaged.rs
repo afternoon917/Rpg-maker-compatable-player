@@ -1,8 +1,9 @@
 //! Game data that no editor writes. The original often ends for it; here nothing may panic,
 //! hang or take much memory.
 
-use super::super::actors::Actors;
-use super::super::{map, passability};
+use super::super::actors::{self, Actors};
+use super::super::vehicle::VehicleType;
+use super::super::{map, passability, pathfinder};
 use super::state::party_database;
 use super::*;
 use crate::lcf;
@@ -440,13 +441,12 @@ fn touched_event_with_a_trigger_beyond_the_known_ones() {
 /// A saved game in which an actor has a class that is not in the database any more
 #[test]
 fn saved_actor_with_a_missing_class() {
-    let game = game_with(party_database(2003), map_with(Vec::new()));
-    let mut actors = Actors::new(&game.env);
-    let mut data = actors.save_data();
+    let mut game = game_with(party_database(2003), map_with(Vec::new()));
+    let mut data = Actors::new(&game.env).save_data();
     data[0].class_id = 60;
     data[0].equipped = vec![1, 0, 0, 0, 0];
-    actors.set_save_data(&game.env, data);
-    let actor = &actors.get(1).unwrap().data;
+    actors::set_save_data(&mut game, data);
+    let actor = &game.actors.get(1).unwrap().data;
     assert_eq!((actor.class_id, actor.equipped[0]), (0, 0));
 }
 
@@ -468,4 +468,75 @@ fn warning_while_the_actors_are_made() {
         ..Case::new("warning-once", &database, vec![map_with(Vec::new())])
     };
     compare_with_original(&case);
+}
+
+/// Counters of a saved game at the ends of their range. In the original they go on at the other
+/// end.
+#[test]
+fn counters_at_their_ends() {
+    for value in [i32::MIN, i32::MIN + 1, i32::MAX - 1, i32::MAX] {
+        let kinds = [
+            EventPage::MOVE_TYPE_RANDOM,
+            EventPage::MOVE_TYPE_VERTICAL,
+            EventPage::MOVE_TYPE_TOWARD,
+            EventPage::MOVE_TYPE_CUSTOM,
+        ];
+        let events = (1..).zip(kinds).map(|(id, move_type)| {
+            let mut event = event(id, id, 0, EventPage::TRIGGER_ACTION, Vec::new());
+            let page = &mut event.pages[0];
+            page.move_type = move_type;
+            page.animation_type = EventPage::ANIM_TYPE_SPIN * (id & 1);
+            page.move_route.repeat = true;
+            page.move_route.move_commands = [
+                MoveCommand::INCREASE_TRANSP,
+                MoveCommand::DECREASE_TRANSP,
+                MoveCommand::MOVE_UP,
+            ]
+            .map(move_command)
+            .to_vec();
+            event
+        });
+        let mut game = game(events.collect());
+        let vehicles = [VehicleType::Boat, VehicleType::Ship, VehicleType::Airship];
+        for which in vehicles {
+            let vehicle = &mut game.vehicle_mut(which).data;
+            (vehicle.base.map_id, vehicle.base.flying) = (1, true);
+        }
+        game.party.data.steps = value;
+        let events = (0..game.map.events.len()).map(CharId::Event);
+        for id in events.chain(vehicles.map(CharId::Vehicle)) {
+            let character = game.character_mut(id);
+            character.stop_count = value;
+            character.anim_count = value;
+            character.max_stop_count = value;
+            character.transparency = value;
+            character.easyrpg_move_failure_count = value;
+        }
+        for _ in 0..100 {
+            update_map_with(&mut game, &[Button::Down]);
+        }
+    }
+}
+
+/// A command can put a copy of an event anywhere
+#[test]
+fn way_from_the_end_of_all_numbers() {
+    for place in [i32::MIN, i32::MAX] {
+        let nobody = event(1, place, place, EventPage::TRIGGER_ACTION, Vec::new());
+        let mut game = game(vec![nobody]);
+        let search = pathfinder::Search {
+            destination: (5, 5),
+            steps_max: -1,
+            search_max: 1000,
+            allow_diagonal: true,
+            debug_print: true,
+            skip_when_failed: false,
+            ignored_events: Vec::new(),
+            frequency: 3,
+        };
+        pathfinder::calculate_move_route(&mut game, CharId::Event(0), &search);
+        for _ in 0..50 {
+            update_map(&mut game);
+        }
+    }
 }

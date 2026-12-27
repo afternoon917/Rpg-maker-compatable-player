@@ -72,6 +72,10 @@ pub mod window_teleport;
 
 #[cfg(test)]
 mod battle_tests;
+pub mod window_debug_picture;
+pub mod window_interpreter;
+pub mod window_stringview;
+pub mod window_varlist;
 
 use std::collections::BTreeMap;
 
@@ -87,6 +91,7 @@ use self::weather::Weather;
 use self::window::Window;
 use self::window_help::WindowHelp;
 use super::battle;
+use super::dynrpg;
 use super::game::Game;
 use super::scene::SceneKind;
 use crate::gfx::bitmap::Bitmap;
@@ -152,6 +157,7 @@ pub fn reset_game_objects(game: &mut Game) {
     view.battle_animation = None;
     view.pictures.clear();
     view.quit_window = None;
+    view.list.remove_all(|id| matches!(id, Id::DynRpg { .. }));
 }
 
 /// Before the first scene
@@ -227,6 +233,7 @@ impl View {
                 let picture = self.pictures.get(&id)?;
                 (picture.z, picture.sprite.visible)
             }
+            Id::DynRpg { plugin, id } => dynrpg::place(game, plugin, id)?,
 
             Id::Logo => (self.logo.as_ref()).map(|logo| (0, logo.visible))?,
             Id::Sprite(index) => {
@@ -294,7 +301,10 @@ impl View {
             }
             Id::BattleAnimation => {
                 if let Some(animation) = &mut self.battle_animation {
-                    let map_offset = self.map.as_ref().map(SpritesetMap::render_offset);
+                    // Sic: not in the picture of the map that fades out for another scene
+                    let is_on_map = game.scenes.current() == SceneKind::Map;
+                    let map = self.map.as_ref().filter(|_| is_on_map);
+                    let map_offset = map.map(SpritesetMap::render_offset);
                     animation.draw(game, map_offset.unwrap_or_default(), dst);
                 }
             }
@@ -303,6 +313,7 @@ impl View {
                     picture.draw(game, dst);
                 }
             }
+            Id::DynRpg { plugin, id } => dynrpg::draw(game, &self.pictures, plugin, id, dst),
             Id::Logo => {
                 if let Some(logo) = &mut self.logo {
                     logo.draw(game, dst);
@@ -356,7 +367,10 @@ impl View {
                     dst.clear();
                 }
             }
-            _ => dst.fill(game.system.background_color),
+            _ => {
+                dst.fill(game.system.background_color);
+                dynrpg::on_system_background_drawn(game, dst);
+            }
         }
     }
 }

@@ -285,6 +285,7 @@ fn draw_mosaic(dst: &mut Bitmap, screen: &Bitmap, size: i32, offset: i32) {
         let square = (place as i32 + offset + half) / size;
         (square * size - half).clamp(0, length as i32 - 1) as usize
     };
+    let source_columns: Vec<_> = (0..width).map(|column| source(column, width)).collect();
     let mut last_row = None;
     for row in 0..height {
         let source_row = source(row, height);
@@ -296,13 +297,8 @@ fn draw_mosaic(dst: &mut Bitmap, screen: &Bitmap, size: i32, offset: i32) {
         last_row = Some(source_row);
         let from = &screen.pixels()[source_row * screen.width() as usize..][..width];
         let to = &mut dst.pixels_mut()[start..][..width];
-        let mut column = 0;
-        while column < width {
-            // Up to where the next square begins
-            let count = size - (column as i32 + offset + half) % size;
-            let end = (column + count as usize).min(width);
-            to[column..end].fill(from[source(column, width)]);
-            column = end;
+        for (to, &column) in to.iter_mut().zip(&source_columns) {
+            *to = from[column];
         }
     }
 }

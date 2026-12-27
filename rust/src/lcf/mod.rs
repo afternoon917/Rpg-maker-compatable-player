@@ -12,9 +12,9 @@ mod xml;
 
 use crate::text::Encoding;
 pub use generated::*;
-use reader::Reader;
-use record::{Value, write_fields};
-use writer::Writer;
+pub(crate) use reader::Reader;
+use record::{Record, Value, each_text, write_fields};
+pub(crate) use writer::Writer;
 use xml::XmlWriter;
 
 /// The program that a file is for.
@@ -171,6 +171,19 @@ impl Database {
     /// The same XML as `lcf2xml` prints.
     pub fn to_xml(&self) -> String {
         to_xml("LDB", self, self.engine())
+    }
+
+    /// Gives `act` each text for the player in the entries of all lists, in the terms and in the
+    /// system, with the name of the list and of the field: "actors" and "name". Texts in the
+    /// structures of an entry are left out, among them the commands of events.
+    pub fn each_text(&mut self, act: &mut dyn FnMut(&'static str, &'static str, &mut String)) {
+        // Some lists have a second code that stands for nothing, see `EMPTY`
+        let lists = self.fields().iter().filter(|field| !field.is_empty());
+        for list in lists {
+            self.field_mut(list.code).each_record(&mut |entry| {
+                each_text(entry, &mut |field, text| act(list.name, field, text));
+            });
+        }
     }
 
     /// To be called before a changed database is written.

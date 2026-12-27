@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use crate::engine::env::FPS;
 
-/// Time of one frame of the game
-const STEP: Duration = Duration::from_nanos(1_000_000_000 / FPS as u64);
 /// What is made up for in one picture. After a longer break the game goes on where it was.
 const MAX_ACCUMULATED: Duration = Duration::from_millis(200);
 /// Damping of the measured pictures in a second
@@ -16,6 +14,8 @@ const FPS_SMOOTH: f32 = 2.0 / 121.0;
 pub struct Clock {
     frame_time: Duration,
     accumulator: Duration,
+    /// Frames of the game in a second. The Maniac patch can change it.
+    target_fps: u32,
     /// 1 or that of the fast forward keys
     speed: u32,
     fps: f32,
@@ -26,6 +26,7 @@ impl Clock {
     pub fn new(now: Duration) -> Self {
         Self {
             frame_time: now,
+            target_fps: FPS as u32,
             speed: 1,
             ..Self::default()
         }
@@ -53,9 +54,10 @@ impl Clock {
 
     /// `NextGameTimeStep`: whether one more frame is due in this picture
     pub fn next_step(&mut self) -> bool {
-        let is_due = self.accumulator >= STEP;
+        let step = Duration::from_nanos(1_000_000_000 / u64::from(self.target_fps.max(1)));
+        let is_due = self.accumulator >= step;
         if is_due {
-            self.accumulator -= STEP;
+            self.accumulator -= step;
         }
         is_due
     }
@@ -71,6 +73,14 @@ impl Clock {
 
     pub fn set_speed(&mut self, speed: u32) {
         self.speed = speed;
+    }
+
+    pub fn target_fps(&self) -> u32 {
+        self.target_fps
+    }
+
+    pub fn set_target_fps(&mut self, fps: u32) {
+        self.target_fps = fps;
     }
 
     /// Pictures in a second
@@ -131,5 +141,14 @@ mod tests {
         );
         let later = Duration::from_secs(10);
         assert_eq!(steps(&mut clock, later, 60, 1), [36]);
+    }
+
+    #[test]
+    fn a_game_with_another_speed() {
+        let mut clock = Clock::new(Duration::ZERO);
+        clock.set_target_fps(90);
+        let steps = steps(&mut clock, Duration::ZERO, 60, 60);
+        assert_eq!(steps.iter().sum::<usize>(), 90);
+        assert!(steps.iter().all(|&count| count <= 2));
     }
 }

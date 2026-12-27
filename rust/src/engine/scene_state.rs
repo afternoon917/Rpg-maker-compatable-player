@@ -7,6 +7,7 @@ use super::scene::{self, SceneKind, SceneRequest};
 use super::scene_actortarget::SceneActorTarget;
 use super::scene_battle_2k::SceneBattle2k;
 use super::scene_battle_2k3::SceneBattle2k3;
+use super::scene_debug::SceneDebug;
 use super::scene_end::SceneEnd;
 use super::scene_equip::SceneEquip;
 use super::scene_gameover::SceneGameover;
@@ -106,17 +107,15 @@ scene_state! {
     Name(SceneName),
     Gameover(SceneGameover),
     Settings(SceneSettings),
+    Debug(SceneDebug),
 }
 
 impl SceneState {
-    /// `Start` with what the scene is told. `None` for scenes that keep their state elsewhere
-    /// or are not ported.
+    /// `Start` with what the scene is told. `None` for scenes that keep their state elsewhere,
+    /// and for a battle that has ended already.
     pub fn start(game: &mut Game, told: SceneRequest) -> Option<Self> {
-        if !told.kind().is_ported() {
-            return None;
-        }
         Some(match told {
-            SceneRequest::Battle(args) if game.env.has_rpg2k_battle_system() => {
+            SceneRequest::Battle(args) if game.battle.is_scene_of_2000 => {
                 Self::Battle2k(SceneBattle2k::start(game, args)?)
             }
             SceneRequest::Battle(args) => Self::Battle2k3(SceneBattle2k3::start(game, args)?),
@@ -146,10 +145,8 @@ impl SceneState {
             } => Self::Name(SceneName::start(game, actor_id, charset, use_default_name)),
             SceneRequest::Gameover => Self::Gameover(SceneGameover::start(game)),
             SceneRequest::Settings => Self::Settings(SceneSettings::start(game)),
-            SceneRequest::Null
-            | SceneRequest::Logo
-            | SceneRequest::Map { .. }
-            | SceneRequest::Debug => return None,
+            SceneRequest::Debug => Self::Debug(SceneDebug::start(game)),
+            SceneRequest::Null | SceneRequest::Logo | SceneRequest::Map { .. } => return None,
         })
     }
 }

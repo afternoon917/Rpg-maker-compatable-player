@@ -182,6 +182,24 @@ pub fn set_save_data(game: &mut Game, save: SaveScreen) {
     game.screen.data = save;
 }
 
+/// `UpdateUnderlyingEventReferences`: the list of events was changed. An animation goes on at its
+/// target, or ends if that is gone. An animation at the event 10005 always ends: the number means
+/// "this event" here.
+pub fn update_target_of_animation(game: &mut Game) {
+    if !game.screen.is_battle_animation_waiting() {
+        return;
+    }
+    let target_id = game.screen.data.battleanim_target;
+    match character::get(game, target_id, target_id) {
+        Some(target) => {
+            if let Some(animation) = &mut game.screen.animation {
+                animation.set_target(target);
+            }
+        }
+        None => cancel_battle_animation(game),
+    }
+}
+
 /// `InitGraphics`, at the start of a map scene
 pub fn init_graphics(game: &mut Game) {
     game.view.weather = Some(Weather::new(&game.env));

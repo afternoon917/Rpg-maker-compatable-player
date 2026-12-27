@@ -50,6 +50,27 @@ pub fn canonical(path: &str) -> String {
     result
 }
 
+/// A path for a file below a folder, from a name that a game can choose freely: without anything
+/// that would lead out of the folder, and whether it tried to.
+pub fn below(path: &str) -> (String, bool) {
+    let path = path.split('\0').next().unwrap_or_default();
+    let mut parts = Vec::new();
+    let mut has_left = false;
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => has_left |= parts.pop().is_none(),
+            _ => parts.push(part),
+        }
+    }
+    (parts.join("/"), has_left)
+}
+
+/// Whether a path below a folder leads out of it, also when something stands behind a NUL
+pub fn leaves(path: &str) -> bool {
+    below(&path.replace('\0', "")).1
+}
+
 /// All folders on the way to a path and the path itself (`SplitPathPrefixes`):
 /// "/a", "/a/b" and "/a/b/c" for "/a/b/c".
 pub fn prefixes(path: &str) -> Vec<String> {
@@ -114,6 +135,20 @@ mod tests {
         assert_eq!(join("/", "a"), "/a");
         assert_eq!(join("", "a"), "a");
         assert_eq!(join("a", ""), "a");
+    }
+
+    #[test]
+    fn below_never_leaves_the_folder() {
+        let inside = |path: &str| (path.to_owned(), false);
+        let outside = |path: &str| (path.to_owned(), true);
+        assert_eq!(below("Text/a/b.txt"), inside("Text/a/b.txt"));
+        assert_eq!(below("Text/../Other\\x"), inside("Other/x"));
+        assert_eq!(below("Text/../../..\\..//x"), outside("x"));
+        assert_eq!(below("/etc/x"), inside("etc/x"));
+        assert_eq!(below("Text/../../x://../../y"), outside("y"));
+        assert_eq!(below("Text/a\0/../b"), inside("Text/a"));
+        assert_eq!(below(".."), outside(""));
+        assert!(leaves("Text/a\0/../../../b") && !leaves("Text/a\0/../../b"));
     }
 
     #[test]

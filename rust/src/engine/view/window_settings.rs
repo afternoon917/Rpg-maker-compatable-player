@@ -11,9 +11,9 @@ use crate::engine::input::Button;
 use crate::engine::player_settings::{
     Choice, LanguageAtStart, PlayerSettings, Resolution, Scaling, ShowFps, StartupLogos, Ui,
 };
-use crate::engine::screenshot;
 use crate::engine::text_draw::{self, Align};
 use crate::engine::window_selectable::Selectable;
+use crate::engine::{save, screenshot};
 
 /// `Window_Settings::UiMode`: what the scene shows
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +59,7 @@ pub enum Setting {
     MusicVolume,
     SoundVolume,
     FluidSynth,
+    WildMidi,
     StartupLogos,
     SettingsAutosave,
     SettingsInTitle,
@@ -319,6 +320,7 @@ fn change(settings: &mut PlayerSettings, setting: Setting, value: i32) {
         S::MusicVolume => settings.audio.music_volume = value,
         S::SoundVolume => settings.audio.sound_volume = value,
         S::FluidSynth => flip(&mut settings.audio.fluidsynth),
+        S::WildMidi => flip(&mut settings.audio.wildmidi),
         S::StartupLogos => choose(&mut settings.startup_logos, value),
         S::SettingsAutosave => flip(&mut settings.settings_autosave),
         S::SettingsInTitle => flip(&mut settings.settings_in_title),
@@ -508,13 +510,27 @@ impl Page {
         let on = settings.fluidsynth;
         let option = self.toggle("FluidSynth (SF2)", help, Setting::FluidSynth, on);
         option.help2 = status;
+        let mut is_used = false;
         if !is_working {
             option.text.push_str(" [Not working]");
             option.color = system_color::KNOCKOUT;
         } else if on {
             option.text.push_str(" [In use]");
+            is_used = true;
         }
-        let name = match is_working && on {
+        let (is_working, status) = game.audio.soundfonts.check_wildmidi(&game.files);
+        let help = "Play MIDI using GUS patches";
+        let on = game.player_settings.audio.wildmidi;
+        let option = self.toggle("WildMidi (GUS)", help, Setting::WildMidi, on);
+        option.help2 = status;
+        if !is_working {
+            option.text.push_str(" [Not working]");
+            option.color = system_color::KNOCKOUT;
+        } else if on && !is_used {
+            option.text.push_str(" [In use]");
+            is_used = true;
+        }
+        let name = match is_used {
             true => "FmMidi",
             false => "FmMidi [In use]",
         };
@@ -527,6 +543,7 @@ impl Page {
 
     fn engine(&mut self, game: &mut Game) {
         let (width, height) = (game.env.screen_width, game.env.screen_height);
+        let now = save::now(game);
         let settings = &mut game.player_settings;
         // Neither platform can choose fonts, and from now on the file has none
         settings.hides_fonts = true;
@@ -604,7 +621,7 @@ impl Page {
             Setting::ScreenshotTimestamp,
             has_time,
         );
-        option.help2 = sample_name(false, has_time);
+        option.help2 = sample_name(now, false, has_time);
         let automatic = settings.automatic_screenshots;
         let option = self.toggle(
             "Automatic screenshots",
@@ -613,7 +630,7 @@ impl Page {
             automatic,
         );
         if automatic {
-            option.help2 = sample_name(true, has_time);
+            option.help2 = sample_name(now, true, has_time);
         }
         let about = (
             "Screenshot interval",
@@ -656,10 +673,59 @@ impl Page {
                     "MIT/Apache-2.0",
                 ),
                 (
+                    "zlib (in Rust)",
+                    "Implements deflate used in ZIP archives and PNG images",
+                    "zlib",
+                ),
+                ("Pixman (in Rust)", "Pixel-manipulation library", "MIT"),
+                ("ICU (in Rust)", "Unicode library", "ICU"),
+                (
                     "unicode-normalization",
                     "Composes Unicode characters",
                     "MIT/Apache-2.0",
                 ),
+                (
+                    "FreeType (in Rust)",
+                    "Font parsing and rasterization library",
+                    "FreeType",
+                ),
+                ("skrifa", "Outlines of OpenType fonts", "MIT/Apache-2.0"),
+                ("HarfRust", "Text shaping engine", "MIT"),
+                (
+                    "FmMidi (in Rust)",
+                    "MIDI file parser and Yamaha YM2608 FM synthesizer",
+                    "BSD",
+                ),
+                (
+                    "FluidSynth (in Rust)",
+                    "MIDI synthesizer supporting SoundFont 2",
+                    "LGPLv2.1+",
+                ),
+                ("WildMidi (in Rust)", "MIDI synthesizer", "LGPLv3+"),
+                (
+                    "xmp-lite (in Rust)",
+                    "Module (MOD, S3M, XM and IT) synthesizer",
+                    "MIT",
+                ),
+                (
+                    "mpg123 (in Rust)",
+                    "Decodes MPEG Audio Layer 1, 2 and 3",
+                    "LGPLv2.1",
+                ),
+                (
+                    "ogg, vorbis, opus (in Rust)",
+                    "Decode the free audio codecs of Xiph.Org",
+                    "BSD",
+                ),
+                ("kodecs-opus", "Decodes the free OPUS audio codec", "BSD"),
+                ("speexdsp (in Rust)", "Audio resampler", "BSD"),
+                (
+                    "dr_wav (in Rust)",
+                    "Decodes sampled audio data (WAV)",
+                    "MIT-0",
+                ),
+                ("lhasa (in Rust)", "For parsing LHA (.lzh) archives", "ISC"),
+                ("nlohmann_json (in Rust)", "Processing of JSON files", "MIT"),
             ]);
         } else {
             list.extend([
@@ -674,6 +740,12 @@ impl Page {
                 ("expat", "XML parser", "MIT"),
                 ("ICU", "Unicode library", "ICU"),
                 (
+                    "Freetype",
+                    "Font parsing and rasterization library",
+                    "Freetype",
+                ),
+                ("Harfbuzz", "Text shaping engine", "MIT"),
+                (
                     "FmMidi",
                     "MIDI file parser and Yamaha YM2608 FM synthesizer",
                     "BSD",
@@ -682,10 +754,16 @@ impl Page {
                 ("ogg", "Ogg container format library", "BSD"),
                 ("vorbis", "Decodes the free Ogg Vorbis audio codec", "BSD"),
                 ("opus", "Decodes the free OPUS audio codec", "BSD"),
+                ("WildMidi", "MIDI synthesizer", "LGPLv3+"),
                 (
                     "FluidSynth",
                     "MIDI synthesizer supporting SoundFont 2",
                     "LGPLv2.1+",
+                ),
+                (
+                    "xmp-lite",
+                    "Module (MOD, S3M, XM and IT) synthesizer",
+                    "MIT",
                 ),
                 ("speexdsp", "Audio resampler", "BSD"),
                 ("dr_wav", "Decodes sampled audio data (WAV)", "MIT-0"),
@@ -908,8 +986,8 @@ const BUTTON_HELP: [&str; crate::engine::input::BUTTON_COUNT] = [
 ];
 
 /// The name that a screenshot of now would have (`GetScreenshotName`), with the time in UTC.
-fn sample_name(is_automatic: bool, has_time: bool) -> String {
-    let name = screenshot::sample_name(is_automatic, has_time);
+fn sample_name(now: i64, is_automatic: bool, has_time: bool) -> String {
+    let name = screenshot::sample_name(now, is_automatic, has_time);
     format!("Sample name: {name}")
 }
 

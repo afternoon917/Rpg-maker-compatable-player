@@ -53,6 +53,26 @@ pub fn place_picture(
     rect
 }
 
+/// `ProcessMouseMotionEvent`: a place in the window as pixels of the picture, which is shown in
+/// `place`. Next to the picture the numbers are too small or too large. `None` as long as
+/// nothing was shown.
+pub fn position_in_picture(
+    window: (f32, f32),
+    place: Rect,
+    picture: (i32, i32),
+) -> Option<(i32, i32)> {
+    if place.width == 0 || place.height == 0 {
+        return None;
+    }
+    let part = |at: f32, start: i32, size: i32, pixels: i32| {
+        ((at - start as f32) * pixels as f32 / size as f32) as i32
+    };
+    Some((
+        part(window.0, place.x, place.width, picture.0),
+        part(window.1, place.y, place.height, picture.1),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,6 +97,20 @@ mod tests {
             false,
         );
         assert_eq!(rect.y, 795);
+    }
+
+    #[test]
+    fn touches_become_pixels() {
+        let at = |x, y| position_in_picture((x, y), Rect::new(480, 0, 1440, 1080), (320, 240));
+        assert_eq!(at(480.0, 0.0), Some((0, 0)));
+        assert_eq!(at(484.4, 4.5), Some((0, 1)));
+        assert_eq!(at(1919.0, 1079.0), Some((319, 239)));
+        // Beside the picture; what is less than a pixel away is 0
+        assert_eq!(at(0.0, 540.0), Some((-106, 120)));
+        assert_eq!(at(476.0, 0.0), Some((0, 0)));
+        assert_eq!(at(2399.0, 0.0), Some((426, 0)));
+        let nothing = Rect::new(0, 0, 0, 0);
+        assert_eq!(position_in_picture((5.0, 5.0), nothing, (320, 240)), None);
     }
 
     #[test]

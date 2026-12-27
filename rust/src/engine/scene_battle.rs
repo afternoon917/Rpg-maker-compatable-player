@@ -17,6 +17,7 @@ use super::battler::{self, BattlerId, Side, Weapon};
 use super::enemy_ai::{self, EnemyAi};
 use super::game::{Game, InterpreterId};
 use super::input::Button;
+use super::interpreter::commands_maniac_battle::{self, Hook};
 use super::interpreter::{self, BranchTarget, commands_scene};
 use super::pending_message::PendingMessage;
 use super::scene::{self, SceneKind, SceneRequest};
@@ -29,7 +30,9 @@ use super::view::window_command::WindowCommand;
 use super::view::window_help::WindowHelp;
 use super::view::window_item::{Filter, WindowItem};
 use super::view::window_skill::WindowSkill;
-use super::{actors, map, message, output, party, pictures, screen, terms, window_message};
+use super::{
+    actors, map, message, output, party, pictures, runtime_patches, screen, terms, window_message,
+};
 use crate::lcf::{self, BattleCommand, Item, Skill, State as BattlerState};
 
 /// `option_command_mov` and `option_command_time`: how far and how many frames the windows with
@@ -105,6 +108,7 @@ pub fn create(game: &mut Game, args: BattleArgs) -> SceneRequest {
     battle.condition = args.condition;
     battle.formation = args.formation;
     battle.allow_escape = args.allow_escape;
+    battle.is_scene_of_2000 = game.env.has_rpg2k_battle_system();
     SceneRequest::Battle(args)
 }
 
@@ -364,6 +368,24 @@ impl Base {
         (options, command)
     }
 
+    /// `CreateOptions` for an event that has changed them. The original does it in the middle of
+    /// the command, so this has to be called behind everything that can run events.
+    pub fn renew_options(&mut self, game: &mut Game) {
+        if std::mem::take(&mut game.battle.options_changed) {
+            (self.battle_options, self.options_window) = Self::create_options(game);
+            game.view.list.add(Id::Window(0));
+        }
+    }
+
+    /// `ManiacProcessSubEvents`: true while the event of a hook runs. It does not hold up the end
+    /// of a battle.
+    pub fn process_sub_events(&mut self, game: &mut Game) -> bool {
+        let is_ending = matches!(self.state, State::Victory | State::Defeat);
+        let is_running = !is_ending && commands_maniac_battle::process_sub_events(game);
+        self.renew_options(game);
+        is_running
+    }
+
     /// `InitEscapeChance`
     pub fn init_escape_chance(&mut self, game: &Game) {
         let enemies = f64::from(battle::average_agility(game, Side::Enemies));
@@ -447,7 +469,12 @@ impl Base {
 
     /// `UpdateEvents`: false if an event has ended the battle.
     pub fn update_events(&mut self, game: &mut Game) -> bool {
+        // A window can have changed a variable since the last frame, and the interpreter does it
+        // when it stops to wait for a key
+        runtime_patches::update_scaling(game);
         interpreter::update(game, InterpreterId::Battle, true);
+        runtime_patches::update_scaling(game);
+        self.renew_options(game);
         self.status_window.refresh(game);
         if game.battle.interpreter.force_flee_enabled && self.state != State::Escape {
             self.set_state(State::Escape);
@@ -750,13 +777,37 @@ impl Base {
 
     /// `ActionSelectedCallback`. Takes a random number for an action without a single target.
     pub fn action_selected(&mut self, game: &mut Game, battler: BattlerId) {
-        // The original tells somebody of the party to a patch
-        let action = game.battler_data(battler).algorithm.as_ref();
-        if let Some(action) = action
-            && action.original_single_target().is_none()
-            && let Some(side) = action.original_party_target()
-        {
-            battle::random_active_battler(game, side);
+        if let Some(action) = game.battler_data(battler).algorithm.as_ref() {
+            let (kind, id) = action.action_type_and_id();
+            let (single, party) = (
+                action.original_single_target(),
+                action.original_party_target(),
+            );
+            // 1 for one actor, 2 for all, 3 for one enemy and 4 for all. The original crashes
+            // without any target; that is 0 here.
+            let target = match (single, party) {
+                (Some(target), _) => 1 + 2 * i32::from(target.is_enemy()),
+                (None, Some(side)) => {
+                    battle::random_active_battler(game, side);
+                    2 + 2 * i32::from(side == Side::Enemies)
+                }
+                (None, None) => 0,
+            };
+            if game.env.is_patch_maniac() {
+                let index = single.map_or(0, |target| battler::party_index(game, target));
+                let values = [kind, id, target, index];
+                commands_maniac_battle::run_hook(game, Hook::Targetting, battler, &values);
+                self.renew_options(game);
+            }
+        }
+        if game.battler_data(battler).algorithm.is_none() {
+            let who = game.battler(battler);
+            output::warning(format_args!(
+                "ActionSelectedCallback: Invalid action for battler {} ({})",
+                who.id(),
+                who.name(&game.env)
+            ));
+            output::warning(format_args!("Please report a bug!"));
         }
         self.battle_actions.push_back(battler);
     }
@@ -962,6 +1013,7 @@ pub fn kill_all_enemies(game: &mut Game) {
     for enemy in battle::battlers(game, Side::Enemies) {
         let (mut battler, env) = game.battler_mut(enemy);
         battler.kill(env);
+        battle::run_state_hooks(game, enemy);
     }
 }
 
@@ -1002,10 +1054,11 @@ impl Spoils {
 
     /// Those who can still fight learn from it, and the message tells what.
     pub fn take(self, game: &mut Game, message: &mut PendingMessage) {
-        for actor_id in party_actors(game) {
+        for (index, actor_id) in (0..).zip(party_actors(game)) {
             if battler::exists(game, BattlerId::Actor(actor_id)) {
                 let old = game.actors.get(actor_id).map_or(0, |actor| actor.exp());
-                actors::change_exp(game, actor_id, old.wrapping_add(self.exp), Some(message));
+                let exp = old.wrapping_add(runtime_patches::exp_gain(game, index, self.exp));
+                actors::change_exp(game, actor_id, exp, Some(message));
             }
         }
         game.party.gain_gold(&game.env, self.money);

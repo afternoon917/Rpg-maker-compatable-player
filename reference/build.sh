@@ -3,7 +3,8 @@
 # the headless reference driver and the tools for the test data.
 #
 # Needs: cmake, ninja, a C++17 compiler and the development packages of fmt, ICU,
-# inih, pixman, libpng, expat, zlib, lhasa, nlohmann-json, vorbis and opusfile, and bzip2.
+# inih, pixman, libpng, expat, zlib, lhasa, nlohmann-json, vorbis and opusfile, bzip2, xz
+# and meson.
 set -eu
 
 PLAYER=63a773fa5ac5de9138e4d592c0267e8bc34ac8a4
@@ -26,7 +27,7 @@ fetch() { # repository commit folder
 	touch "$work/$3/.complete"
 }
 
-patches="0001-reference-hooks 0003-fixes 0004-sound"
+patches="0001-reference-hooks 0003-fixes 0004-sound 0005-settings-of-the-app"
 patched=$work/player/.patched
 if [ -e "$patched" ] && [ "$(cat "$patched")" != "$patches" ]; then
 	# From an older version of this script
@@ -47,15 +48,16 @@ if [ ! -e "$patched" ]; then
 	echo "$patches" > "$patched"
 fi
 
-# What plays the sound is the same as in the Android app, except for modules (xmp) and WildMidi.
+# What plays the sound and draws the fonts of games is the same as in the Android app.
 "$here/build_sound_libraries.sh" "$work/sound"
-export PKG_CONFIG_PATH="$work/sound/prefix/lib/pkgconfig"
+"$here/build_font_libraries.sh" "$work/fonts"
+export PKG_CONFIG_PATH="$work/sound/prefix/lib/pkgconfig:$work/fonts/prefix/lib/pkgconfig"
 cmake -S "$work/player" -B "$work/build/player" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 	-DPLAYER_TARGET_PLATFORM=libretro -DBUILD_SHARED_LIBS=OFF -DPLAYER_BUILD_LIBLCF=ON \
-	-DPLAYER_WITH_FREETYPE=OFF -DPLAYER_WITH_LHASA=ON \
-	-DPLAYER_WITH_WILDMIDI=OFF -DPLAYER_WITH_XMP=OFF -DPLAYER_WITH_LIBSNDFILE=OFF \
+	-DPLAYER_WITH_FREETYPE=ON -DPLAYER_WITH_HARFBUZZ=ON -DPLAYER_WITH_LHASA=ON \
+	-DPLAYER_WITH_WILDMIDI=ON -DPLAYER_WITH_XMP=ON -DPLAYER_WITH_LIBSNDFILE=OFF \
 	-DPLAYER_WITH_FLUIDLITE=OFF -DPLAYER_WITH_NATIVE_MIDI=OFF -DPLAYER_AUDIO_RESAMPLER=speexdsp \
-	-DCMAKE_PREFIX_PATH="$work/sound/prefix" -DREFERENCE_HOST="$here/host"
+	"-DCMAKE_PREFIX_PATH=$work/sound/prefix;$work/fonts/prefix" -DREFERENCE_HOST="$here/host"
 cmake --build "$work/build/player" --target headless
 cmake -S "$work/liblcf" -B "$work/build/liblcf" -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	-DBUILD_SHARED_LIBS=OFF -DLIBLCF_ENABLE_TOOLS=ON -DLIBLCF_ENABLE_TESTS=OFF

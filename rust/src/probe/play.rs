@@ -15,11 +15,13 @@ use crate::engine::config_file;
 use crate::engine::env::FPS;
 use crate::engine::game::Game;
 use crate::engine::input_source::LogSource;
+use crate::engine::keys::{Key, KeySet};
 use crate::engine::output::{self, Level};
 use crate::engine::player_settings::Ui;
 use crate::engine::program::{self, Frame};
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
+use crate::engine::view;
 use crate::files::Storages;
 use crate::gfx::bitmap::Bitmap;
 use crate::setup::{self, Folders, GameSetup, command_line};
@@ -27,7 +29,7 @@ use crate::sound::speaker::Speaker;
 
 /// `time()` is always 2020-01-01 in the driver of the original. It is also the seed if none is
 /// given.
-const FIXED_TIME: i32 = 1_577_836_800;
+pub const FIXED_TIME: i32 = 1_577_836_800;
 
 /// The time that passes in each frame there
 const FRAME_TIME: Duration = Duration::from_micros(16666);
@@ -51,11 +53,43 @@ pub struct Options {
     /// processor instead, and there it includes the drawing.
     pub timing: Option<PathBuf>,
     pub log: Option<PathBuf>,
+    /// Keys and the mouse, which a replay log does not have ([`RawInput`])
+    pub keys: Option<PathBuf>,
     /// Everything that is heard: stereo samples of 16 bits
     pub sound_out: Option<PathBuf>,
     /// Frames of the sound in a second
     pub sound_rate: u32,
     pub player_args: Vec<String>,
+}
+
+/// The keys and the mouse of each frame. A line of the file is `FRAME X,Y [KEY...]`, with the names
+/// of `config.ini`, and holds from this frame on until that of the next line.
+#[derive(Debug, Default)]
+pub(crate) struct RawInput(BTreeMap<i32, (KeySet, (i32, i32))>);
+
+impl RawInput {
+    pub(crate) fn parse(text: &str) -> Self {
+        let line = |line: &str| {
+            let mut words = line.split_ascii_whitespace();
+            let frame = words.next()?.parse().ok()?;
+            let (x, y) = words.next()?.split_once(',')?;
+            let mouse = (x.parse().ok()?, y.parse().ok()?);
+            let mut keys = KeySet::default();
+            for key in words.filter_map(Key::by_name) {
+                keys.set(key, true);
+            }
+            Some((frame, (keys, mouse)))
+        };
+        Self(text.lines().filter_map(line).collect())
+    }
+
+    /// Sets what holds in this frame.
+    pub(crate) fn apply(&self, game: &mut Game, frame: i32) {
+        if let Some((_, (keys, mouse))) = self.0.range(..=frame).next_back() {
+            game.input.keys.clone_from(keys);
+            game.input.mouse = *mouse;
+        }
+    }
 }
 
 /// What a line of the trace has
@@ -97,9 +131,37 @@ pub enum End {
     /// `Output::Error`
     Error(String),
     FrameLimit,
-    /// A scene that the port does not have yet. The last line is the frame that entered it,
-    /// and the original goes on from there.
-    MissingScene(&'static str),
+}
+
+/// `Player::MainLoop`: the frames of the game that are due, then the picture. That is one and one,
+/// unless a command of the Maniac patch has changed it. Also returns whether there is a new picture.
+fn main_loop(game: &mut Game, due: &mut Duration) -> (Frame, bool) {
+    *due += FRAME_TIME;
+    let mut frames = 0;
+    let mut kind = Frame::Done;
+    // The end counts only after all of them
+    while matches!(kind, Frame::Done | Frame::Over) {
+        let fps = game.system.options.target_fps.max(1);
+        let step = Duration::from_micros(1_000_000 / fps as u64);
+        let Some(rest) = due.checked_sub(step) else {
+            break;
+        };
+        *due = rest;
+        frames += 1;
+        kind = program::next_frame(game);
+        if std::mem::take(&mut game.resets_clock) {
+            *due = Duration::ZERO;
+        }
+    }
+    if frames == 0 {
+        program::update_input(game);
+        game.input.update_system();
+    }
+    let is_drawn = kind != Frame::Error && game.system.options.draws_picture();
+    if is_drawn {
+        view::draw(game);
+    }
+    (kind, is_drawn)
 }
 
 /// Plays until the end or for `max_frames`. `write` gets each line of the trace, the game as it
@@ -116,6 +178,7 @@ pub fn play(
 ) -> End {
     let mut clock = Clock::new(Duration::ZERO);
     let mut counter = FpsOverlay::since_zero();
+    let mut due = Duration::ZERO;
     let mut frame = 0;
     let mut used = Duration::ZERO;
     let without_sound = |text: String| Line {
@@ -129,7 +192,7 @@ pub fn play(
             return End::FrameLimit;
         }
         let begin = Instant::now();
-        let kind = program::main_loop(game);
+        let (kind, is_drawn) = main_loop(game, &mut due);
         used = begin.elapsed();
         match kind {
             Frame::Error => {
@@ -141,18 +204,17 @@ pub fn play(
                 write(game, frame, &without_sound(format!("END {frame}")), used);
                 return End::Left;
             }
-            Frame::Done | Frame::MissingScene => {}
+            Frame::Done => {}
         }
         frame += 1;
         // The window of the headless original is always the whole screen
         clock.next_picture(FRAME_TIME * frame as u32);
         counter.update(&clock);
-        counter.draw(game, 1);
+        if is_drawn {
+            counter.draw(game, 1);
+        }
         let line = line(game, frame, layers);
         write(game, frame, &line, used);
-        if kind == Frame::MissingScene {
-            return End::MissingScene(game.report.missing_scene.unwrap_or_default());
-        }
     }
 }
 
@@ -226,9 +288,6 @@ pub fn run(args: &[String]) -> Outcome {
         End::Left => Ok(()),
         End::FrameLimit => Err(Failure::FrameLimit),
         End::Error(error) => Err(Failure::Refused(error)),
-        End::MissingScene(name) => Err(Failure::Refused(format!(
-            "The scene {name} is not ported yet"
-        ))),
     }
 }
 
@@ -253,6 +312,9 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
     }
     let mut timing = options.timing.as_deref().map(create).transpose()?;
     let mut sound_out = options.sound_out.as_deref().map(create).transpose()?;
+    let raw_input = options.keys.as_deref().map(std::fs::read_to_string);
+    let raw_input = RawInput::parse(&raw_input.transpose()?.unwrap_or_default());
+    raw_input.apply(&mut game, 1);
     let mut written = Ok(());
     let end = play(
         &mut game,
@@ -296,6 +358,7 @@ fn run_game(options: &Options, trace: &mut impl Write) -> Result<End, Failure> {
             if written.is_ok() {
                 written = write();
             }
+            raw_input.apply(game, frame + 1);
         },
     );
     written.map_err(|error: std::io::Error| Failure::from(error))?;
@@ -343,6 +406,7 @@ fn load_at_rate(args: &[String], sound_rate: u32) -> Result<Game, (Option<Box<Ga
     if game.player_settings.has_audio {
         let speaker = Speaker::new(sound_rate);
         game.audio.connect(speaker, &game.player_settings.audio);
+        game.audio.seed = Some(FIXED_TIME as u32);
     }
     Ok(game)
 }
@@ -358,6 +422,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
         coverage: None,
         timing: None,
         log: None,
+        keys: None,
         sound_out: None,
         sound_rate: SOUND_RATE,
         player_args: Vec::new(),
@@ -367,6 +432,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
         let known = [
             "--trace",
             "--layers",
+            "--keys",
             "--state-every",
             "--max-frames",
             "--dump-frame",
@@ -393,6 +459,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
             "--trace" => trace = path(),
             "--coverage" => options.coverage = path(),
             "--timing" => options.timing = path(),
+            "--keys" => options.keys = path(),
             "--log" => options.log = path(),
             "--sound-out" => options.sound_out = path(),
             "--sound-rate" => options.sound_rate = number()?.max(0) as u32,

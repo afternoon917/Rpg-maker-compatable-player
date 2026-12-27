@@ -1,0 +1,18 @@
+The Android app chooses its fonts in the Java settings, so the settings of the engine do not
+show them. Here the same, though this build has FreeType.
+--- a/src/game_config.cpp
++++ b/src/game_config.cpp
+@@ -58,13 +58,11 @@
+ }
+ 
+ void Game_ConfigPlayer::Hide() {
+-#if !defined(HAVE_FREETYPE) || defined(__ANDROID__)
+ 	// FIXME (Android): URI encoded SAF paths are not supported
+ 	font1.SetOptionVisible(false);
+ 	font1_size.SetOptionVisible(false);
+ 	font2.SetOptionVisible(false);
+ 	font2_size.SetOptionVisible(false);
+-#endif
+ 	if (automatic_screenshots.IsOptionVisible()) {
+ 		automatic_screenshots_interval.SetLocked(!automatic_screenshots.Get());
+ 	}

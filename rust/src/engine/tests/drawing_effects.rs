@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::engine::game::Game;
+use crate::engine::scene::SceneKind;
 use crate::engine::testing::Image;
 use crate::lcf::{Animation, AnimationCellData, AnimationFrame, AnimationTiming, SavePicture};
 
@@ -259,6 +260,51 @@ fn sheets() {
     let files = picture_files();
     let database = database_of(2003);
     play_with("sheets", &database, commands, 110, files, ENGLISH_2003);
+}
+
+/// An event can have the commands of 1.12 for itself. Its pictures are sheets then, also when they
+/// are drawn after it, but not where another one was shown before.
+#[test]
+fn sheets_of_one_event() {
+    let sheet = |id: i32, sheet| {
+        let picture = Picture2003E {
+            id,
+            position: [id * 60, 100],
+            sheet,
+            ..Default::default()
+        };
+        picture.show("sheet")
+    };
+    let flag = |value| {
+        let code = EventCommand::EASYRPG_SET_INTERPRETER_FLAG;
+        text_command(code, 0, "rpg2k3-cmds", &[0, value])
+    };
+    let commands = vec![
+        sheet(1, [4, 3, 0, 7, 0]),
+        flag(1),
+        sheet(1, [4, 3, 0, 7, 0]),
+        sheet(2, [4, 3, 0, 7, 0]),
+        sheet(3, [4, 3, 2, 3, 0]),
+        wait(6),
+        flag(0),
+        sheet(2, [4, 3, 0, 6, 0]),
+        sheet(4, [4, 3, 0, 7, 0]),
+        wait(6),
+    ];
+    let files = picture_files();
+    let options = &["--patch-easyrpg"];
+    for ldb_id in [2000, 2003] {
+        let name = format!("sheets-of-one-event-{ldb_id}");
+        let database = database_of(ldb_id);
+        play_with(
+            &name,
+            &database,
+            commands.clone(),
+            110,
+            files.clone(),
+            options,
+        );
+    }
 }
 
 /// Pictures between the layers of the map, and what they take over from the screen
@@ -752,20 +798,27 @@ fn battle_animations() {
     assert_eq!(game.map_id(), 2);
 }
 
-/// The map is in the middle of the screen, and so are its characters.
+/// The map is in the middle of the screen, and so are its characters. In the picture that fades out
+/// for the menu the animation is not at its target.
 #[test]
 fn battle_animations_on_a_small_map() {
     let mut database = database();
     database.animations = vec![animation(1, "cells")];
-    let show = |target, global| {
-        let parameters = [1, target, 1, global];
+    let show = |waits, global| {
+        let parameters = [1, 10005, waits, global];
         command(EventCommand::SHOW_BATTLE_ANIMATION, &parameters)
     };
-    let commands = vec![show(10005, 0), show(10005, 1)];
+    let commands = vec![
+        show(1, 0),
+        show(1, 1),
+        show(0, 0),
+        wait(0),
+        command(EventCommand::OPEN_MAIN_MENU, &[]),
+    ];
     let script = event(1, 4, 5, EventPage::TRIGGER_PARALLEL, commands);
     let game = compare_with_original(&Case {
         pixels: Some(2),
-        frames: 40,
+        frames: 60,
         files: vec![
             ("Battle/cells.png", pattern(480, 480).png()),
             ("RPG_RT.ini", b"[RPG_RT]\nWinW=416\nWinH=304\n".into()),
@@ -773,5 +826,5 @@ fn battle_animations_on_a_small_map() {
         ],
         ..Case::new("small-animation", &database, vec![map_with(vec![script])])
     });
-    assert!(game.screen.data.battleanim_id > 0);
+    assert_eq!(game.scenes.shown, SceneKind::Menu);
 }

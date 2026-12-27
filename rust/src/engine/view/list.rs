@@ -110,6 +110,12 @@ pub enum Id {
     BattleAnimation,
     /// ID of the picture
     Picture(i32),
+    /// What a plugin of the DynRPG patch draws: `dynrpg.plugins` and a number of its own, which is
+    /// [`Id::GLOBAL`] if it goes on in all scenes
+    DynRpg {
+        plugin: usize,
+        id: u32,
+    },
 
     // `game.message.window`, on the map and in battles
     MessageWindow,
@@ -130,9 +136,17 @@ pub enum Id {
 }
 
 impl Id {
+    pub const GLOBAL: u32 = u32::MAX;
+
     /// Goes on in the next scene, whatever it is.
     pub fn is_global(self) -> bool {
-        matches!(self, Id::Transition | Id::QuitWindow | Id::MessageOverlay)
+        matches!(
+            self,
+            Id::Transition
+                | Id::QuitWindow
+                | Id::MessageOverlay
+                | Id::DynRpg { id: Id::GLOBAL, .. }
+        )
     }
 
     /// Goes on in the next scene if that is a map or a battle.
@@ -169,6 +183,13 @@ impl List {
 
     pub fn remove_all(&mut self, is_wanted: impl Fn(Id) -> bool) {
         self.0.retain(|(_, id)| !is_wanted(*id));
+    }
+
+    /// Things get other names and stay where they are.
+    pub fn change_ids(&mut self, change: impl Fn(Id) -> Id) {
+        for (_, id) in &mut self.0 {
+            *id = change(*id);
+        }
     }
 
     pub fn contains(&self, id: Id) -> bool {

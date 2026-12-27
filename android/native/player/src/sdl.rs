@@ -11,6 +11,7 @@ use easyrpg::app::layout;
 use easyrpg::engine::player_settings::{Scaling, VideoSettings};
 use easyrpg::files::{Packed, Stream};
 use easyrpg::gfx::bitmap::Bitmap;
+use easyrpg::gfx::rect::Rect;
 use easyrpg::sound::speaker::Speaker;
 use sdl3_sys::everything as ffi;
 
@@ -37,6 +38,8 @@ pub struct Screen {
     renderer: *mut ffi::SDL_Renderer,
     texture: *mut ffi::SDL_Texture,
     texture_size: (i32, i32),
+    /// `viewport`: where the last picture was shown
+    place: Rect,
     is_fullscreen: bool,
     /// Android has thrown away everything that belongs to the renderer.
     is_lost: bool,
@@ -224,6 +227,7 @@ impl Screen {
             renderer: ptr::null_mut(),
             texture: ptr::null_mut(),
             texture_size: (0, 0),
+            place: Rect::new(0, 0, 0, 0),
             is_fullscreen: false,
             is_lost: false,
             is_synchronized: false,
@@ -303,6 +307,7 @@ impl Screen {
         }
         let at_top = cfg!(target_os = "android");
         let place = layout::place_picture(self.size(), size, config, at_top);
+        self.place = place;
         let viewport = ffi::SDL_Rect {
             x: place.x,
             y: place.y,
@@ -364,7 +369,23 @@ impl Screen {
         if event.event_type() == ffi::SDL_EVENT_RENDER_DEVICE_RESET {
             self.is_lost = true;
         }
+        if event.event_type() == ffi::SDL_EVENT_MOUSE_MOTION {
+            // SAFETY: SDL has filled this field for the type of the event.
+            let motion = unsafe { event.motion };
+            self.move_mouse((motion.x, motion.y), devices);
+        }
         translate(event, devices, now)
+    }
+
+    /// `ProcessMouseMotionEvent`. SDL also makes these events when the first finger touches
+    /// the screen and while it moves.
+    fn move_mouse(&self, (x, y): (f32, f32), devices: &mut Devices) {
+        // SAFETY: the window exists.
+        let density = unsafe { ffi::SDL_GetWindowPixelDensity(self.window) };
+        let position = (x * density, y * density);
+        if let Some(mouse) = layout::position_in_picture(position, self.place, self.texture_size) {
+            devices.mouse = mouse;
+        }
     }
 }
 

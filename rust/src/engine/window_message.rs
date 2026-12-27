@@ -3,13 +3,15 @@
 //!
 //! While a function here runs, the window is taken out of the game and gets `&Game`.
 
+use std::collections::VecDeque;
+
 use super::async_op::AsyncOp;
 use super::character::screen_y;
 use super::font::{self, Ink, Unit, system_color};
 use super::game::{CharId, Game};
 use super::input::Button;
 use super::interpreter::{self, commands_message};
-use super::message::parse_param;
+use super::message::{parse_color, parse_param, parse_param_list};
 use super::pending_message::PendingMessage;
 use super::system::{self, Sfx};
 use super::text_draw;
@@ -21,6 +23,7 @@ use super::view::window_base::item_color;
 use super::view::window_gold::WindowGold;
 use super::window_number_input::WindowNumberInput;
 use super::window_selectable::Selectable;
+use crate::fontfile::face::Shaped;
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::rect::Rect;
 use crate::lcf::BattleCommands;
@@ -76,7 +79,10 @@ pub struct WindowMessage {
     /// Lines of the page that are finished
     line_count: usize,
     /// The font of the page, which stays when the system graphic changes meanwhile
-    page_font: font::Font,
+    pub page_font: font::Font,
+    /// `shape_ret`: glyphs of the text before `text_index` that are not drawn yet, for fonts that
+    /// shape texts
+    shaped: VecDeque<Shaped>,
 }
 
 impl WindowMessage {
@@ -120,6 +126,7 @@ impl WindowMessage {
             cursor_moves: 0,
             line_count: 0,
             page_font: font::Font::default(),
+            shaped: VecDeque::new(),
         }
     }
 }
@@ -308,7 +315,10 @@ impl WindowMessage {
         }
         self.line_char_counter = 0;
         // With it as the first character it opens together with the message
-        let is_first = matches!(self.next_token(game), Some((Token::Command('$'), _)));
+        let is_first = matches!(
+            self.token(game, self.text_index),
+            Some((Token::Command('$'), _))
+        );
         if self.pending_message.show_gold_window || is_first {
             self.show_gold(game);
         }
@@ -427,13 +437,15 @@ impl WindowMessage {
         self.gold.window.update(game);
     }
 
-    /// The token at `text_index`, with the place after it. `None` at the end.
-    fn next_token(&self, game: &Game) -> Option<(Token, usize)> {
-        let at = self.text_index;
+    /// The token at a place in the text, with the place after it. `None` at the end.
+    fn token(&self, game: &Game, at: usize) -> Option<(Token, usize)> {
         let character = *self.text.get(at)?;
         let next = self.text.get(at + 1).copied();
         Some(match next {
-            // M6 adds `$[1,2]` of the Maniac patch
+            Some('[') if character == '$' && game.env.is_patch_maniac() => {
+                let (numbers, at) = parse_param_list(game, &self.text, at + 1);
+                (Token::Exfont(text_draw::exfont_glyph_at(numbers)), at)
+            }
             Some(letter @ ('a'..='z' | 'A'..='Z')) if character == '$' => {
                 let glyph = text_draw::exfont_glyph(letter).unwrap_or_default();
                 (Token::Exfont(glyph), at + 2)
@@ -461,10 +473,16 @@ impl WindowMessage {
                 self.wait_count -= 1;
                 return false;
             }
+            if let Some(&glyph) = self.shaped.front() {
+                if self.draw_shaped(&system, &glyph) {
+                    self.shaped.pop_front();
+                }
+                continue;
+            }
             if self.window.pause || self.choices.index >= 0 || self.number_input.window.active {
                 return false;
             }
-            let Some((token, next)) = self.next_token(game) else {
+            let Some((token, next)) = self.token(game, self.text_index) else {
                 return true;
             };
             let start = std::mem::replace(&mut self.text_index, next);
@@ -487,6 +505,9 @@ impl WindowMessage {
                     }
                 }
                 Token::Char(character) if character.is_ascii_control() => {}
+                Token::Char(character) if self.page_font.can_shape() => {
+                    self.shape_text(game, character);
+                }
                 Token::Char(character) => {
                     if !self.draw_glyph(&system, character.into(), false) {
                         self.text_index = start;
@@ -498,6 +519,32 @@ impl WindowMessage {
                 }
             }
         }
+    }
+
+    /// Shapes the text up to the next command, symbol or end of a line. `first` is before
+    /// `text_index`.
+    fn shape_text(&mut self, game: &Game, first: char) {
+        let mut text = vec![first.into()];
+        let mut at = self.text_index;
+        while let Some((token, next)) = self.token(game, at) {
+            match token {
+                // Sic: what is before it is shown again
+                Token::Char('\0') => break,
+                Token::Char(character)
+                    if !character.is_ascii_control()
+                        && next == at + 1
+                        && next != self.text.len() =>
+                {
+                    text.push(character.into());
+                    at = next;
+                }
+                _ => {
+                    self.text_index = at;
+                    break;
+                }
+            }
+        }
+        self.shaped = self.page_font.shape(&text).into();
     }
 
     fn end_line(&mut self, game: &Game) {
@@ -524,11 +571,7 @@ impl WindowMessage {
         match letter {
             // The color
             'c' | 'C' => {
-                let color;
-                (color, self.text_index) = parse_param(game, &self.text, self.text_index, 'C');
-                // M6 adds the two numbers of the Maniac patch
-                let is_valid = color <= 19 || game.env.is_patch_maniac();
-                self.text_color = if is_valid { color } else { 0 };
+                (self.text_color, self.text_index) = parse_color(game, &self.text, self.text_index);
                 self.wait_for_non_printable(0);
             }
             's' | 'S' => {
@@ -539,7 +582,8 @@ impl WindowMessage {
             }
             // Half of a space
             '_' => {
-                self.contents_x += self.page_font.width(' '.into()) / 2;
+                let space = text_draw::size(&self.page_font, " ").width;
+                self.contents_x = self.contents_x.wrapping_add(space / 2);
                 self.wait_for_character(1);
             }
             '!' => {
@@ -589,20 +633,40 @@ impl WindowMessage {
     fn draw_glyph(&mut self, system: &Bitmap, glyph: u32, is_exfont: bool) -> bool {
         let unit = Unit { glyph, is_exfont };
         let pixels = self.page_font.size(unit).width;
-        let width = (pixels + 5) / 6;
-        if width >= 2 && self.prev_char_printable && !self.prev_char_waited {
+        self.draw_with(system, pixels, |font, contents, at, ink| {
+            font.render(contents, at, unit, ink)
+        })
+    }
+
+    /// The same for a glyph of a shaped text
+    fn draw_shaped(&mut self, system: &Bitmap, glyph: &Shaped) -> bool {
+        self.draw_with(system, glyph.advance, |font, contents, at, ink| {
+            font.render_shaped(contents, at, glyph, ink)
+        })
+    }
+
+    /// `render` draws the character, which has a width of `pixels`, and returns where the next one
+    /// is.
+    fn draw_with(
+        &mut self,
+        system: &Bitmap,
+        pixels: i32,
+        render: impl FnOnce(&font::Font, &mut Bitmap, (i32, i32), Ink) -> i32,
+    ) -> bool {
+        if units(pixels) >= 2 && self.prev_char_printable && !self.prev_char_waited {
             self.prev_char_waited = true;
             self.line_char_counter += 1;
             self.wait_count = 1;
             return false;
         }
+        let mut advance = pixels;
         if let Some(contents) = &mut self.window.contents {
             let at = (self.contents_x, self.contents_y);
             let ink = Ink::System(system, self.text_color);
-            self.page_font.render(contents, at, unit, ink);
+            advance = render(&self.page_font, contents, at, ink);
         }
-        self.contents_x += pixels;
-        self.wait_for_character(width);
+        self.contents_x = self.contents_x.wrapping_add(advance);
+        self.wait_for_character(units(advance));
         true
     }
 
@@ -611,13 +675,16 @@ impl WindowMessage {
         let mut frames = 0;
         if !self.instant_speed && width > 0 {
             let rest = &self.text[self.text_index..];
-            if rest.len() <= 1 || rest.starts_with(&['\n', '\x0C']) {
+            // The glyph that is drawn now is still there
+            let is_last = self.shaped.len() <= 1;
+            if is_last && (rest.len() <= 1 || rest.starts_with(&['\n', '\x0C'])) {
                 frames = 2;
             } else if self.speed > 1 {
                 frames = self.speed * width / 2 + 1;
             } else {
                 // Every second narrow character waits, and the last one of a line.
-                let waits = self.line_char_counter & 1 != 0 || rest[0] == '\n';
+                let is_last = is_last && rest.first() == Some(&'\n');
+                let waits = self.line_char_counter & 1 != 0 || is_last;
                 frames = width / 2 + i32::from(width & 1 != 0 && waits);
             }
         }
@@ -653,9 +720,17 @@ impl WindowMessage {
     }
 }
 
-/// For the debug mode. M6 adds the switch of the Maniac patch.
+/// `get_width`: 1 for a narrow character, 2 for a wide one, more for those of large fonts
+fn units(pixels: i32) -> i32 {
+    match pixels {
+        1.. => (pixels - 1) / 6 + 1,
+        _ => 0,
+    }
+}
+
+/// In the debug mode, and when `Set game option` of the Maniac patch allows it
 fn can_fast_forward(game: &Game) -> bool {
-    game.env.debug_flag
+    game.env.debug_flag || game.system.options.fast_forward_text
 }
 
 /// The constructor, in every new map scene. Clears the face.
@@ -719,8 +794,8 @@ pub fn update(game: &mut Game) -> Option<AsyncOp> {
         window.wait_count -= 1;
         return None;
     }
-    // M6 adds the mouse button of the Maniac patch
-    let decision = game.input.is_triggered(Button::Decision);
+    let decision = game.input.is_triggered(Button::Decision)
+        || (game.system.options.message_mouse && game.input.is_triggered(Button::MouseLeft));
     let cancel = game.input.is_triggered(Button::Cancel);
     if window.window.pause {
         if !decision && !cancel {
@@ -800,11 +875,10 @@ fn input_number(game: &mut Game, decision: bool) {
 mod tests {
     use super::*;
     use crate::engine::testing;
-    use crate::text::Encoding;
 
     /// The lines of `tests/wordwrap.cpp`
     fn wrap(line: &str, limit: i32) -> Vec<String> {
-        let font = font::Font::new(Encoding::for_name("1252").unwrap(), false);
+        let font = font::Font::new(Some(1252), false);
         let mut lines = Vec::new();
         text_draw::word_wrap(&font, line, limit, |line| lines.push(line.to_owned()));
         lines

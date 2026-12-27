@@ -350,7 +350,8 @@ pub fn update(game: &mut Game, id: CharId) {
             || ((game.system.message_continue_events() || !game.map.foreground.is_running())
                 && !character.pause)
         {
-            game.character_mut(id).stop_count += 1;
+            let character = game.character_mut(id);
+            character.stop_count = character.stop_count.wrapping_add(1);
         }
     } else if character.jumping {
         const JUMP_SPEED: [i32; 6] = [8, 12, 16, 24, 32, 64];
@@ -419,7 +420,7 @@ pub fn base_update_animation(character: &mut SaveMapEventBase) {
     let speed = character.move_speed.clamp(1, 6) as usize - 1;
 
     if character.is_spinning() {
-        character.anim_count += 1;
+        character.anim_count = character.anim_count.wrapping_add(1);
         if character.anim_count >= SPIN[speed] {
             character.facing = character.facing.wrapping_add(1) % 4;
             character.anim_count = 0;
@@ -441,7 +442,7 @@ pub fn base_update_animation(character: &mut SaveMapEventBase) {
         || character.anim_frame == EventPage::FRAME_RIGHT
         || character.anim_count < stationary - 1
     {
-        character.anim_count += 1;
+        character.anim_count = character.anim_count.wrapping_add(1);
     }
     if character.anim_count >= CONTINUOUS[speed]
         || (character.stop_count == 0 && character.anim_count >= stationary)

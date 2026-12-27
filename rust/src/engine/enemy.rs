@@ -3,10 +3,11 @@
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
-use super::battler::{BattlerData, BattlerMut, Weapon};
+use super::battler::{Battler, BattlerData, BattlerMut, Weapon};
 use super::env::Env;
 use super::game::Game;
 use super::rand::Rand;
+use super::runtime_patches::Scaling;
 use super::view::sprite_enemy;
 use super::{output, state};
 use crate::lcf::{self, TroopMember};
@@ -31,6 +32,8 @@ pub struct Enemy {
     pub is_dummy: bool,
     /// The entry of the troop that it comes from
     pub member: TroopMember,
+    /// What a patch makes of its parameters
+    pub scaling: Scaling,
     /// Turns by state
     pub states: Vec<i16>,
     pub hp: i32,
@@ -41,13 +44,24 @@ pub struct Enemy {
 }
 
 impl Enemy {
-    /// `Game_Enemy(TroopMember)`. Takes a random number for its counter of frames.
+    #[cfg(test)]
     pub fn new(env: &Env, rand: &mut Rand, member: &TroopMember) -> Self {
+        Self::with_scaling(env, rand, member, Scaling::default())
+    }
+
+    /// `Game_Enemy(TroopMember)`. Takes a random number for its counter of frames.
+    pub fn with_scaling(
+        env: &Env,
+        rand: &mut Rand,
+        member: &TroopMember,
+        scaling: Scaling,
+    ) -> Self {
         let mut enemy = Self {
             battle: BattlerData::default(),
             enemy_id: 0,
             is_dummy: true,
             member: member.clone(),
+            scaling,
             states: Vec::new(),
             hp: 0,
             sp: 0,
@@ -56,8 +70,8 @@ impl Enemy {
             explode_timer: 0,
         };
         enemy.become_enemy(env, member.enemy_id);
-        let db = enemy.db(env);
-        (enemy.hp, enemy.sp) = (db.max_hp, db.max_sp);
+        let battler = Battler::Enemy(&enemy);
+        (enemy.hp, enemy.sp) = (battler.max_hp(env), battler.max_sp(env));
         BattlerMut::Enemy(&mut enemy).reset_battle(rand);
         enemy.battle.hidden = member.invisible;
         enemy.battle.position = (member.x, member.y);

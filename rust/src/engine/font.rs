@@ -1,27 +1,22 @@
-//! Fonts and the drawing of single glyphs: `src/font.cpp` without FreeType. Strings are
-//! drawn by [`text_draw`](super::text_draw).
+//! Fonts and the drawing of single glyphs: `src/font.cpp`. Strings are drawn by
+//! [`text_draw`](super::text_draw), fonts from files are in [`file_font`](super::file_font).
 //!
 //! The built-in fonts are bitmap fonts of 12 pixels, narrow glyphs are 6 wide and wide ones
 //! 12. The tables in `font/` come from `tools/generate_fonts.py`.
-//!
-//! M6 adds the fonts from the folder of a game (`Font::CreateFtFont`): they belong into
-//! [`Font`], which asks them first and the built-in ones for what they lack. The counter of
-//! pictures and the texts of errors in `app` keep the built-in ones (`DefaultBitmapFont`). M6
-//! also adds the styles (`Font::ApplyStyle`: without shadow or gradient, letter spacing), which
-//! only text pictures of patches use.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use super::env::Env;
+use super::file_font::{FileFont, FontFiles};
 use super::output;
+use crate::fontfile::face::Shaped;
 use crate::gfx::bitmap::{Bitmap, Flags};
 use crate::gfx::color::Color;
 use crate::gfx::mask::AlphaMask;
 use crate::gfx::opacity::Opacity;
 use crate::gfx::rect::Rect;
 use crate::lcf::SaveSystem;
-use crate::text::Encoding;
 
 /// `lcf::rpg::System::Font_mincho`
 const MINCHO: i32 = 1;
@@ -50,6 +45,16 @@ pub mod system_color {
     pub const HEAL: i32 = 9;
 }
 
+/// Where the color of all shadows is in a system graphic
+pub(super) const SHADOW: (i32, i32) = (16, 32);
+
+/// Where a color begins for a glyph of 12 pixels. Colors are squares of 16 pixels, ten in a row,
+/// from y = 48. The glyph takes the lower part of its square.
+pub(super) fn color_place(color: i32) -> (i32, i32) {
+    let row = (color / 10).wrapping_mul(16);
+    ((color % 10) * 16 + 2, row.wrapping_add(48 + 16 - HEIGHT))
+}
+
 /// One unit of a text: a character, or a symbol of the extra font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unit {
@@ -66,6 +71,30 @@ pub enum Ink<'a> {
     Color(Color),
 }
 
+/// `Style`, only for text pictures of patches. Bold and italic glyphs would have to come from
+/// another file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Style {
+    /// Height of a line in pixels. The glyphs of the built-in fonts have only one size.
+    pub size: i32,
+    pub draw_shadow: bool,
+    /// Else a text has the first color of its square in the system graphic.
+    pub draw_gradient: bool,
+    /// Pixels after each glyph
+    pub letter_spacing: i32,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            size: HEIGHT,
+            draw_shadow: true,
+            draw_gradient: true,
+            letter_spacing: 0,
+        }
+    }
+}
+
 /// What the fonts of a game share.
 pub struct FontAssets {
     /// The file `ExFont` of the game or the one in its `RPG_RT.exe`; empty for none
@@ -73,6 +102,7 @@ pub struct FontAssets {
     sheet: OnceCell<Sheet>,
     /// Where a glyph of a built-in font is put before it is drawn
     mask: RefCell<AlphaMask>,
+    pub(super) files: RefCell<FontFiles>,
 }
 
 /// The picture of the extra font and its alpha channel
@@ -93,6 +123,7 @@ impl FontAssets {
             custom_exfont,
             sheet: OnceCell::new(),
             mask: RefCell::new(AlphaMask::new(FULL_WIDTH, HEIGHT)),
+            files: RefCell::default(),
         }
     }
 
@@ -217,35 +248,42 @@ impl GlyphSet {
 }
 
 /// `Utils::IsControlCharacter`
-fn is_control_character(code: u32) -> bool {
+pub(super) fn is_control_character(code: u32) -> bool {
     matches!(code, 0..=0x1f | 0x7f)
 }
 
 /// One of the four built-in fonts: which sets it asks for a glyph, and in which order.
-/// Cheap to clone.
-#[derive(Clone, Default)]
-pub struct Font {
+#[derive(Clone, Copy, Default)]
+pub struct BuiltIn {
     cjk: bool,
     cp936: bool,
-    mincho: bool,
+    pub(super) mincho: bool,
+}
+
+/// A font with its style. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct Font {
+    built_in: BuiltIn,
+    /// Comes before the built-in font.
+    file: Option<Rc<FileFont>>,
+    /// Whether `$[1,2]` in a text is a symbol of the extra font too, as with the Maniac patch.
+    pub has_numbered_symbols: bool,
+    style: Style,
     assets: Rc<FontAssets>,
 }
 
 impl Font {
-    /// `DefaultBitmapFont`, with the built-in extra font. The original compares the names
-    /// of the encoding, this the code page that they stand for.
-    pub fn new(encoding: Encoding, mincho: bool) -> Self {
-        Self::select(encoding, mincho, Rc::default())
+    /// `DefaultBitmapFont`, with the built-in extra font.
+    pub fn new(code_page: Option<u32>, mincho: bool) -> Self {
+        Self {
+            built_in: BuiltIn::new(code_page, mincho),
+            ..Self::default()
+        }
     }
 
-    fn select(encoding: Encoding, mincho: bool, assets: Rc<FontAssets>) -> Self {
-        let page = encoding.code_page();
-        Self {
-            cjk: matches!(page, Some(932 | 936 | 949 | 950)),
-            cp936: page == Some(936),
-            mincho,
-            assets,
-        }
+    /// `ApplyStyle`, also for the extra font
+    pub fn with_style(self, style: Style) -> Self {
+        Self { style, ..self }
     }
 
     /// The same font with the extra font of a game.
@@ -253,33 +291,102 @@ impl Font {
         Self { assets, ..self }
     }
 
+    /// For a font that stays in use when the language changes, see [`BuiltIn::follow_language`].
+    pub fn follow_language(&mut self, env: &Env) {
+        self.built_in.follow_language(env.code_page());
+    }
+
+    /// `CreateFtFont`: the font from a file, with the same extra font
+    pub fn with_file(self, file: Rc<FileFont>) -> Self {
+        let size = file.size;
+        Self {
+            file: Some(file),
+            style: Style { size, ..self.style },
+            ..self
+        }
+    }
+
     /// `Font::Default`: the font that the system graphic of the game asks for.
     pub fn current(env: &Env, system: &SaveSystem) -> Self {
+        let font = Self::built_in(env, system);
+        let file = env
+            .fonts
+            .files
+            .borrow()
+            .chosen(font.built_in.mincho)
+            .cloned();
+        match file {
+            Some(file) => font.with_file(file),
+            None => font,
+        }
+    }
+
+    /// `Font::DefaultBitmapFont`: the same without the files of the game
+    pub fn built_in(env: &Env, system: &SaveSystem) -> Self {
         // `Game_System::GetFontId`
         let font_id = if system.graphics_name.is_empty() {
             env.db.system.font_id
         } else {
             system.font_id
         };
-        Self::select(env.encoding, font_id == MINCHO, env.fonts.clone())
-    }
-
-    /// Pixels that `code` takes: 6 or 12, and 0 for control characters.
-    pub fn width(&self, code: u32) -> i32 {
-        if is_control_character(code) {
-            0
-        } else {
-            self.glyph(code).width()
+        Self {
+            has_numbered_symbols: env.is_patch_maniac(),
+            ..Self::new(env.code_page(), font_id == MINCHO).with_assets(env.fonts.clone())
         }
     }
 
     /// `Font::GetSize`: a line break has a height only.
     pub fn size(&self, unit: Unit) -> Rect {
-        match unit.glyph {
-            _ if unit.is_exfont => Rect::new(0, 0, EXFONT_WIDTH, HEIGHT),
-            0x0a => Rect::new(0, 0, 0, HEIGHT),
-            code if is_control_character(code) => Rect::default(),
-            code => Rect::new(0, 0, self.glyph(code).width(), HEIGHT),
+        let width = match unit.glyph {
+            _ if unit.is_exfont => return Rect::new(0, 0, self.advance(EXFONT_WIDTH), HEIGHT),
+            0x0a => return Rect::new(0, 0, 0, self.style.size),
+            code if is_control_character(code) => return Rect::default(),
+            code => match &self.file {
+                Some(file) => file.width(code, self.style.size),
+                None => self.built_in.width(code),
+            },
+        };
+        Rect::new(0, 0, self.advance(width), self.style.size)
+    }
+
+    fn advance(&self, width: i32) -> i32 {
+        width.wrapping_add(self.style.letter_spacing)
+    }
+
+    /// `CanShape`: whether texts have to go through [`Font::shape`].
+    pub fn can_shape(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| file.can_shape())
+    }
+
+    /// `Shape`: the glyphs of a text without control characters and symbols, from left to right.
+    pub fn shape(&self, text: &[u32]) -> Vec<Shaped> {
+        let file = self.file.as_ref();
+        file.map_or(Vec::new(), |file| file.shape(text, self.style.size))
+    }
+
+    /// `Font::GetSize` of a shaped glyph
+    pub fn shaped_size(&self, glyph: &Shaped) -> Rect {
+        Rect::new(0, 0, self.advance(glyph.advance), self.style.size)
+    }
+
+    /// `Font::Render` of a shaped glyph
+    pub fn render_shaped(
+        &self,
+        dest: &mut Bitmap,
+        at: (i32, i32),
+        glyph: &Shaped,
+        ink: Ink,
+    ) -> i32 {
+        if glyph.is_missing {
+            let unit = Unit {
+                glyph: glyph.code,
+                is_exfont: false,
+            };
+            return self.render(dest, at, unit, ink);
+        }
+        match self.render_file(dest, at, glyph.code, ink) {
+            Some(_) => self.advance(glyph.advance),
+            None => 0,
         }
     }
 
@@ -287,12 +394,53 @@ impl Font {
     pub fn render(&self, dest: &mut Bitmap, at: (i32, i32), unit: Unit, ink: Ink) -> i32 {
         if unit.is_exfont {
             self.render_exfont(dest, at, unit.glyph, ink);
-            return EXFONT_WIDTH;
+            return self.advance(EXFONT_WIDTH);
         }
         if is_control_character(unit.glyph) {
             return 0;
         }
-        let glyph = self.glyph(unit.glyph);
+        let Some(file) = &self.file else {
+            return self.render_built_in(dest, at, self.built_in.glyph(unit.glyph), ink);
+        };
+        let width = match file.glyph_index(unit.glyph, self.style.size) {
+            0 => self.render_fallback(file, dest, at, unit.glyph, ink),
+            glyph => self.render_file(dest, at, glyph, ink),
+        };
+        width.map_or(0, |width| self.advance(width))
+    }
+
+    /// `vRenderShaped`: draws glyph number `glyph` of the file. Returns how much place it takes
+    /// without the style, `None` if nothing was drawn.
+    fn render_file(&self, dest: &mut Bitmap, at: (i32, i32), glyph: u32, ink: Ink) -> Option<i32> {
+        let file = self.file.as_ref()?;
+        match file.glyph(glyph, self.style.size) {
+            Some(drawn) => {
+                let is_drawn = drawn.draw(dest, at, ink, &self.style);
+                let is_drawn = is_drawn.unwrap_or_else(|(width, height)| {
+                    file.fail(format_args!("Couldn't create {width}x{height} image."));
+                    false
+                });
+                is_drawn.then_some(drawn.advance)
+            }
+            // Sic: the number of the glyph is taken for a character
+            None => self.render_fallback(file, dest, at, glyph, ink),
+        }
+    }
+
+    fn render_fallback(
+        &self,
+        file: &FileFont,
+        dest: &mut Bitmap,
+        at: (i32, i32),
+        code: u32,
+        ink: Ink,
+    ) -> Option<i32> {
+        let glyph = file.fallback.get()?.glyph(code);
+        self.render_built_in(dest, at, glyph, ink);
+        Some(glyph.width())
+    }
+
+    fn render_built_in(&self, dest: &mut Bitmap, at: (i32, i32), glyph: Glyph, ink: Ink) -> i32 {
         let mut mask = self.assets.mask.borrow_mut();
         let pixels = mask.alpha_mut().as_chunks_mut::<12>().0;
         for (pixels, row) in pixels.iter_mut().zip(glyph.rows()) {
@@ -300,8 +448,8 @@ impl Font {
                 *pixel = if row >> x & 1 != 0 { 255 } else { 0 };
             }
         }
-        blend(dest, at, &mask, (0, 0), ink);
-        glyph.width()
+        self.blend(dest, at, &mask, (0, 0), ink);
+        self.advance(glyph.width())
     }
 
     /// `Font::exfont->Render`. `code` is from [`exfont_glyph`](super::text_draw::exfont_glyph).
@@ -314,11 +462,71 @@ impl Font {
             // Its own colors and no shadow, an extension of the original
             dest.blit(at.0, at.1, &sheet.image, &symbol, Opacity::OPAQUE);
         } else {
-            blend(dest, at, &sheet.mask, (symbol.x, symbol.y), ink);
+            self.blend(dest, at, &sheet.mask, (symbol.x, symbol.y), ink);
         }
     }
 
-    fn glyph(&self, code: u32) -> Glyph {
+    /// `Font::RenderImpl` for glyphs of at most 12 pixels. With a system graphic there is a
+    /// shadow one pixel to the right and below.
+    fn blend(
+        &self,
+        dest: &mut Bitmap,
+        (x, y): (i32, i32),
+        mask: &AlphaMask,
+        mask_pos: (i32, i32),
+        ink: Ink,
+    ) {
+        let rect = Rect::new(x, y, FULL_WIDTH, HEIGHT);
+        let (system, color) = match ink {
+            Ink::System(system, color) => (system, color),
+            Ink::Color(color) => {
+                dest.masked_fill(&rect, mask, mask_pos, color);
+                return;
+            }
+        };
+        let color_pos = if color == system_color::SHADOW {
+            SHADOW
+        } else {
+            if self.style.draw_shadow {
+                let shadow = Rect::new(x.wrapping_add(1), y.wrapping_add(1), FULL_WIDTH, HEIGHT);
+                dest.masked_blit(&shadow, mask, mask_pos, system, SHADOW);
+            }
+            color_place(color)
+        };
+        if self.style.draw_gradient {
+            dest.masked_blit(&rect, mask, mask_pos, system, color_pos);
+            return;
+        }
+        let color = system.color_at(color_pos.0, color_pos.1);
+        if let Some(image) = Bitmap::with_color(FULL_WIDTH, HEIGHT, color) {
+            dest.masked_blit(&rect, mask, mask_pos, &image, (0, 0));
+        }
+    }
+}
+
+impl BuiltIn {
+    /// `page`: see [`Env::code_page`]. The original compares the names of the encoding, this the
+    /// code page that they stand for.
+    pub fn new(page: Option<u32>, mincho: bool) -> Self {
+        Self {
+            cjk: matches!(page, Some(932 | 936 | 949 | 950)),
+            cp936: page == Some(936),
+            mincho,
+        }
+    }
+
+    /// Another language while the font is in use. Sic: only the preference for WQY follows it, the
+    /// original asks for that at every glyph.
+    pub(super) fn follow_language(&mut self, page: Option<u32>) {
+        self.cp936 = page == Some(936);
+    }
+
+    /// Pixels that a character takes: 6 or 12
+    pub fn width(self, code: u32) -> i32 {
+        self.glyph(code).width()
+    }
+
+    fn glyph(self, code: u32) -> Glyph {
         // Japanese games get the Shinonome fonts, others begin with narrow ones.
         let found = match (self.cjk, self.mincho) {
             (true, false) => return self.gothic(code),
@@ -336,14 +544,14 @@ impl Font {
     }
 
     /// `find_mincho_glyph`
-    fn mincho(&self, code: u32) -> Glyph {
+    fn mincho(self, code: u32) -> Glyph {
         self.preferred(code)
             .or_else(|| SHINONOME_MINCHO.find(code))
             .unwrap_or_else(|| self.gothic(code))
     }
 
     /// `find_gothic_glyph`, `find_baekmuk_glyph` and `find_fallback_glyph`
-    fn gothic(&self, code: u32) -> Glyph {
+    fn gothic(self, code: u32) -> Glyph {
         self.preferred(code)
             .or_else(|| SHINONOME_GOTHIC.find(code))
             .or_else(|| BAEKMUK.find(code))
@@ -352,35 +560,9 @@ impl Font {
     }
 
     /// Simplified Chinese takes WQY before the Japanese fonts.
-    fn preferred(&self, code: u32) -> Option<Glyph> {
+    fn preferred(self, code: u32) -> Option<Glyph> {
         if self.cp936 { WQY.find(code) } else { None }
     }
-}
-
-/// `Font::RenderImpl` for glyphs of at most 12 pixels. With a system graphic there is a shadow
-/// one pixel to the right and below.
-fn blend(dest: &mut Bitmap, (x, y): (i32, i32), mask: &AlphaMask, mask_pos: (i32, i32), ink: Ink) {
-    const SHADOW: (i32, i32) = (16, 32);
-    let rect = Rect::new(x, y, FULL_WIDTH, HEIGHT);
-    let (system, color) = match ink {
-        Ink::System(system, color) => (system, color),
-        Ink::Color(color) => {
-            dest.masked_fill(&rect, mask, mask_pos, color);
-            return;
-        }
-    };
-    let color_pos = if color == system_color::SHADOW {
-        SHADOW
-    } else {
-        let shadow = Rect::new(x.wrapping_add(1), y.wrapping_add(1), FULL_WIDTH, HEIGHT);
-        dest.masked_blit(&shadow, mask, mask_pos, system, SHADOW);
-        // Colors are squares of 16 pixels, ten in a row, from y = 48. The glyph takes the
-        // lower part of its square.
-        let column = (color % 10) * 16 + 2;
-        let row = (color / 10).wrapping_mul(16).wrapping_add(48 + 16 - HEIGHT);
-        (column, row)
-    };
-    dest.masked_blit(&rect, mask, mask_pos, system, color_pos);
 }
 
 /// Where the symbol of `code` is in the sheet, `None` if the sheet is too small for it.
@@ -411,21 +593,29 @@ mod tests {
     /// the replacement glyph.
     #[test]
     fn widths_of_all_characters_are_those_of_the_original() {
-        let hash = |name: &str, mincho| {
-            let font = Font::new(Encoding::for_name(name).unwrap(), mincho);
+        let hash = |page: Option<u32>, mincho| {
+            let font = BuiltIn::new(page, mincho);
+            // Control characters take no place
+            let width = |code| {
+                if is_control_character(code) {
+                    0
+                } else {
+                    font.width(code)
+                }
+            };
             assert!((0x1_0000..=0x10_ffff).all(|code| font.width(code) == 12));
             (0..=0xffff).fold(0xcbf2_9ce4_8422_2325_u64, |hash, code| {
-                (hash ^ font.width(code) as u64).wrapping_mul(0x100_0000_01b3)
+                (hash ^ width(code) as u64).wrapping_mul(0x100_0000_01b3)
             })
         };
-        for (names, expected) in [
-            (&["1252", "UTF-8"][..], 0x3acc_481f_8c4b_3453),
-            (&["932", "936", "949", "950"][..], 0x3584_b9e5_4975_51f1),
+        for (pages, expected) in [
+            (&[Some(1252), None][..], 0x3acc_481f_8c4b_3453),
+            (&[932, 936, 949, 950].map(Some)[..], 0x3584_b9e5_4975_51f1),
         ] {
-            for name in names {
+            for &page in pages {
                 // Gothic and mincho differ in the pictures only.
-                assert_eq!(hash(name, false), expected, "gothic {name}");
-                assert_eq!(hash(name, true), expected, "mincho {name}");
+                assert_eq!(hash(page, false), expected, "gothic {page:?}");
+                assert_eq!(hash(page, true), expected, "mincho {page:?}");
             }
         }
     }

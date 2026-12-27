@@ -8,21 +8,27 @@ pub mod battle;
 mod command;
 mod commands_battle;
 mod commands_character;
+mod commands_easyrpg;
 mod commands_flow;
+mod commands_maniac;
+pub mod commands_maniac_battle;
+mod commands_maniac_picture;
 mod commands_map;
 pub(super) mod commands_message;
 mod commands_party;
-mod commands_patch;
 mod commands_picture;
 pub(super) mod commands_scene;
 mod commands_screen;
+mod commands_strings;
 mod commands_system;
 mod commands_values;
-mod control_variables;
+pub(super) mod control_variables;
 mod dispatch;
 mod key_input;
 pub(super) mod shared;
 
+#[cfg(test)]
+pub use commands_strings::try_command;
 pub use key_input::KeyInputState;
 
 use command::Command;
@@ -35,7 +41,10 @@ use super::game::{CharId, Game, InterpreterId};
 use super::input::Button;
 use super::scene::{self, SceneRequest};
 use super::variables::Op;
-use super::{character, event, map, message, output, party, player, scene_battle_2k3, system};
+use super::{
+    character, dynrpg, event, map, message, output, party, player, runtime_patches,
+    scene_battle_2k3, system,
+};
 use crate::lcf::{EventCommand, SaveEventExecFrame, SaveEventExecState};
 
 /// Commands in one frame
@@ -80,6 +89,7 @@ pub enum InterpreterKey {
     /// ID of a common event
     Common(i32),
     Battle,
+    BattleHook,
 }
 
 /// An event that waits for the result of a scene: the place of its command. The original gives
@@ -119,6 +129,16 @@ pub struct Frame {
     pub commands: CommandList,
 }
 
+/// A command that a plugin of the DynRPG patch has changed in the list of its frame
+/// (`DynRpgRestore`)
+#[derive(Clone)]
+struct ChangedCommand {
+    /// Index in `stack`
+    frame: usize,
+    index: i32,
+    original: EventCommand,
+}
+
 #[derive(Clone, Default)]
 pub struct Interpreter {
     /// This is the one for events that stop the player.
@@ -131,6 +151,10 @@ pub struct Interpreter {
     pub keyinput: KeyInputState,
     /// What the last command wants from the scene. It stays until the next `update`.
     pub async_op: Option<AsyncOp>,
+    /// What the last `Call command` stood for (`resolved_cmd`)
+    pub resolved_command: EventCommand,
+    /// `_dynrpg_restore`
+    changed_command: Option<Box<ChangedCommand>>,
 }
 
 impl Interpreter {
@@ -147,10 +171,17 @@ impl Interpreter {
         self.stack.clear();
         self.keyinput = Default::default();
         self.async_op = None;
+        self.changed_command = None;
     }
 
     pub fn is_running(&self) -> bool {
         !self.stack.is_empty()
+    }
+
+    /// False if this was the last turn of the loop that is allowed in this frame.
+    fn count_loop(&mut self) -> bool {
+        self.loop_count += 1;
+        self.loop_count < LOOP_LIMIT
     }
 
     pub fn reached_loop_limit(&self) -> bool {
@@ -196,6 +227,9 @@ impl Interpreter {
             info |= execution as i32;
         }
         let from_map = source == EventType::MapEvent;
+        let frame = self.stack.len();
+        self.changed_command
+            .take_if(|changed| changed.frame >= frame);
         self.stack.push(Frame {
             data: SaveEventExecFrame {
                 id: self.stack.len() as i32 + 1,
@@ -208,6 +242,48 @@ impl Interpreter {
             },
             commands,
         });
+    }
+
+    /// Replaces the command that runs now in the list of its frame. The original comes back when
+    /// another command runs ([`Interpreter::restore_other_command`]), so a command that is
+    /// repeated until it is done stays as it is now.
+    pub fn change_command(&mut self, command: EventCommand) {
+        let depth = self.stack.len();
+        let Some(frame) = self.stack.last_mut() else {
+            return;
+        };
+        let index = frame.data.current_command;
+        let place = usize::try_from(index).ok();
+        let Some(place) = place.and_then(|index| frame.commands.edit().get_mut(index)) else {
+            return;
+        };
+        let original = std::mem::replace(place, command);
+        self.changed_command.get_or_insert_with(|| {
+            Box::new(ChangedCommand {
+                frame: depth - 1,
+                index,
+                original,
+            })
+        });
+    }
+
+    /// `RestoreDynRpgCommand`, before each command
+    pub fn restore_other_command(&mut self) {
+        let Some(changed) = &self.changed_command else {
+            return;
+        };
+        if (changed.frame + 1, changed.index) == (self.stack.len(), self.index()) {
+            return;
+        }
+        let Some(changed) = self.changed_command.take() else {
+            return;
+        };
+        // Its event can be over
+        if let Some(frame) = self.stack.get_mut(changed.frame)
+            && let Some(command) = frame.commands.edit().get_mut(changed.index as usize)
+        {
+            *command = changed.original;
+        }
     }
 
     /// The chosen option of the branch at this depth.
@@ -261,55 +337,6 @@ impl Interpreter {
         }
     }
 
-    /// Goes to the next command with one of these codes that is not deeper than `indent`.
-    pub fn skip_to_next_conditional(&mut self, codes: &[i32], indent: i32) {
-        let Some(frame) = self.stack.last_mut() else {
-            return;
-        };
-        let count = frame.commands.len();
-        let Some(index) = usize::try_from(frame.data.current_command)
-            .ok()
-            .filter(|index| *index < count)
-        else {
-            return;
-        };
-        let found = (index + 1..count).find(|index| {
-            let command = &frame.commands[*index];
-            command.indent <= indent && codes.contains(&command.code)
-        });
-        frame.data.current_command = found.unwrap_or(count) as i32;
-    }
-
-    /// `CommandOptionGeneric`: the start of a branch, such as `Else` or an option of a choice.
-    /// It runs if it was chosen, else it is skipped up to one of the `next` commands.
-    /// `option` is the whole number of the command: one that no byte holds matches nothing.
-    pub fn command_option_generic(&mut self, indent: i32, option: i32, next: &[i32]) -> bool {
-        if i32::from(self.subcommand_index(indent)) == option {
-            self.set_subcommand_index(indent, SUBCOMMAND_SENTINEL);
-        } else {
-            self.skip_to_next_conditional(next, indent);
-        }
-        true
-    }
-
-    /// `GetChoices`: the texts of the options after this command.
-    pub fn choices(&self, max_choices: i32) -> Vec<String> {
-        let Some(frame) = self.frame() else {
-            return Vec::new();
-        };
-        let start = usize::try_from(frame.data.current_command).unwrap_or(0) + 1;
-        let Some(first) = frame.commands.get(start) else {
-            return Vec::new();
-        };
-        (frame.commands[start..].iter())
-            .filter(|command| command.indent == first.indent)
-            .take_while(|command| command.code != EventCommand::SHOW_CHOICE_END)
-            .filter(|command| command.code == EventCommand::SHOW_CHOICE_OPTION)
-            .filter(|command| command.parameters.first().is_some_and(|n| *n < max_choices))
-            .map(|command| command.string.clone())
-            .collect()
-    }
-
     /// `GetSaveState`: the state in the form of a saved game.
     pub fn save_state(&self, env: &Env) -> SaveEventExecState {
         let mut state = self.state.clone();
@@ -342,6 +369,98 @@ impl Interpreter {
 /// stack without commands if not.
 pub fn has_commands(save: &SaveEventExecState) -> bool {
     (save.stack.first()).is_some_and(|frame| !frame.commands.is_empty())
+}
+
+/// `ResolveEventCommand`: a `Call command` of the Maniac patch stands for another command. True
+/// if this is one, then the other one is in `resolved_command` until the next question. It is
+/// made anew each time, which can write variables and draw random numbers.
+#[inline]
+pub fn resolve_command(game: &mut Game, id: InterpreterId, command: &EventCommand) -> bool {
+    command.code == EventCommand::MANIAC_CALL_COMMAND
+        && game.env.is_patch_maniac()
+        && commands_maniac::resolve(game, id, &Command::new(command, 0))
+}
+
+/// Code and indent of a command, or of the one that it stands for
+#[inline]
+fn resolved_place(game: &mut Game, id: InterpreterId, command: &EventCommand) -> (i32, i32) {
+    if resolve_command(game, id, command) {
+        let resolved = &game.interpreter(id).resolved_command;
+        return (resolved.code, resolved.indent);
+    }
+    (command.code, command.indent)
+}
+
+/// `SkipToNextConditional`: goes to the next command with one of these codes that is not deeper
+/// than `indent`.
+fn skip_to_next_conditional(game: &mut Game, id: InterpreterId, codes: &[i32], indent: i32) {
+    let Some(frame) = game.interpreter(id).frame() else {
+        return;
+    };
+    let commands = frame.commands.clone();
+    let Some(index) = usize::try_from(frame.data.current_command)
+        .ok()
+        .filter(|index| *index < commands.len())
+    else {
+        return;
+    };
+    let found = commands[index + 1..].iter().position(|command| {
+        let (code, own_indent) = resolved_place(game, id, command);
+        own_indent <= indent && codes.contains(&code)
+    });
+    let index = found.map_or(commands.len(), |found| index + 1 + found);
+    game.interpreter_mut(id).set_index(index as i32);
+}
+
+/// `CommandOptionGeneric`: the start of a branch, such as `Else` or an option of a choice.
+/// It runs if it was chosen, else it is skipped up to one of the `next` commands.
+/// `option` is the whole number of the command: one that no byte holds matches nothing.
+fn command_option_generic(
+    game: &mut Game,
+    id: InterpreterId,
+    indent: i32,
+    option: i32,
+    next: &[i32],
+) -> bool {
+    let interpreter = game.interpreter_mut(id);
+    if i32::from(interpreter.subcommand_index(indent)) == option {
+        interpreter.set_subcommand_index(indent, SUBCOMMAND_SENTINEL);
+    } else {
+        skip_to_next_conditional(game, id, next, indent);
+    }
+    true
+}
+
+/// `GetChoices`: the texts of the options after this command.
+fn choices(game: &mut Game, id: InterpreterId, max_choices: i32) -> Vec<String> {
+    let mut choices = Vec::new();
+    let Some(commands) = game.interpreter(id).frame().map(|f| f.commands.clone()) else {
+        return choices;
+    };
+    let start = usize::try_from(game.interpreter(id).index()).unwrap_or(0) + 1;
+    let Some(first) = commands.get(start) else {
+        return choices;
+    };
+    let (_, first_indent) = resolved_place(game, id, first);
+    for command in &commands[start..] {
+        let command = match resolve_command(game, id, command) {
+            true => &game.interpreter(id).resolved_command,
+            false => command,
+        };
+        if command.indent != first_indent {
+            continue;
+        }
+        match command.code {
+            EventCommand::SHOW_CHOICE_END => break,
+            EventCommand::SHOW_CHOICE_OPTION
+                if command.parameters.first().is_some_and(|n| *n < max_choices) =>
+            {
+                choices.push(command.string.clone());
+            }
+            _ => {}
+        }
+    }
+    choices
 }
 
 /// `PushInternal`: starts an event on top of the running ones. Empty lists do nothing.
@@ -420,39 +539,48 @@ pub fn update(game: &mut Game, id: InterpreterId, reset_loop_count: bool) {
         return;
     }
 
+    game.env.active_flags_of = Some(id);
     copy_active_flags(game, id);
-    while game.interpreter(id).loop_count < LOOP_LIMIT && step(game, id) {
-        game.interpreter_mut(id).loop_count += 1;
+    if game.interpreter(id).loop_count < LOOP_LIMIT {
+        while step(game, id) {}
     }
-    game.env.active_flags = Default::default();
 
     let interpreter = game.interpreter(id);
     if interpreter.loop_count >= LOOP_LIMIT {
         let event_id = interpreter.frame().map_or(0, |frame| frame.data.event_id);
         output::debug(format_args!("Event {event_id} exceeded execution limit"));
     }
+    // The conditions of the pages are asked with the flags of this interpreter, too
     if map::need_refresh(game) {
         map::refresh(game);
     }
+    game.env.active_flags = Default::default();
+    game.env.active_flags_of = None;
 }
 
 /// The original points to the flags of the interpreter that runs. This has to be called
 /// whenever they can have changed during `update`.
 pub fn copy_active_flags(game: &mut Game, id: InterpreterId) {
-    game.env.active_flags = game.interpreter(id).state.easyrpg_runtime_flags.clone();
+    if game.env.active_flags_of == Some(id) {
+        game.env.active_flags = game.interpreter(id).state.easyrpg_runtime_flags.clone();
+    }
 }
 
 /// One turn of the loop of `Update`. False ends it for this frame.
+///
+/// Looking for the interpreter costs about as much as a short command, so this does it only
+/// again where something else can have changed it.
 fn step(game: &mut Game, id: InterpreterId) -> bool {
     if game.report.error.is_some() {
         return false;
     }
+    let has_requested_scene = game.scenes.has_requested_scene();
+    let mut interpreter = game.interpreter_mut(id);
     // Only one command is allowed after a scene was called
-    if game.scenes.has_requested_scene() && game.interpreter(id).loop_count > 0 {
+    if has_requested_scene && interpreter.loop_count > 0 {
         return false;
     }
 
-    let interpreter = game.interpreter_mut(id);
     if let Some(op) = &interpreter.async_op {
         if *op == AsyncOp::YieldRepeat {
             interpreter.set_index(interpreter.index() - 1);
@@ -467,11 +595,14 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
         {
             return false;
         }
-    } else if interpreter.state.show_message && message::is_message_active(game) {
-        return false;
+        interpreter = game.interpreter_mut(id);
+    } else if interpreter.state.show_message {
+        if message::is_message_active(game) {
+            return false;
+        }
+        interpreter = game.interpreter_mut(id);
     }
 
-    let interpreter = game.interpreter_mut(id);
     let state = &mut interpreter.state;
     state.show_message = false;
     state.abort_on_escape = false;
@@ -497,10 +628,7 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
         return false;
     }
 
-    if !game.interpreter(id).is_running() {
-        return false;
-    }
-    if map::need_refresh(game) {
+    if map::need_refresh(game) && game.interpreter(id).is_running() {
         // This can end the event that runs
         map::refresh(game);
         copy_active_flags(game, id);
@@ -514,26 +642,36 @@ fn step(game: &mut Game, id: InterpreterId) -> bool {
         .ok()
         .filter(|index| *index < frame.commands.len())
     else {
-        return on_finish_stack_frame(game, id);
+        return on_finish_stack_frame(game, id) && game.interpreter_mut(id).count_loop();
     };
 
     // The frame where the index goes on is this one, also when the command pushes another
-    let depth = interpreter.stack.len() - 1;
-    let commands = frame.commands.clone();
-    if !execute_command(game, id, &commands[command]) {
+    let (mut depth, mut commands) = (interpreter.stack.len() - 1, frame.commands.clone());
+    if !game.dynrpg.plugins.is_empty() {
+        dynrpg::on_event_command(game, id);
+        let interpreter = game.interpreter(id);
+        depth = interpreter.stack.len() - 1;
+        commands = interpreter.stack[depth].commands.clone();
+    }
+    let goes_on = execute_command(game, id, &commands[command]);
+    if game.is_battle_running() {
+        runtime_patches::update_scaling(game);
+        // A battle of 2003 that is won ends the event behind this command. The question takes a
+        // random number while there is an enemy.
+        if goes_on && game.env.is_rpg2k3() && super::battle::check_win(game) {
+            return false;
+        }
+    }
+    if !goes_on {
         return false;
     }
-    // A battle of 2003 that is won ends the event behind this command. The question takes a
-    // random number while there is an enemy.
-    if game.is_battle_running() && game.env.is_rpg2k3() && super::battle::check_win(game) {
-        return false;
-    }
-    if let Some(frame) = game.interpreter_mut(id).stack.get_mut(depth)
+    let interpreter = game.interpreter_mut(id);
+    if let Some(frame) = interpreter.stack.get_mut(depth)
         && frame.data.current_command == index
     {
         frame.data.current_command += 1;
     }
-    true
+    interpreter.count_loop()
 }
 
 /// `ExecuteCommand`
@@ -618,6 +756,25 @@ pub fn get_character(
     character_id: i32,
     origin: &str,
 ) -> Option<CharId> {
+    get_character_or(game, id, character_id, origin, |character_id| {
+        output::warning(format_args!(
+            "{origin}: Unknown event with id {character_id}"
+        ));
+    })
+}
+
+/// `GetCharacter` with `silent`: only "this event" where there is none writes a warning.
+pub fn has_character(game: &Game, id: InterpreterId, character_id: i32, origin: &str) -> bool {
+    get_character_or(game, id, character_id, origin, |_| {}).is_some()
+}
+
+fn get_character_or(
+    game: &Game,
+    id: InterpreterId,
+    character_id: i32,
+    origin: &str,
+    warn: impl FnOnce(i32),
+) -> Option<CharId> {
     let mut character_id = character_id;
     if character_id == character::CHAR_THIS_EVENT {
         character_id = this_event_id(game, id);
@@ -631,9 +788,7 @@ pub fn get_character(
     // An event with the ID of the party or a vehicle finds these instead of itself
     let character = character::get(game, character_id, character_id);
     if character.is_none() {
-        output::warning(format_args!(
-            "{origin}: Unknown event with id {character_id}"
-        ));
+        warn(character_id);
     }
     character
 }
@@ -650,7 +805,7 @@ pub fn on_map_change(game: &mut Game) {
 
 /// `Scene::instance->OnEventHpChanged`: only the battle of 2003 shows a number.
 pub fn on_event_hp_changed(game: &mut Game, battler: BattlerId, change: i32) {
-    if game.scenes.current() == scene::SceneKind::Battle && !game.env.has_rpg2k_battle_system() {
+    if game.scenes.current() == scene::SceneKind::Battle && !game.battle.is_scene_of_2000 {
         scene_battle_2k3::on_event_hp_changed(game, battler, change);
     }
 }
@@ -669,6 +824,12 @@ pub fn check_game_over(game: &mut Game) -> bool {
     true
 }
 
+/// `Game_Variables::Set` with the hook of the patches, for who refreshes the map itself
+pub fn set_variable_without_refresh(game: &mut Game, variable_id: i32, value: i32) {
+    game.variables.op(variable_id, Op::Set, value);
+    on_variable_changed(game, variable_id);
+}
+
 /// What most commands do that give a variable a value.
 pub fn set_variable(game: &mut Game, variable_id: i32, value: i32) {
     game.variables.op(variable_id, Op::Set, value);
@@ -676,19 +837,10 @@ pub fn set_variable(game: &mut Game, variable_id: i32, value: i32) {
     on_variable_changed(game, variable_id);
 }
 
+pub use super::runtime_patches::on_variable_range_changed;
+
 /// Hook of patches that watch variables (`RuntimePatches::OnVariableChanged`).
 #[inline]
 pub fn on_variable_changed(game: &mut Game, variable_id: i32) {
     on_variable_range_changed(game, variable_id, variable_id);
-}
-
-/// `RuntimePatches::OnVariableRangeChanged`. M6 ports what these variables of the PowerMode2003
-/// patch start: files, mouse, keys and calculations.
-#[inline]
-pub fn on_variable_range_changed(game: &mut Game, first: i32, last: i32) {
-    if game.env.config.patch_powermode != 0
-        && [1, 3, 4, 7].iter().any(|id| (first..=last).contains(id))
-    {
-        game.command_missing(EventCommand::CONTROL_VARS);
-    }
 }

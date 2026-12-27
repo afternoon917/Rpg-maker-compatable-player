@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 def abis = ABI_FILTERS.split(',').collect { it.trim() }
 def sdlLibs = layout.buildDirectory.dir("sdl3")
 def rustLibs = layout.buildDirectory.dir("rustJniLibs")
+def licenseTexts = layout.buildDirectory.dir("licenseTexts")
 
 android {
     // The JNI function names contain this package, so only the application id differs
@@ -44,6 +45,7 @@ android {
     sourceSets {
         main {
             jniLibs.srcDirs = [sdlLibs, rustLibs]
+            assets.srcDirs += licenseTexts
         }
     }
     androidResources {
@@ -88,7 +90,15 @@ tasks.register('buildRustLibs', Exec) {
         ['-P', '23', '-o', rustLibs.get().asFile.absolutePath, 'build', '--release', '--locked'])
 }
 
-preBuild.dependsOn 'buildRustLibs'
+// The licenses ask for their texts to go with the app
+tasks.register('copyLicenseTexts', Sync) {
+    from("${rootDir}/..") {
+        include 'COPYING', 'THIRD_PARTY_NOTICES'
+    }
+    into licenseTexts.map { it.dir('licenses') }
+}
+
+preBuild.dependsOn 'buildRustLibs', 'copyLicenseTexts'
 
 def fetchSdlAar() {
     def sdlAarFile = layout.projectDirectory.file("SDL3-${sdlVersion}.aar").asFile

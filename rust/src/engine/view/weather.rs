@@ -143,7 +143,7 @@ struct Particle {
 
 impl Particle {
     fn new(width: i32, height: i32, color: impl Fn(i32, i32) -> Option<Color>) -> Self {
-        let empty = || Bitmap::new(width, height, true).expect("the size is valid");
+        let empty = || Bitmap::needed(width, height, true);
         let mut image = empty();
         let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
         for (pixel, (x, y)) in image.pixels_mut().iter_mut().zip(places) {

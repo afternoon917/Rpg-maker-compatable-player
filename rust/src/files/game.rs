@@ -26,14 +26,17 @@ const TEXT: &[&str] = &[".txt", ".csv", ""];
 /// The files a game uses while it runs. The names come from the database, without
 /// an ending and often in another case.
 ///
-/// `find` only knows the files of the game itself, `open` also those of the RTP.
-///
-/// Two more places are missing here: both must look into the folder of the translation
-/// before the one of the game. For pictures and texts the folder with the saved games
-/// comes before all of them if it is not the one of the game.
+/// `find` only knows the files of the game itself, `open` also those of the RTP. Both look into
+/// the folder of the language first that the player has chosen.
 #[derive(Clone, Debug)]
 pub struct GameFiles {
     game: View,
+    /// The endings of the files of the project
+    pub extensions: Extensions,
+    /// Has a folder for each language, `None` if the game has no translations.
+    pub languages: Option<View>,
+    /// The folder of the language now, `None` for that of the game itself
+    pub language: Option<View>,
     rtp: Option<Rc<Rtp>>,
     /// The saved games
     pub save: SaveFolder,
@@ -44,6 +47,9 @@ impl GameFiles {
         Self {
             save: SaveFolder::of_game(&game),
             game,
+            extensions: Extensions::default(),
+            languages: None,
+            language: None,
             rtp: None,
         }
     }
@@ -58,23 +64,44 @@ impl GameFiles {
         &self.game
     }
 
+    /// The folder of the language and that of the game, in the order in which they are asked
+    fn folders(&self) -> impl Iterator<Item = &View> {
+        self.language.iter().chain([&self.game])
+    }
+
     fn find(&self, folder: &str, name: &str, extensions: &[&str]) -> Option<String> {
-        self.game.find(&path::join(folder, name), extensions)
+        let path = path::join(folder, name);
+        self.folders()
+            .find_map(|folder| folder.find(&path, extensions))
+            .filter(|_| !path::leaves(&path))
+    }
+
+    /// Without the RTP
+    fn open_in_folders(&self, path: &str, extensions: &[&str]) -> io::Result<(String, Stream)> {
+        if let Some(language) = &self.language
+            && let Ok(file) = language.open_with_name(path, extensions)
+        {
+            return Ok(file);
+        }
+        self.game.open_with_name(path, extensions)
     }
 
     fn open(&self, folder: &str, name: &str, extensions: &[&str]) -> io::Result<Stream> {
         Ok(self.open_with_name(folder, name, extensions)?.1)
     }
 
+    /// Like `open_text` nothing outside of the folder of the game and of the RTP is opened: the
+    /// commands and scripts of a game choose these names. The original does it.
     fn open_with_name(
         &self,
         folder: &str,
         name: &str,
         extensions: &[&str],
     ) -> io::Result<(String, Stream)> {
-        let file = self
-            .game
-            .open_with_name(&path::join(folder, name), extensions);
+        if path::leaves(&path::join(folder, name)) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let file = self.open_in_folders(&path::join(folder, name), extensions);
         match &self.rtp {
             Some(rtp) if file.is_err() => rtp.open(folder, name, extensions),
             _ => file,
@@ -99,12 +126,27 @@ impl GameFiles {
     }
 
     pub fn open_image(&self, folder: &str, name: &str) -> io::Result<Stream> {
-        self.open(folder, name, IMAGE)
+        Ok(self.open_image_with_name(folder, name)?.1)
     }
 
     /// Also gives the whole path of the file, see [`View::open_with_name`].
     pub fn open_image_with_name(&self, folder: &str, name: &str) -> io::Result<(String, Stream)> {
-        self.open_with_name(folder, name, IMAGE)
+        self.open_with_fallback(folder, name, IMAGE)
+    }
+
+    /// `open_generic_with_fallback`: first in the folder with the saved games, where the game
+    /// can have written files
+    fn open_with_fallback(
+        &self,
+        folder: &str,
+        name: &str,
+        extensions: &[&str],
+    ) -> io::Result<(String, Stream)> {
+        if self.save.is_folder_of(&self.game) || path::leaves(&path::join(folder, name)) {
+            return self.open_with_name(folder, name, extensions);
+        }
+        let saved = self.save.open_below(&path::join(folder, name), extensions);
+        saved.or_else(|_| self.open_with_name(folder, name, extensions))
     }
 
     pub fn open_music(&self, name: &str) -> io::Result<Stream> {
@@ -127,8 +169,26 @@ impl GameFiles {
         self.open("Font", name, FONT)
     }
 
+    pub fn open_font_with_name(&self, name: &str) -> io::Result<(String, Stream)> {
+        self.open_with_name("Font", name, FONT)
+    }
+
+    /// For names from commands of patches: nothing outside of the folders is opened. The one with
+    /// the saved games comes first, where the game can have written files.
     pub fn open_text(&self, name: &str) -> io::Result<Stream> {
-        self.open("Text", name, TEXT)
+        let (path, has_left) = path::below(&path::join("Text", name));
+        if has_left {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        if !self.save.is_folder_of(&self.game)
+            && let Ok((_, file)) = self.save.open_below(&path, TEXT)
+        {
+            return Ok(file);
+        }
+        match path.strip_prefix("Text/") {
+            Some(name) => self.open("Text", name, TEXT),
+            None => Ok(self.open_in_folders(&path, TEXT)?.1),
+        }
     }
 }
 
@@ -385,6 +445,128 @@ mod tests {
             assert_eq!(guess_map_extension(view), None);
             assert_eq!(project_type(view), ProjectType::Supported);
             assert!(!is_rpg2k_project(view));
+        });
+    }
+
+    /// Commands of games choose these names.
+    #[test]
+    fn texts_never_leave_the_folders() {
+        let folder = std::env::temp_dir().join(format!("easyrpg-texts-{}", std::process::id()));
+        for (file, text) in [
+            ("secret.txt", "secret"),
+            ("game/secret.txt", "secret"),
+            ("game/Text/a.txt", "of the game"),
+            ("game/Text/b.csv", "table"),
+            ("save/Text/A.txt", "saved"),
+        ] {
+            let path = folder.join("all").join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let view = |name: &str| {
+            let path = folder.join("all").join(name);
+            View::disk(None).enter(path.to_str().unwrap()).unwrap()
+        };
+        let mut files = GameFiles::new(view("game"));
+        let read = |files: &GameFiles, name: &str| {
+            let bytes = files.open_text(name).ok()?.into_bytes().ok()?;
+            String::from_utf8(bytes).ok()
+        };
+        assert_eq!(read(&files, "a").unwrap(), "of the game");
+        files.save = SaveFolder::new(view("save"));
+        // The saved one comes first.
+        assert_eq!(read(&files, "a").unwrap(), "saved");
+        assert_eq!(read(&files, "B").unwrap(), "table");
+        assert_eq!(read(&files, "../secret").unwrap(), "secret");
+        assert_eq!(read(&files, "../../secret"), None);
+
+        let names = [
+            "../../outside",
+            "..\\..\\outside",
+            "../../../../../../../tmp/outside",
+            "/outside",
+            "x://../../../outside",
+            "../../x://../outside",
+            "file:///outside",
+            "a.txt/../../../outside",
+            "..",
+            "",
+            "\0",
+            "a\0/../../outside",
+            "C:\\outside",
+        ];
+        fs::write(folder.join("outside.txt"), "outside").unwrap();
+        for name in names {
+            assert_ne!(read(&files, name).as_deref(), Some("outside"), "{name:?}");
+            let path = path::join("Text", name) + ".txt";
+            let _ = files.save.write_below(&path, b"written");
+        }
+        assert_eq!(fs::read(folder.join("outside.txt")).unwrap(), b"outside");
+        for (place, count) in [("", 2), ("all", 3), ("all/game", 2)] {
+            let entries = fs::read_dir(folder.join(place)).unwrap().count();
+            assert_eq!(entries, count, "{place}");
+        }
+        assert!(files.save.write_below("Text/New/c.txt", b"new").is_ok());
+        assert_eq!(read(&files, "new\\C").unwrap(), "new");
+        // The original does not follow a link to another folder either
+        #[cfg(unix)]
+        {
+            let link = folder.join("all/save/Text/New/Link");
+            std::os::unix::fs::symlink(folder.join("all/game"), link).unwrap();
+            files.save = SaveFolder::new(view("save"));
+            assert!(files.save.write_below("Text/New/Link/d.txt", b"").is_err());
+            assert!(!folder.join("all/game/d.txt").exists());
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn pictures_and_sounds_never_come_from_outside() {
+        let files = [
+            ("outside.png", 1),
+            ("Music/outside.png", 1),
+            ("game/top.png", 1),
+            ("game/Picture/a.png", 1),
+            ("game/Sound/b.wav", 1),
+            ("save/Picture/c.png", 1),
+        ];
+        with_game("outside", &files, |view| {
+            let mut game = GameFiles::new(view.enter("game").unwrap());
+            for save in [None, Some("save")] {
+                if let Some(folder) = save {
+                    game.save = SaveFolder::new(view.enter(folder).unwrap());
+                    assert!(game.open_image("Picture", "c").is_ok());
+                }
+                for inside in [
+                    "a",
+                    "../Picture/A",
+                    "..\\Picture\\a",
+                    "../top",
+                    "x/../a",
+                    "/a",
+                ] {
+                    assert!(game.open_image("Picture", inside).is_ok(), "{inside}");
+                }
+                assert!(game.open_image("Music", "../Sound/../top").is_ok());
+                assert!(game.open_sound("..\\sound\\b").is_ok());
+                let names = [
+                    "../../outside",
+                    "..\\..\\outside",
+                    "../../game/Picture/../../outside",
+                    "a\0/../../../outside",
+                    "\0/../../../outside",
+                    "../../save/Picture/c",
+                ];
+                for outside in names {
+                    for folder in ["Picture", "."] {
+                        assert!(game.open_image(folder, outside).is_err(), "{outside:?}");
+                    }
+                }
+                for outside in ["../../../game/Sound/b", "..\\..\\game\\Sound\\b"] {
+                    assert!(game.open_sound(outside).is_err() && game.open_music(outside).is_err());
+                    assert_eq!(game.find_sound(outside), None);
+                }
+            }
         });
     }
 

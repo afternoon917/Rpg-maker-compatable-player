@@ -55,6 +55,7 @@ the hash of all its pixels. RECT is X Y WIDTH HEIGHT, OPACITY is TOP BOTTOM SPLI
   zoom SLOT X Y OX OY SOURCE RECT OPACITY ZOOMX ZOOMY
   rotate SLOT X Y OX OY SOURCE RECT OPACITY ZOOMX ZOOMY ANGLE
   effects SLOT X Y OX OY SOURCE RECT OPACITY ZOOMX ZOOMY ANGLE DEPTH PHASE
+  mixed SLOT ... PHASE MODE                  effects with a number of Bitmap::BlendMode
   waver SLOT X Y SOURCE RECT OPACITY ZOOMX ZOOMY DEPTH PHASE
   flipped SLOT X Y SOURCE RECT OPACITY HORIZONTAL VERTICAL
   mirrored SLOT X Y SOURCE RECT OPACITY HORIZONTAL VERTICAL
@@ -493,7 +494,7 @@ def has_inverse(position, origin, zoom, angle):
 class Drawing(Blit):
     """Random operations that change more than the position of the pixels."""
 
-    names = ("stretch double zoom zoom rotate rotate rotate rotate effects waver waver flipped flipped mirrored tinted tinted "
+    names = ("stretch double zoom zoom rotate rotate rotate rotate effects mixed mixed mixed waver waver flipped flipped mirrored tinted tinted "
              "tinted blended blended hue masked maskedfill flip tone blend part color check random random readonly new").split()
 
     def tone(self):
@@ -551,13 +552,15 @@ class Drawing(Blit):
         if name == "hue":
             return name, dst, *position, src, *rect, rng.choice([0.0, 360.0, 720.0, -90.0, rng.randint(0, 360) * 1.0, rng.uniform(-400, 900)])
         opacity = self.opacity(rect[3])
-        if name in ("zoom", "rotate", "effects"):
+        if name in ("zoom", "rotate", "effects", "mixed"):
             if name != "zoom":
                 # Other parts are read from the wrong place, also from outside of the memory
                 rect = 0, 0, *self.sizes[src]
             origin, zoom, angle = self.point(src), zooms(rng), angles(rng)
-            if name == "effects":
+            if name in ("effects", "mixed"):
                 angle = rng.choice([0.0, angle])
+            if name == "mixed" and rng.random() < 0.4:
+                zoom = 1.0, 1.0
             if name != "zoom" and not has_inverse(position, origin, zoom, angle):
                 zoom = 1.0, 1.0
             numbers = name, dst, *position, *origin, src, *rect, *opacity, *zoom
@@ -565,7 +568,8 @@ class Drawing(Blit):
                 return numbers
             if name == "rotate":
                 return *numbers, angle
-            return *numbers, angle, rng.choice([0, 0, rng.randint(-20, 100)]), angles(rng)
+            numbers = *numbers, angle, rng.choice([0, 0, rng.randint(-20, 100)]), angles(rng)
+            return numbers if name == "effects" else (*numbers, rng.choice([4, 5, 6, rng.randint(-1, 17)]))
         if name == "tinted" and self.tints_outside(dst, *position, *rect[2:]):
             position = 0, 0
         numbers = name, dst, *position, src, *rect, *opacity
@@ -624,6 +628,19 @@ def drawing_edges():
             script += [("random", 0, "any", value), ("random", 1, "clear", 0), ("tone", 0, value, 255 - value, 127 + y, 128),
                        ("random", 0, "mixed", value), ("tone", 0, 128, 128, 128, value), ("hue", 1, 0, 0, 0, 0, 0, 256, 2, value * 1.5)]
     yield "tints", script
+
+
+def mode_edges():
+    """All ways to mix pixels, with all pairs of an alpha value of both images and all opacities."""
+    for mode in range(17):
+        for src_alpha, dst_alpha in ((1, 1), (1, 0), (0, 0), (0, 1)):
+            script = [("new", 0, 80, 70, dst_alpha), ("new", 1, 64, 64, src_alpha)]
+            for i in range(256):
+                opacity = (255, 255, 0) if i % 4 < 2 else (i, i, 0) if i % 4 == 2 else (i, 255 - i, i % 60)
+                script += [("random", 0, KINDS[i % 5], i), ("random", 1, KINDS[i // 5 % 6], i + 1000),
+                           ("mixed", 0, i % 21 - 2, i % 9 - 1, 0, 0, 1, -(i % 3), i % 2, 70, 66, *opacity, 1.0, 1.0, 0.0, 0, 0.0, mode)]
+            script += [("readonly", 1), ("random", 0, "any", 1), ("mixed", 0, 1, 1, 0, 0, 1, 0, 0, 64, 64, 255, 255, 0, 1.0, 1.0, 0.0, 0, 0.0, mode)]
+            yield f"mode {mode} {src_alpha}{dst_alpha}", script
 
 
 def rect_script(rng, count):
@@ -724,7 +741,7 @@ def main():
         compare(name, "variables", script)
     for name, script in blit_edges():
         compare(name, "blit", script)
-    for name, script in drawing_edges():
+    for name, script in (*drawing_edges(), *mode_edges()):
         compare(name, "blit", script)
     for i in range(rounds):
         variables = Variables(rng)

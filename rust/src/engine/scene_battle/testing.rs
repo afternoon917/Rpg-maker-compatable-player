@@ -449,7 +449,7 @@ pub fn battle(name: &str, database: &Database, start: Start) -> Game {
     commands.push(command(EventCommand::ERASE_EVENT, &[]));
     let trigger = EventPage::TRIGGER_AUTO_START;
     let map = map_with(vec![event(1, 5, 5, trigger, commands)]);
-    let game = compare_with_original(&Case {
+    compare_with_original(&Case {
         frames: start.frames,
         keys: start.keys,
         pixels: Some(2),
@@ -457,12 +457,10 @@ pub fn battle(name: &str, database: &Database, start: Start) -> Game {
         options: start.options,
         files: files(start.screen),
         ..Case::new(name, database, vec![map])
-    });
-    assert_eq!(game.report.missing_scene, None);
-    game
+    })
 }
 
-fn files((width, height): (i32, i32)) -> Vec<(&'static str, Vec<u8>)> {
+pub fn files((width, height): (i32, i32)) -> Vec<(&'static str, Vec<u8>)> {
     let ini = format!(
         "[RPG_RT]\nGameTitle=test\nFullPackageFlag=1\nWinW={width}\nWinH={height}\n\
          [EasyRPG]\nEncoding=1252\n"

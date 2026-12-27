@@ -9,7 +9,7 @@ use crate::engine::game::{Game, InterpreterId};
 use crate::engine::pending_message::PendingMessage;
 use crate::engine::variables::Op;
 use crate::engine::view::sprite_actor;
-use crate::engine::{message, output, party, player};
+use crate::engine::{battle, message, output, party, player};
 use crate::lcf::{self, Item};
 
 /// `GetActors`: the IDs of the actors that a command is for.
@@ -289,6 +289,7 @@ pub fn command_change_hp(game: &mut Game, _id: InterpreterId, com: &Command) -> 
             continue;
         };
         actor.change_hp(&game.env, amount, lethal);
+        battle::run_state_hooks(game, BattlerId::Actor(actor_id));
         on_event_hp_changed(game, BattlerId::Actor(actor_id), amount);
         if game
             .actors
@@ -333,6 +334,7 @@ pub fn command_change_condition(game: &mut Game, _id: InterpreterId, com: &Comma
         } else {
             // Events can also add battle states
             actor.add_state(&game.env, state_id, true);
+            battle::run_state_hooks(game, BattlerId::Actor(actor_id));
         }
         detect_state_change(game, actor_id);
     }
@@ -343,8 +345,8 @@ pub fn command_change_condition(game: &mut Game, _id: InterpreterId, com: &Comma
 /// `CommandFullHeal`
 pub fn command_full_heal(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
     for actor_id in targets(game, com) {
-        if let Some(actor) = game.actors.get_mut(actor_id) {
-            actor.full_heal(&game.env);
+        if game.actors.get(actor_id).is_some() {
+            actors::full_heal(game, actor_id);
             detect_state_change(game, actor_id);
         }
     }
@@ -372,6 +374,7 @@ pub fn command_simulated_attack(game: &mut Game, _id: InterpreterId, com: &Comma
         }
         let damage = damage.max(0);
         actor.change_hp(env, -damage, true);
+        battle::run_state_hooks(game, BattlerId::Actor(actor_id));
         if com.param(6) != 0 {
             game.variables.op(com.param(7), Op::Set, damage);
             on_variable_changed(game, com.param(7));
@@ -385,9 +388,9 @@ pub fn command_simulated_attack(game: &mut Game, _id: InterpreterId, com: &Comma
 /// `CommandChangeHeroName`
 pub fn command_change_hero_name(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
     let actor_id = value_or_variable_bitfield(game, com, 1, 0, 0);
-    let text = command_string_or_variable_bitfield(game, com, 1, 1, 2);
+    let text = command_string_or_variable_bitfield(game, com, 1, 1, 2).to_owned();
     match game.actors.get_mut(actor_id) {
-        Some(actor) => actor.set_name(&game.env, text),
+        Some(actor) => actor.set_name(&game.env, &text),
         None => output::warning(format_args!("ChangeHeroName: Invalid actor ID {actor_id}")),
     }
     true
@@ -396,9 +399,9 @@ pub fn command_change_hero_name(game: &mut Game, _id: InterpreterId, com: &Comma
 /// `CommandChangeHeroTitle`
 pub fn command_change_hero_title(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
     let actor_id = value_or_variable_bitfield(game, com, 1, 0, 0);
-    let text = command_string_or_variable_bitfield(game, com, 1, 1, 2);
+    let text = command_string_or_variable_bitfield(game, com, 1, 1, 2).to_owned();
     match game.actors.get_mut(actor_id) {
-        Some(actor) => actor.set_title(&game.env, text),
+        Some(actor) => actor.set_title(&game.env, &text),
         None => output::warning(format_args!("ChangeHeroTitle: Invalid actor ID {actor_id}")),
     }
     true
@@ -417,10 +420,10 @@ pub fn command_change_sprite_association(
         ));
         return true;
     }
-    let name = command_string_or_variable_bitfield(game, com, 3, 1, 4);
+    let name = command_string_or_variable_bitfield(game, com, 3, 1, 4).to_owned();
     let index = value_or_variable_bitfield(game, com, 3, 2, 1);
     if let Some(actor) = game.actors.get_mut(actor_id) {
-        actor.set_sprite(&game.env, name, index, com.param(2) != 0);
+        actor.set_sprite(&game.env, &name, index, com.param(2) != 0);
     }
     player::reset_graphic(game);
     true
@@ -429,10 +432,10 @@ pub fn command_change_sprite_association(
 /// `CommandChangeActorFace`
 pub fn command_change_actor_face(game: &mut Game, _id: InterpreterId, com: &Command) -> bool {
     let actor_id = value_or_variable_bitfield(game, com, 2, 0, 0);
-    let name = command_string_or_variable_bitfield(game, com, 2, 1, 3);
+    let name = command_string_or_variable_bitfield(game, com, 2, 1, 3).to_owned();
     let index = value_or_variable_bitfield(game, com, 2, 2, 1);
     match game.actors.get_mut(actor_id) {
-        Some(actor) => actor.set_face(&game.env, name, index),
+        Some(actor) => actor.set_face(&game.env, &name, index),
         None => output::warning(format_args!(
             "CommandChangeActorFace: Invalid actor ID {actor_id}"
         )),

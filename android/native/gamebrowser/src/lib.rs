@@ -50,12 +50,17 @@ pub extern "system" fn Java_org_easyrpg_player_game_1browser_GameScanner_findGam
 /// A folder of Android, or an archive there
 fn open(env: &mut Env, path: JString) -> Result<Option<View>, Error> {
     let path = text(env, path.into())?;
+    Ok(storages().enter(&path))
+}
+
+/// The files of the computer and those of Android
+fn storages() -> Storages {
     let mut storages = Storages::default();
     match SafStorage::new() {
         Ok(storage) => storages.add(SafStorage::START, Rc::new(storage)),
         Err(error) => output::warning(format_args!("{error}")),
     }
-    Ok(storages.enter(&path))
+    storages
 }
 
 fn make_game<'local>(
@@ -139,19 +144,27 @@ fn set_title(env: &mut Env, game: &JObject) -> Result<(), Error> {
     Ok(())
 }
 
-/// `SettingsFontActivity.DrawText(String, int, boolean): byte[]`
+/// `SettingsFontActivity.DrawText(String, int, boolean): byte[]`. `null` if the file is not a font.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_easyrpg_player_settings_SettingsFontActivity_DrawText<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     font: JString<'local>,
-    _size: i32,
+    size: i32,
     is_first_font: bool,
 ) -> JByteArray<'local> {
     system_log::start();
     for_java(&mut env, |env| {
-        let is_built_in = text(env, font.into())?.is_empty();
-        match font_preview::draw(is_built_in, is_first_font) {
+        let path = text(env, font.into())?;
+        let mut file = None;
+        if !path.is_empty() {
+            let (top, name) = storages().locate(&path);
+            let Ok(stream) = top.open_exact(&name) else {
+                return Ok(JByteArray::null());
+            };
+            file = Some((stream, size));
+        }
+        match font_preview::draw(file, is_first_font) {
             Some(picture) => env.byte_array_from_slice(&picture),
             None => Ok(JByteArray::null()),
         }

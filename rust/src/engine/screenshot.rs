@@ -1,9 +1,7 @@
 //! Pictures of the game as files beside the saved games: `TakeScreenshot` of `src/output.cpp`.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use super::game::Game;
-use super::output;
+use super::{output, save};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::png;
 
@@ -11,38 +9,37 @@ use crate::gfx::png;
 /// that fails.
 pub fn take(game: &Game, picture: &Bitmap, is_automatic: bool) {
     let settings = &game.player_settings;
-    let save = &game.files.save;
-    let start = first_part(is_automatic, settings.screenshot_timestamp);
+    let files = &game.files.save;
+    let start = first_part(save::now(game), is_automatic, settings.screenshot_timestamp);
     let mut names = (0..).map(|number| format!("{start}_{number}.png"));
     let mut name = names.next().unwrap_or_default();
     if settings.screenshot_timestamp {
         name = format!("{start}.png");
     }
-    while save.find(&name).is_some() {
+    while files.find(&name).is_some() {
         name = names.next().unwrap_or_default();
     }
     output::debug(format_args!("Saving Screenshot {name}"));
     let scale = settings.screenshot_scale.clamp(1, 24) as usize;
-    let result = png::write(picture, scale).and_then(|bytes| save.write(&name, &bytes));
+    let result = png::write(picture, scale).and_then(|bytes| files.write(&name, &bytes));
     if let Err(error) = result {
         output::debug(format_args!("{name} cannot be written: {error}"));
     }
 }
 
-/// A name for the settings
-pub fn sample_name(is_automatic: bool, has_time: bool) -> String {
-    let start = first_part(is_automatic, has_time);
+/// A name for the settings, `now` is in seconds since 1970
+pub fn sample_name(now: i64, is_automatic: bool, has_time: bool) -> String {
+    let start = first_part(now, is_automatic, has_time);
     let number = if has_time { "" } else { "_0" };
     format!("{start}{number}.png")
 }
 
 /// `GetScreenshotName`. The time is that of UTC, not the local one.
-fn first_part(is_automatic: bool, has_time: bool) -> String {
+fn first_part(now: i64, is_automatic: bool, has_time: bool) -> String {
     let mut name = String::from(if is_automatic { "auto" } else { "screenshot" });
     if has_time {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
         name.push('_');
-        name += &date_and_time(now.map_or(0, |time| time.as_secs()));
+        name += &date_and_time(now.max(0) as u64);
     }
     name
 }

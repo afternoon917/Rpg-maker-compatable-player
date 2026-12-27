@@ -4,13 +4,13 @@ use std::iter;
 
 use super::game::Game;
 use super::input::Button;
-use super::missing_scene;
 use super::player_settings::LanguageAtStart;
 use super::scene::{self, SceneKind, SceneRequest};
 use super::scene_state::Scene;
 use super::scene_title;
 use super::system::{self, Sfx};
 use super::transition::{self, Type};
+use super::translation;
 use super::view::title;
 use super::view::window::Window;
 use super::view::window_command::WindowCommand;
@@ -24,6 +24,8 @@ pub struct SceneLanguage {
     command: WindowCommand,
     /// Has a line about the language under the cursor
     help: WindowHelp,
+    /// `shutdown`: the language was changed, and the next frame leaves the scene.
+    is_done: bool,
 }
 
 /// Whether the player is asked before the title (`PushTitleScene`): for a game with
@@ -52,7 +54,11 @@ impl SceneLanguage {
         scene_title::set_transparency(game, &mut command.window);
         scene_title::set_transparency(game, &mut help.window);
         command.list.request_help(&command.window);
-        let mut scene = Self { command, help };
+        let mut scene = Self {
+            command,
+            help,
+            is_done: false,
+        };
         scene.update_help(game);
         scene
     }
@@ -67,6 +73,34 @@ impl SceneLanguage {
         let text = language.map_or("", |language| &language.description);
         self.help.set_text(game, text);
     }
+
+    /// `ChangeLanguage`
+    fn choose(&mut self, game: &mut Game) {
+        system::se_play_system(game, Sfx::Decision);
+        let index = usize::try_from(self.command.list.index).unwrap_or(0);
+        // The first one is the language of the game itself
+        let language = index
+            .checked_sub(1)
+            .and_then(|index| game.env.languages.get(index));
+        let folder = language.map_or("", |language| &language.folder).to_owned();
+        let current = game.env.language.as_ref();
+        if folder == current.map_or("", |language| &language.folder) {
+            leave(game);
+            return;
+        }
+        translation::select_language(game, &folder);
+        system::reload_system_graphic(game);
+        self.is_done = true;
+    }
+}
+
+/// `PopOrTitle`
+fn leave(game: &mut Game) {
+    if game.scenes.contains(SceneKind::Title) {
+        scene::pop(game);
+    } else {
+        scene::replace(game, SceneRequest::Title);
+    }
 }
 
 impl Scene for SceneLanguage {
@@ -76,23 +110,18 @@ impl Scene for SceneLanguage {
     }
 
     fn update(&mut self, game: &mut Game) {
+        if self.is_done {
+            leave(game);
+            return;
+        }
         self.command.update(game);
         self.update_help(game);
         self.help.update(game);
         if game.input.is_triggered(Button::Decision) {
-            system::se_play_system(game, Sfx::Decision);
-            if self.command.list.index != 0 {
-                // M6 loads the texts and leaves the scene one frame later
-                missing_scene::report(game, "Language: translations");
-            }
-            if game.scenes.contains(SceneKind::Title) {
-                scene::pop(game);
-            } else {
-                scene::replace(game, SceneRequest::Title);
-            }
+            self.choose(game);
         } else if game.input.is_triggered(Button::Cancel) {
             system::se_play_system(game, Sfx::Cancel);
-            if !game.scenes.contains(SceneKind::Title) {
+            if matches!(game.scenes.previous(), SceneKind::Null | SceneKind::Logo) {
                 transition::init_erase(game, Type::FadeOut, None);
             }
             scene::pop(game);

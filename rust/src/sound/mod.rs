@@ -14,6 +14,7 @@ pub mod cache;
 pub mod decoder;
 pub mod midi;
 pub mod mixer;
+mod module;
 pub mod mp3;
 pub mod ogg;
 pub mod opus;
@@ -40,6 +41,8 @@ pub enum Kind {
     Opus,
     Mp3,
     Midi,
+    /// MOD, XM, S3M and IT
+    Module,
 }
 
 impl Kind {
@@ -50,6 +53,7 @@ impl Kind {
             Kind::Opus => "opus",
             Kind::Mp3 => "mp3",
             Kind::Midi => "midi",
+            Kind::Module => "mod",
         }
     }
 }

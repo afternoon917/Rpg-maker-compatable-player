@@ -205,7 +205,10 @@ fn inflate(compressed: &[u8], size: u32) -> Result<Vec<u8>, String> {
     }
     check_size(size.into()).map_err(|error| error.to_string())?;
     // One byte more shows that there is more data.
-    let mut bytes = vec![0; size as usize + 1];
+    let mut bytes = Vec::new();
+    let reserved = bytes.try_reserve_exact(size as usize + 1);
+    reserved.map_err(|error| error.to_string())?;
+    bytes.resize(size as usize + 1, 0);
     let mut decoder = Decompress::new(false);
     let status = decoder.decompress(compressed, &mut bytes, FlushDecompress::Finish);
     // zlib tells more about the damage.

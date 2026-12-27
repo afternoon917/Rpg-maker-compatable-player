@@ -11,7 +11,6 @@ use crate::engine::text_draw;
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
 use crate::gfx::opacity::Opacity;
-use crate::text::Encoding;
 
 const LINE_HEIGHT: i32 = 12;
 const MAX_LINES: usize = 10;
@@ -31,7 +30,7 @@ pub struct MessageOverlay {
     /// The lines are not those of the image.
     dirty: bool,
     /// Frames since the last line has gone or a message was repeated
-    counter: i32,
+    counter: f64,
     /// `SetShowAll`: also the lines that are gone. A key of the player switches it.
     show_all: bool,
 }
@@ -62,11 +61,11 @@ pub fn start(game: &mut Game, messages: Vec<Message>) {
     game.view.overlay = overlay;
 }
 
-/// `Font::Default`, also for the time when the original does not know the game yet
+/// `Font::DefaultBitmapFont`, also for the time when the original does not know the game yet
 pub fn font(game: &Game) -> Font {
     match game.objects_ready {
-        true => Font::current(&game.env, &game.system.data),
-        false => Font::new(Encoding::for_name("1252").expect("it is known"), false),
+        true => Font::built_in(&game.env, &game.system.data),
+        false => Font::new(Some(1252), false),
     }
 }
 
@@ -88,9 +87,9 @@ pub fn update(game: &mut Game) {
     let mut overlay = std::mem::take(&mut game.view.overlay);
     overlay.take_messages(game);
     if overlay.is_visible() {
-        overlay.counter += 1;
-        if overlay.counter > LINE_TIME {
-            overlay.counter = 0;
+        overlay.counter += game.system.options.frame_length();
+        if overlay.counter > f64::from(LINE_TIME) {
+            overlay.counter = 0.0;
             if let Some(line) = overlay.lines.iter_mut().find(|line| !line.hidden) {
                 line.hidden = true;
             }
@@ -154,7 +153,7 @@ impl MessageOverlay {
         {
             line.repeat_count = line.repeat_count.saturating_add(repeated);
             line.hidden = false;
-            self.counter = 0;
+            self.counter = 0.0;
         }
     }
 

@@ -1,13 +1,16 @@
 //! Plays MIDI files: `src/audio_decoder_midi.cpp`.
 //!
 //! A [`Sequencer`] reads the file and tells what is due, the [`Player`] adds volume, balance and
-//! tempo to its messages, and a [`Synth`] has the instruments.
+//! tempo to its messages, and a [`Synth`] has the instruments. The GUS patches of [`gus`] are
+//! different: they read the file themselves, and then only its tempos count here.
 
 pub mod fm;
+pub mod gus;
 pub mod sequencer;
 pub mod soundfont;
 
 use super::Format;
+use super::volume::{self, Stereo};
 use sequencer::{DEFAULT_TEMPO, Sequencer};
 
 /// Of every [`Synth`]: `EP_MIDI_FREQ`
@@ -30,6 +33,26 @@ pub trait Synth: Send {
     /// Wants a message that ends all notes when a file begins: `NeedsSoftReset`.
     fn needs_soft_reset(&self) -> bool {
         false
+    }
+
+    /// The song of instruments that have read the file and take no messages, as WildMidi:
+    /// `SupportsMidiMessages` is false
+    fn song(&mut self) -> Option<&mut gus::Song> {
+        None
+    }
+}
+
+impl Synth for gus::Song {
+    fn message(&mut self, _message: u32) {}
+
+    fn sysex(&mut self, _message: &[u8]) {}
+
+    fn read(&mut self, samples: &mut [i16]) {
+        self.render(samples);
+    }
+
+    fn song(&mut self) -> Option<&mut gus::Song> {
+        Some(self)
     }
 }
 
@@ -64,6 +87,8 @@ pub struct Player {
     /// The loop begins at the end. Then there is silence for ever, as in RPG_RT.
     loops_to_end: bool,
     fade: Option<Fade>,
+    /// The instruments play the file themselves and take no messages
+    is_song: bool,
 }
 
 struct Fade {
@@ -75,18 +100,21 @@ struct Fade {
 
 impl Player {
     /// `Open`. `None` if the file is no MIDI.
-    pub fn open(file: &[u8], synth: Box<dyn Synth>) -> Option<Self> {
+    pub fn open(file: &[u8], mut synth: Box<dyn Synth>) -> Option<Self> {
+        let is_song = synth.song().is_some();
         let mut performer = Performer::new(synth);
         sequencer::Output::reset(&mut performer);
         let sequencer = Sequencer::load(file)?;
         performer.tempos.division = sequencer.division();
         performer.time = sequencer.start_skipping_silence();
+        performer.seek_song(performer.time);
         Some(Self {
             sequencer,
             performer,
             pitch: 1.0,
             loops_to_end: false,
             fade: None,
+            is_song,
         })
     }
 
@@ -96,14 +124,22 @@ impl Player {
             samples.fill(0);
             return samples.len();
         }
-        let size = samples.len() - samples.len() % FORMAT.channels;
-        for step in samples[..size].chunks_mut(FRAMES_OF_STEP * FORMAT.channels) {
+        let mut size = samples.len() - samples.len() % FORMAT.channels;
+        // A song is filled in one piece
+        let frames_of_step = match self.is_song {
+            true => (size / FORMAT.channels).max(1),
+            false => FRAMES_OF_STEP,
+        };
+        for step in samples[..size].chunks_mut(frames_of_step * FORMAT.channels) {
             let frames = step.len() / FORMAT.channels;
             let seconds = frames as f32 / (FORMAT.rate as f32 * 100.0 / self.pitch);
             self.performer.time += i64::from((seconds * 1_000_000.0) as i32);
             self.sequencer
                 .play(self.performer.time, &mut self.performer);
-            self.performer.synth.read(step);
+            match self.performer.synth.song() {
+                Some(song) => size = song.render(step),
+                None => self.performer.synth.read(step),
+            }
         }
         size
     }
@@ -114,6 +150,10 @@ impl Player {
         self.performer.time = time;
         self.performer.tempos.go_back(time);
         self.loops_to_end = time >= self.sequencer.total_time();
+        self.performer.seek_song(match self.loops_to_end {
+            true => self.sequencer.total_time(),
+            false => time,
+        });
     }
 
     pub fn is_finished(&self) -> bool {
@@ -123,6 +163,14 @@ impl Player {
     /// `GetTicks`: in the unit of the file.
     pub fn ticks(&self) -> i32 {
         self.performer.tempos.ticks(self.performer.time)
+    }
+
+    /// `GetVolume` of a song, whose instruments know no volume: the mixer makes it quieter.
+    /// `None` if the messages have the volume.
+    pub fn heard(&self) -> Option<Stereo> {
+        let volume = self.performer.volume * 100.0;
+        let heard = || volume::heard(volume, self.performer.balance);
+        self.is_song.then(heard)
     }
 
     /// Percent
@@ -150,9 +198,11 @@ impl Player {
         self.performer.set_balance(balance);
     }
 
-    /// The tempo in percent: `SetPitch`
-    pub fn set_pitch(&mut self, pitch: i32) {
-        self.pitch = pitch as f32;
+    /// The tempo in percent: `SetPitch`. False for a song, which only the resampler can make
+    /// faster.
+    pub fn set_pitch(&mut self, pitch: i32) -> bool {
+        self.pitch = if self.is_song { 100.0 } else { pitch as f32 };
+        !self.is_song
     }
 
     /// `Update`: goes on with the fade.
@@ -208,6 +258,15 @@ impl Performer {
             balance: 50,
             channels: [channel; _],
             tempos: Tempos::default(),
+        }
+    }
+
+    /// `Seek` of `WildMidiDecoder`: to the frame of a time
+    fn seek_song(&mut self, time: i64) {
+        // A time before the last tempo can be negative: then the library does nothing
+        let frame = self.tempos.samples(time) as u32;
+        if let Some(song) = self.synth.song() {
+            song.seek(frame);
         }
     }
 
@@ -306,6 +365,8 @@ struct Tempo {
     /// Where it begins
     time: i64,
     ticks: i32,
+    /// The frame that belongs to `time`
+    samples: i32,
 }
 
 impl Tempos {
@@ -314,6 +375,7 @@ impl Tempos {
             ticks_per_microsecond: self.ticks_per_microsecond(DEFAULT_TEMPO),
             time: 0,
             ticks: 0,
+            samples: 0,
         })
     }
 
@@ -329,11 +391,23 @@ impl Tempos {
         // The original takes the new tempo for the ticks before it, too.
         let mut change = self.current();
         change.ticks_per_microsecond = self.ticks_per_microsecond(tempo);
-        change.ticks = change.ticks_at(time);
+        let ticks = change.ticks_since(time);
+        change.ticks = change.ticks.wrapping_add(ticks);
+        let samples = ticks.wrapping_mul(change.samples_per_tick());
+        change.samples = change.samples.wrapping_add(samples);
         change.time = time;
         // `go_back` would never stop at those from here on
         while self.changes.pop_if(|last| last.time >= time).is_some() {}
         self.changes.push(change);
+    }
+
+    /// `GetSamples`: the frame of a time
+    fn samples(&self, time: i64) -> i32 {
+        let tempo = self.current();
+        let samples = tempo
+            .ticks_since(time)
+            .wrapping_mul(tempo.samples_per_tick());
+        tempo.samples.wrapping_add(samples)
     }
 
     /// `reset_tempos_after_loop`: forgets what comes after `time`.
@@ -343,9 +417,17 @@ impl Tempos {
 }
 
 impl Tempo {
+    fn ticks_since(self, time: i64) -> i32 {
+        (self.ticks_per_microsecond * (time - self.time) as f64) as i32
+    }
+
     fn ticks_at(self, time: i64) -> i32 {
-        let ticks = self.ticks_per_microsecond * (time - self.time) as f64;
-        self.ticks.wrapping_add(ticks as i32)
+        self.ticks.wrapping_add(self.ticks_since(time))
+    }
+
+    /// In whole frames, so long songs drift
+    fn samples_per_tick(self) -> i32 {
+        (f64::from(FORMAT.rate) / (self.ticks_per_microsecond * 1_000_000.0)) as i32
     }
 }
 
@@ -460,5 +542,29 @@ mod tests {
         player.set_pitch(-10);
         play(&mut player, 90);
         assert_eq!(player.performer.tempos.changes.len(), 2);
+    }
+
+    /// GUS patches get no messages: the mixer has the volume, and the resampler the speed.
+    #[test]
+    fn a_song_takes_its_volume_from_the_mixer() {
+        let empty = &mut |name: &str| (name == "a.cfg").then(Vec::new);
+        let bank = Arc::new(gus::Bank::open("a.cfg", 44100, empty).unwrap());
+        // Two quarters of 500 ms
+        let file = sequencer::tests::file(500, &[&[0, 0x90, 60, 100, 0x87, 0x68, 0xff, 0x2f, 0]]);
+        let song = bank.song(&file, empty).unwrap();
+        let mut player = Player::open(&file, Box::new(song)).unwrap();
+
+        assert!(!player.set_pitch(150));
+        player.set_volume(70);
+        player.set_balance(20);
+        assert_eq!(player.heard(), Some(volume::heard(70.0, 20)));
+        player.fade(0, 200);
+        play(&mut player, 150);
+        player.update();
+        assert_eq!(player.heard(), Some(volume::heard(35.0, 20)));
+        let mut samples = vec![0; 88200];
+        assert!(player.read(&mut samples) < samples.len() && player.is_finished());
+        player.rewind();
+        assert!(!player.is_finished() && player.read(&mut samples) > 0);
     }
 }

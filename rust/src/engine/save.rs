@@ -5,9 +5,9 @@ use std::time::SystemTime;
 
 use super::battler::{self, BattlerId};
 use super::game::Game;
-use super::output;
 use super::scene::SceneKind;
 use super::vehicle::VehicleType;
+use super::{dynrpg, output, pictures};
 use crate::files::savegame_name;
 use crate::lcf::{self, Save, SaveCommonEvent, SaveSystem, SaveTitle};
 use crate::probe::fnv1a;
@@ -33,17 +33,25 @@ pub fn save(game: &mut Game, slot: i32) -> bool {
         (game.system.data.save_slot, game.system.data.save_count) = old;
         return false;
     }
-    // M6: what DynRPG plugins save
+    dynrpg::save(game, slot);
     true
 }
 
 /// The content of the file. The game counts that it was saved.
 pub fn make_file(game: &mut Game, slot: i32) -> lcf::Result<Vec<u8>> {
+    if game.pictures.count() > pictures::MAX_SAVED_PICTURES {
+        return Err(lcf::Error("There are too many pictures"));
+    }
     let mut save = fill_save(game);
     save.title = title(game);
     save.system.save_slot = slot;
-    // M6: with a translation the texts are in UTF-8
-    save.prepare_save(VERSION, 0, now(game));
+    // The texts of a translation do not always fit into the encoding of the game
+    let codepage = if game.env.language.is_some() {
+        65001
+    } else {
+        0
+    };
+    save.prepare_save(VERSION, codepage, now(game));
     save.system.scene = rpg_rt_scene(game.scenes.current());
     if game.env.is_rpg2k() {
         for event in &mut save.map_info.events {
@@ -57,7 +65,7 @@ pub fn make_file(game: &mut Game, slot: i32) -> lcf::Result<Vec<u8>> {
 }
 
 /// Seconds since 1970
-fn now(game: &Game) -> i64 {
+pub fn now(game: &Game) -> i64 {
     game.start.fixed_time.unwrap_or_else(|| {
         let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         time.map_or(0, |time| time.as_secs() as i64)
@@ -126,12 +134,13 @@ pub fn fill_save(game: &Game) -> Save {
         inventory: game.party.data.clone(),
         actors: game.actors.save_data(),
         screen: game.screen.data.clone(),
-        pictures: game.pictures.save_data(&game.env),
+        pictures: game.pictures.save_data(&game.env, &game.view),
         ..Default::default()
     };
     save.system.switches = game.switches.data().to_vec();
     save.system.variables = game.variables.data().to_vec();
     save.system.maniac_strings = game.strings.save_data();
+    save.easyrpg_data.windows = game.windows.save_data();
     prepare_map(game, &mut save);
     save
 }

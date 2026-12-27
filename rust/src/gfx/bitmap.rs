@@ -11,6 +11,65 @@ use super::color::Color;
 use super::image::{self, Image};
 use super::opacity::{ImageOpacity, Opacity};
 use super::rect::Rect;
+use std::cell::Cell;
+use std::ops::{Deref, DerefMut};
+
+/// Limit of this port for the pixels of all images together, 512 MiB: a game can show as many as
+/// it likes. The original ends when there is no memory left.
+const MAX_PIXELS: usize = 1 << 27;
+
+/// Images up to this size may be twice as many: windows and the screen need them.
+const SMALL: usize = 1 << 17;
+
+thread_local! {
+    static PIXELS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The pixels of an image, which count for [`MAX_PIXELS`] as long as they are there
+struct Pixels(Vec<u32>);
+
+impl Pixels {
+    fn new(pixels: Vec<u32>) -> Self {
+        PIXELS.set(PIXELS.get() + pixels.len());
+        Self(pixels)
+    }
+
+    /// Whether there is room for so many more
+    fn has_room(count: usize) -> bool {
+        let limit = if count <= SMALL {
+            2 * MAX_PIXELS
+        } else {
+            MAX_PIXELS
+        };
+        PIXELS.get() + count <= limit
+    }
+}
+
+impl Clone for Pixels {
+    fn clone(&self) -> Self {
+        Self::new(self.0.clone())
+    }
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        PIXELS.set(PIXELS.get().saturating_sub(self.0.len()));
+    }
+}
+
+impl Deref for Pixels {
+    type Target = [u32];
+
+    fn deref(&self) -> &[u32] {
+        &self.0
+    }
+}
+
+impl DerefMut for Pixels {
+    fn deref_mut(&mut self) -> &mut [u32] {
+        &mut self.0
+    }
+}
 
 /// An image. Pixels are `0xAARRGGBB` with alpha multiplied into the colors.
 ///
@@ -20,7 +79,7 @@ use super::rect::Rect;
 pub struct Bitmap {
     width: i32,
     height: i32,
-    pixels: Vec<u32>,
+    pixels: Pixels,
     transparent: bool,
     image_opacity: ImageOpacity,
     /// Opacity of the tiles of a chipset, [`Bitmap::TILE_SIZE`] pixels wide and high
@@ -48,15 +107,22 @@ impl Bitmap {
     pub const TILE_SIZE: i32 = 16;
 
     /// Creates an image with all pixels 0. `None` for sizes where the original
-    /// stops with an error, and for images that are too large.
+    /// stops with an error, for images that are too large, and if there are too many.
     pub fn new(width: i32, height: i32, transparent: bool) -> Option<Self> {
         let count = if width == 0 || height == 0 {
             0
         } else {
-            image::pixel_count(width, height)?
+            image::pixel_count(width, height).filter(|count| Pixels::has_room(*count))?
         };
         let pixels = vec![0; count];
         Some(Self::with_pixels(width, height, pixels, transparent))
+    }
+
+    /// An image that the engine cannot do without, however many a game shows. The size is known to be
+    /// good.
+    pub fn needed(width: i32, height: i32, transparent: bool) -> Self {
+        let count = image::pixel_count(width, height).expect("the size is valid");
+        Self::with_pixels(width, height, vec![0; count], transparent)
     }
 
     /// Without checks, for sizes that are known to be good.
@@ -64,7 +130,7 @@ impl Bitmap {
         Self {
             width,
             height,
-            pixels,
+            pixels: Pixels::new(pixels),
             transparent,
             image_opacity: ImageOpacity::Alpha8Bit,
             tile_opacity: Vec::new(),
@@ -100,6 +166,10 @@ impl Bitmap {
             .ok()?;
         let mut pixels = image.pixels;
         if pixels.is_empty() {
+            return None;
+        }
+        if !Pixels::has_room(pixels.len()) {
+            output::warning(format_args!("Too many images: {name}"));
             return None;
         }
         for (y, row) in pixels.chunks_exact_mut(image.width as usize).enumerate() {
@@ -589,6 +659,7 @@ fn multiply_alpha(pixel: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::blend_mode::BlendMode;
     use super::super::color::Tone;
     use super::super::image::files;
     use super::super::mask::AlphaMask;
@@ -720,6 +791,8 @@ mod tests {
                     let (x, y) = (value(), value());
                     dst.blit(x, y, &src, &a, opacity);
                     dst.blit_fast(x, y, &src, &a, opacity);
+                    let mode = BlendMode::from_number(b.x & 31);
+                    dst.mode_blit(x, y, &src, &a, opacity, mode);
                     // Not with large patterns, which take long without optimization
                     if a.width < 256 && a.height < 256 {
                         dst.tiled_blit((x, y), &a, &src, &b, opacity);
@@ -826,6 +899,22 @@ mod tests {
         // Drawing does not work with so many columns
         let wide = read(&file(&[1; 32768], 32767, 1, &[]), false, flags);
         assert!(wide.unwrap().pixels().iter().all(|pixel| *pixel == 0));
+    }
+
+    #[test]
+    fn all_images_together_have_a_limit() {
+        const SIDE: i32 = 8192;
+        let new = |side| Bitmap::new(side, side, true);
+        let images = [new(SIDE).unwrap(), new(SIDE).unwrap()];
+        assert!(new(SIDE).is_none() && new(400).is_none());
+        assert_eq!(Bitmap::needed(400, 400, true).width(), 400);
+        let file = files::png(600, 600);
+        let read = || Bitmap::from_file(&file, "a", true, Flags::default());
+        assert!(read().is_none());
+        let small: Vec<_> = std::iter::from_fn(|| new(320)).collect();
+        assert_eq!(small.len(), MAX_PIXELS / (320 * 320));
+        drop((images, small));
+        assert!(new(SIDE).is_some() && read().is_some());
     }
 
     /// Every file ends somewhere or has a wrong byte.

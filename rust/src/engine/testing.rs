@@ -8,11 +8,12 @@ use super::map_data::{BLOCK_E, BLOCK_E_INDEX, BLOCK_F};
 use super::scene::SceneKind;
 use super::{map, save};
 use crate::files::{GameFiles, View};
+use crate::gfx::bitmap::{Bitmap, Flags};
 use crate::gfx::image::files;
 use crate::lcf::{
     self, Chipset, Database, EventCommand, EventPage, MapInfo, MoveCommand, Terrain, TreeMap,
 };
-use crate::probe::play::{self, Layers};
+use crate::probe::play::{self, Layers, RawInput};
 use crate::text::Encoding;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -345,6 +346,10 @@ pub struct Case<'a> {
     /// The settings of the player: `config.ini` in the folder `config`. What the program
     /// writes into it is compared with what the original writes.
     pub config: Option<&'a str>,
+    /// Keys and the mouse for patches, as the file of the option `--keys`: see [`RawInput`]. They
+    /// come by the frame of the trace, which also counts the logo. Only for
+    /// [`compare_with_original`].
+    pub raw_input: &'a str,
 }
 
 /// Every chunk of the state
@@ -370,6 +375,7 @@ impl<'a> Case<'a> {
             options: &[],
             load: None,
             config: None,
+            raw_input: "",
         }
     }
 
@@ -429,8 +435,7 @@ pub fn taps(frame: i32) -> Vec<Button> {
 
 /// The name of the last scene. The end of the keys has left all of them.
 pub fn scene_at_end(game: &Game) -> &'static str {
-    let missing = game.report.missing_scene;
-    missing.unwrap_or(game.scenes.shown.name())
+    game.scenes.shown.name()
 }
 
 /// A folder that is deleted at the end of a test, also after a panic
@@ -457,8 +462,6 @@ impl Drop for TestFolder {
 ///
 /// It needs the program of `reference/build.sh`: `EASYRPG_REFERENCE=.../headless cargo test`.
 /// Without it this only plays here.
-///
-/// A scene that is not ported ends the comparison, `game.report.missing_scene` tells which.
 ///
 /// With `EASYRPG_KEEP_PICTURES=folder` the pictures of a frame that differs are kept there, and
 /// with `EASYRPG_KEEP_EVERY=n` also each n-th picture of this side, to see what a case plays.
@@ -490,6 +493,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         .map(|original| original.play(max_frames, &[]));
     // What the original has saved must not be there when the game begins here
     let theirs = take_saved_games(&folder.0);
+    let their_files = take_written_files(&folder.0, case);
     let config = folder.0.join("config/config.ini");
     let their_config = std::fs::read_to_string(&config).ok();
     write_files(&folder.0, case);
@@ -499,9 +503,12 @@ pub fn compare_with_original(case: &Case) -> Game {
         .map(|trace| trace.split_inclusive('\n').peekable());
 
     let mut game = play::load(&arguments).unwrap_or_else(|(_, error)| panic!("{error}"));
+    let raw_input = RawInput::parse(case.raw_input);
+    raw_input.apply(&mut game, 1);
     let every = std::env::var("EASYRPG_KEEP_EVERY").ok();
     let every = every.and_then(|number| number.parse::<i32>().ok());
-    let end = play::play(&mut game, max_frames, layers, |game, frame, line, _| {
+    play::play(&mut game, max_frames, layers, |game, frame, line, _| {
+        raw_input.apply(game, frame + 1);
         if let (Some(true), Some(screen)) =
             (every.map(|every| frame % every == 0), game.view.screen())
         {
@@ -560,6 +567,7 @@ pub fn compare_with_original(case: &Case) -> Game {
         println!("{:?}", game.transition);
         // Again, for the values
         take_saved_games(&folder.0);
+        take_written_files(&folder.0, case);
         write_files(&folder.0, case);
         original.play(frame, &[("--dump-frame", frame)]);
         let dump = |extension| folder.0.join(format!("trace.{frame}.{extension}"));
@@ -577,10 +585,15 @@ pub fn compare_with_original(case: &Case) -> Game {
         }
         panic!("{} differs in frame {frame}", case.name);
     });
-    if let (Some(mut lines), false) = (lines, matches!(end, play::End::MissingScene(_))) {
+    if let Some(mut lines) = lines {
         assert_eq!(lines.next(), None, "the original goes on");
         let ours = take_saved_games(&folder.0);
         assert!(ours == theirs, "{}: saved games differ", case.name);
+        let ours = take_written_files(&folder.0, case);
+        assert!(ours.keys().eq(their_files.keys()), "{:?}", ours.keys());
+        for (name, file) in ours {
+            assert!(file == their_files[&name], "{}: {name} differs", case.name);
+        }
         if case.config.is_some() {
             let ours = std::fs::read_to_string(&config).ok();
             assert_eq!(ours, their_config, "{}: config.ini differs", case.name);
@@ -589,18 +602,63 @@ pub fn compare_with_original(case: &Case) -> Game {
     game
 }
 
-/// Removes the saved games from the folder: names and contents.
+/// Removes the saved games from the folder, and what plugins of the DynRPG patch have written:
+/// names and contents.
 fn take_saved_games(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     let files = std::fs::read_dir(folder).unwrap().map(|file| file.unwrap());
+    let is_saved = |name: &str| {
+        let name = name.to_lowercase();
+        [".lsd", ".lgs", ".dyn"]
+            .iter()
+            .any(|end| name.ends_with(end))
+    };
+    let record = "DynPlugins/DynParamsRecord.txt";
     files
         .map(|file| (file.file_name().into_string().unwrap(), file.path()))
-        .filter(|(name, path)| name.to_lowercase().ends_with(".lsd") && path.is_file())
+        .filter(|(name, _)| is_saved(name))
+        .chain([(record.to_owned(), folder.join(record))])
+        .filter(|(_, path)| path.is_file())
         .map(|(name, path)| {
             let content = std::fs::read(&path).unwrap();
             std::fs::remove_file(path).unwrap();
             (name, content)
         })
         .collect()
+}
+
+/// Removes the files in folders that a command has written. Of an image only the pixels count.
+fn take_written_files(folder: &Path, case: &Case) -> BTreeMap<String, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let mut folders: Vec<_> = std::fs::read_dir(folder).unwrap().collect();
+    while let Some(entry) = folders.pop() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            folders.extend(std::fs::read_dir(path).unwrap());
+            continue;
+        }
+        let name = path.strip_prefix(folder).unwrap().to_str().unwrap();
+        let is_known = case.files.iter().any(|(known, _)| *known == name);
+        if is_known || !name.contains('/') || name.starts_with("config/") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let image = Bitmap::from_file(&bytes, name, true, Flags::default());
+        let bytes = image.map_or(bytes.clone(), |image| {
+            // The color type is behind the size
+            let header = [
+                image.width() as u32,
+                image.height() as u32,
+                bytes[25].into(),
+            ];
+            let numbers = header.iter().chain(image.pixels());
+            numbers.flat_map(|number| number.to_le_bytes()).collect()
+        });
+        files.insert(name.to_owned(), bytes);
+        std::fs::remove_file(&path).unwrap();
+        // Only if nothing else is in it
+        let _ = std::fs::remove_dir(path.parent().unwrap());
+    }
+    files
 }
 
 /// Plays the case, saves the game each time when its frame counter comes to one of `moments`,
@@ -649,6 +707,8 @@ pub fn save_at(case: &Case, moments: &[i32]) -> Vec<Vec<u8>> {
         },
     );
     assert_eq!(files.len(), moments.len(), "the game was over too early");
+    // The original must not find what a command has written here
+    take_written_files(&folder.0, case);
     if let Some(program) = original_program() {
         let original = Original {
             program,
@@ -857,6 +917,10 @@ impl Original<'_> {
         command.args(["play", "--layers", self.layers, "--trace"]);
         command.arg(&trace).args(self.arguments);
         command.args(["--max-frames", &max_frames.to_string()]);
+        let raw_input = self.folder.join("raw-input");
+        if raw_input.exists() {
+            command.arg("--keys").arg(raw_input);
+        }
         for (option, frame) in options {
             command.args([option, frame.to_string().as_str()]);
         }
@@ -887,7 +951,7 @@ pub fn write_game(folder: &Path, case: &Case) {
     write_files(folder, case);
 }
 
-/// `files` and `load`
+/// `files`, `load`, `config` and `raw_input`
 fn write_files(folder: &Path, case: &Case) {
     let files = case
         .files
@@ -895,7 +959,9 @@ fn write_files(folder: &Path, case: &Case) {
         .map(|(path, file)| (*path, file.as_slice()));
     let load = (case.load.iter()).map(|file| ("Save01.lsd", file.as_slice()));
     let config = (case.config).map(|file| ("config/config.ini", file.as_bytes()));
-    for (path, file) in files.chain(load).chain(config) {
+    let raw_input = Some(("raw-input", case.raw_input.as_bytes()));
+    let raw_input = raw_input.filter(|(_, file)| !file.is_empty());
+    for (path, file) in files.chain(load).chain(config).chain(raw_input) {
         let path = folder.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, file).unwrap();

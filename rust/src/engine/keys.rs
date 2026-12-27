@@ -12,7 +12,7 @@ macro_rules! keys {
         pub enum Key { $($name),* }
 
         impl Key {
-            const ALL: &[Key] = &[$(Key::$name),*];
+            pub(super) const ALL: &[Key] = &[$(Key::$name),*];
             const NAMES: &[&str] = &[$(stringify!($name)),*];
         }
     };
@@ -76,7 +76,7 @@ impl Key {
         }
     }
 
-    fn by_name(name: &str) -> Option<Self> {
+    pub fn by_name(name: &str) -> Option<Self> {
         let index = Self::NAMES.iter().position(|known| *known == name)?;
         Some(Self::ALL[index])
     }
@@ -282,6 +282,11 @@ impl KeySet {
     /// The keys that are down, in the order of `InputKey`
     pub fn iter(&self) -> impl Iterator<Item = Key> + '_ {
         Key::ALL.iter().copied().filter(|key| self.contains(*key))
+    }
+
+    /// The keys that are only down here and not in `others`
+    pub fn without(&self, others: &KeySet) -> KeySet {
+        KeySet(std::array::from_fn(|at| self.0[at] && !others.0[at]))
     }
 
     pub fn swap(&mut self, one: Key, other: Key) {

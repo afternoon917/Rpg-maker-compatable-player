@@ -8,15 +8,18 @@ use std::f64::consts::PI;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
+use easyrpg::engine::font::{Font, Ink, Unit};
 use easyrpg::engine::output;
 use easyrpg::engine::rand::Rand;
 use easyrpg::engine::switches::Switches;
+use easyrpg::engine::text_draw::{self, Align};
 use easyrpg::engine::variables::{Op, Variables};
 use easyrpg::gfx::bitmap::Bitmap;
 use easyrpg::gfx::color::{Color, Tone};
 use easyrpg::gfx::mask::AlphaMask;
 use easyrpg::gfx::opacity::Opacity;
 use easyrpg::gfx::rect::Rect;
+use easyrpg::gfx::transform::Effects;
 
 const REPETITIONS: usize = 7;
 const TIME: Duration = Duration::from_millis(20);
@@ -73,6 +76,7 @@ fn main() {
     switches(&bench);
     bitmaps(&bench);
     blending(&bench);
+    texts(&bench);
 }
 
 /// Calls `op` with the numbers from 1 to [`SIZE`] in turn.
@@ -188,6 +192,16 @@ fn bitmaps(bench: &Bench) {
     bench.run("BM_StretchBlitRect", || {
         black_box(&mut dst).stretch_blit(&rect, black_box(&src), &src.rect(), opacity)
     });
+    let src = new(60, 60);
+    let (part, corner, center, zoom) = (src.rect(), (0, 0), (30, 30), (2.0, 2.0));
+    bench.run("BM_ZoomOpacityBlit", || {
+        let src = black_box(&src);
+        black_box(&mut dst).zoom_opacity_blit(corner, center, src, &part, zoom, opacity)
+    });
+    bench.run("BM_RotateZoomOpacityBlit", || {
+        let src = black_box(&src);
+        black_box(&mut dst).rotate_zoom_opacity_blit(corner, center, src, &part, PI, zoom, opacity)
+    });
     let src = new(320, 240);
     bench.run("BM_FlipBlit", || {
         black_box(&mut dst).flip_blit(0, 0, black_box(&src), &rect, true, true, opacity)
@@ -197,6 +211,17 @@ fn bitmaps(bench: &Bench) {
     });
     bench.run("BM_HueChangeBlit", || {
         black_box(&mut dst).hue_change_blit(0, 0, black_box(&src), &rect, 1.0)
+    });
+    let effects = Effects {
+        zoom_x: 2.0,
+        zoom_y: 2.0,
+        angle: PI,
+        waver_depth: 2,
+        waver_phase: PI,
+        ..Effects::default()
+    };
+    bench.run("BM_EffectsBlit", || {
+        black_box(&mut dst).effects_blit(corner, corner, black_box(&src), &rect, opacity, &effects)
     });
     let tone = Tone::new(255, 255, 255, 128);
     bench.run("BM_ToneBlit", || {
@@ -340,5 +365,54 @@ fn effects(bench: &Bench, dst: &mut Bitmap, mixed: &mut Bitmap, sprite: &mut Bit
             let pos = (part.x, part.y);
             dst.masked_blit(&part, &mask, pos, src, pos);
         }
+    });
+}
+
+/// `font.cpp` and `text.cpp` of the original
+fn texts(bench: &Bench) {
+    let font = Font::new(None, false);
+    let unit = |character| Unit {
+        glyph: u32::from(character),
+        is_exfont: false,
+    };
+    bench.run("BM_FontSizeStr", || {
+        let text = black_box("Alex landed a critical hit on Slime!");
+        black_box(text_draw::size(black_box(&font), text));
+    });
+    bench.run("BM_FontSizeChar", || {
+        black_box(black_box(&font).size(black_box(unit('\\'))));
+    });
+
+    let mut surface = new(240, 80);
+    let system = Bitmap::new(160, 80, false).unwrap();
+    let white = Color::new(255, 255, 255, 255);
+    let mut character = |name: &str, letter, ink| {
+        bench.run(name, || {
+            black_box(font.render(
+                black_box(&mut surface),
+                (0, 0),
+                black_box(unit(letter)),
+                ink,
+            ));
+        });
+    };
+    character("BM_Render", '\\', Ink::System(&system, 0));
+    character("BM_TextDrawCharSystem", 'X', Ink::System(&system, 0));
+    character("BM_TextDrawCharColor", 'X', Ink::Color(white));
+
+    let text = black_box("Alex $A landed a critical hit on Slime $B!");
+    let ink = (&system, 0);
+    bench.run("BM_TextDrawStrSystem", || {
+        text_draw::draw(
+            black_box(&mut surface),
+            (0, 0),
+            &font,
+            ink,
+            text,
+            Align::Left,
+        );
+    });
+    bench.run("BM_TextDrawStrColor", || {
+        text_draw::draw_color(black_box(&mut surface), 0, 0, &font, white, text);
     });
 }

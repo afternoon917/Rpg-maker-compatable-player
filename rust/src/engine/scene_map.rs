@@ -11,8 +11,10 @@ use super::player::{TeleportTarget, TeleportType};
 use super::scene::{self, Continuation, SceneKind, SceneRequest, async_next};
 use super::system::{self, Bgm, SystemTransition};
 use super::transition::{self, Type};
+use super::variables::Op;
 use super::view::spriteset_map;
-use super::{map, message, pictures, player, screen, window_message};
+use super::{actors, dynrpg, load, map, message, pictures, player, save, screen, window_message};
+use crate::files::savegame_name;
 use crate::lcf::Music;
 
 /// How a teleport goes on (`TeleportParams`)
@@ -37,6 +39,10 @@ pub struct SceneMap {
     /// What goes on after an inn or a quick teleport
     pub map_async_continuation: Option<Continuation>,
     pub teleports_in_frame: u32,
+    /// Saved games that commands have loaded, see [`MAX_LOADS_IN_FRAME`]
+    pub loads_in_frame: u32,
+    /// All operations of commands, see [`MAX_OPERATIONS_IN_FRAME`]
+    pub operations_in_frame: u32,
 }
 
 /// Where the update of the map goes on, `None` from the start
@@ -47,6 +53,10 @@ const THIS: SceneKind = SceneKind::Map;
 /// With more the maps send the party to each other without end. The original calls itself until
 /// the stack is full. Here they are inside of each other too, so not more than fit.
 const MAX_TELEPORTS_IN_FRAME: u32 = 300;
+/// The same for a saved game in which the next command loads it again
+const MAX_LOADS_IN_FRAME: u32 = 10;
+/// The same for an event that puts a copy of itself in its place, which does this again
+const MAX_OPERATIONS_IN_FRAME: u32 = 20_000;
 
 /// `GetRunForegroundEvents`
 fn runs_foreground_events(kind: TeleportType) -> bool {
@@ -64,26 +74,40 @@ fn hidden_teleport(kind: TeleportType) -> TeleportParams {
 }
 
 pub fn start(game: &mut Game) {
+    game.debug_positions = Default::default();
     spriteset_map::create(game);
     window_message::create(game);
     if game.scenes.map.from_save_id > 0 {
         let music = game.system.data.current_music.clone();
         system::bgm_stop(game);
         system::bgm_play(game, &music);
+        dynrpg::load(game, game.scenes.map.from_save_id);
     } else {
         map::play_bgm(game);
     }
     screen::init_graphics(game);
     pictures::init_graphics(game);
+    game.resets_clock = true;
     start2(game, None);
 }
 
+/// `StartFromSave`: the scene goes on with a saved game that a command has loaded.
+pub fn start_from_save(game: &mut Game, save_id: i32) {
+    game.scenes.map.from_save_id = save_id;
+    start(game);
+}
+
 pub fn start2(game: &mut Game, mut at: At) {
-    map::update(game, &mut at, true);
-    spriteset_map::update(game);
-    if at.is_some() {
-        on_async_suspend(game, at, true, Continuation::MapStart2);
-        return;
+    loop {
+        map::update(game, &mut at, true);
+        spriteset_map::update(game);
+        let Some(suspended) = at else {
+            break;
+        };
+        at = on_async_suspend(game, suspended, true, Continuation::MapStart2);
+        if at.is_none() {
+            return;
+        }
     }
     if let Some(target) = game.player.teleport_target {
         start_pending_teleport(game, hidden_teleport(target.kind));
@@ -170,11 +194,16 @@ pub fn update(game: &mut Game) {
 }
 
 pub fn update_stage1(game: &mut Game, mut at: At) {
-    map::update(game, &mut at, false);
-    spriteset_map::update(game);
-    if at.is_some() {
-        on_async_suspend(game, at, false, Continuation::MapUpdateStage1);
-        return;
+    loop {
+        map::update(game, &mut at, false);
+        spriteset_map::update(game);
+        let Some(suspended) = at else {
+            break;
+        };
+        at = on_async_suspend(game, suspended, false, Continuation::MapUpdateStage1);
+        if at.is_none() {
+            return;
+        }
     }
     async_next(game, THIS, Continuation::MapUpdateStage2);
 }
@@ -237,13 +266,18 @@ pub fn finish_pending_teleport(game: &mut Game, tp: TeleportParams) {
 
 /// The new map runs its first update while the screen is dark.
 pub fn finish_pending_teleport2(game: &mut Game, mut at: At, mut tp: TeleportParams) {
-    map::update(game, &mut at, true);
-    spriteset_map::update(game);
-    if at.is_some() {
-        on_async_suspend(game, at, true, |at| {
+    loop {
+        map::update(game, &mut at, true);
+        spriteset_map::update(game);
+        let Some(suspended) = at else {
+            break;
+        };
+        at = on_async_suspend(game, suspended, true, |at| {
             Continuation::MapFinishPendingTeleport2(at, tp)
         });
-        return;
+        if at.is_none() {
+            return;
+        }
     }
     // Teleport and escape skills ignore a teleport of the new map until its first frame
     if !tp.defer_recursive_teleports && game.player.teleport_target.is_some() {
@@ -267,17 +301,24 @@ pub fn finish_pending_teleport2(game: &mut Game, mut at: At, mut tp: TeleportPar
 }
 
 /// The event that teleported goes on as soon as the map is visible.
-pub fn finish_pending_teleport3(game: &mut Game, at: At, mut tp: TeleportParams) {
+pub fn finish_pending_teleport3(game: &mut Game, mut at: At, mut tp: TeleportParams) {
     if tp.run_foreground_events {
-        let op = map::update_foreground_events(game, at.is_some());
-        spriteset_map::update(game);
-        if let Some(op) = op {
-            let at = SuspendedAt::Foreground;
-            let at = Some(MapUpdateAsyncContext { op, at });
-            on_async_suspend(game, at, true, |at| {
+        loop {
+            let op = map::update_foreground_events(game, at.is_some());
+            spriteset_map::update(game);
+            let Some(op) = op else {
+                break;
+            };
+            let suspended = MapUpdateAsyncContext {
+                op,
+                at: SuspendedAt::Foreground,
+            };
+            at = on_async_suspend(game, suspended, true, |at| {
                 Continuation::MapFinishPendingTeleport3(at, tp)
             });
-            return;
+            if at.is_none() {
+                return;
+            }
         }
         if !tp.defer_recursive_teleports && game.player.teleport_target.is_some() {
             tp.erase_screen = false;
@@ -290,19 +331,25 @@ pub fn finish_pending_teleport3(game: &mut Game, at: At, mut tp: TeleportParams)
 
 /// `OnAsyncSuspend`: does the operation of a command. When it is over, the scene goes on with
 /// `then(at)`.
+///
+/// If it is over at once this returns `at`, and the caller goes on itself. The original calls it
+/// from here, so the stack gets full when an event has thousands of such commands in a frame.
 fn on_async_suspend(
     game: &mut Game,
-    at: At,
+    at: MapUpdateAsyncContext,
     is_preupdate: bool,
     then: impl FnOnce(At) -> Continuation,
-) {
-    let Some(op) = at.as_ref().map(|at| at.op.clone()) else {
-        return;
-    };
+) -> At {
+    let op = at.op.clone();
     if scene::check_scene_exit(game, &op) {
-        return;
+        return None;
     }
-    let then = then(at);
+    game.scenes.map.operations_in_frame += 1;
+    if game.scenes.map.operations_in_frame > MAX_OPERATIONS_IN_FRAME {
+        game.error(format_args!("An event interrupts the map without end."));
+        return None;
+    }
+    let at = Some(at);
     match op {
         AsyncOp::EraseScreen(kind) => {
             match kind {
@@ -324,13 +371,12 @@ fn on_async_suspend(
             map.activate_inn = true;
             map.inn_start = None;
             map.music_before_inn = game.system.data.current_music.clone();
-            map.map_async_continuation = Some(then);
+            map.map_async_continuation = Some(then(at));
             system::bgm_fade(game, 800, false);
             update_inn(game);
-            return;
+            return None;
         }
         AsyncOp::QuickTeleport { map_id, x, y } => {
-            game.scenes.map.map_async_continuation = Some(then);
             // A teleport that was reserved before comes after this one
             let original = game.player.teleport_target;
             game.player.reserve_teleport(TeleportTarget {
@@ -340,8 +386,12 @@ fn on_async_suspend(
                 direction: None,
                 kind: TeleportType::AsyncQuick,
             });
-            async_next(game, THIS, Continuation::MapPerformAsyncTeleport(original));
-            return;
+            if scene::is_async_pending(game) {
+                game.scenes.map.map_async_continuation = Some(then(at));
+                async_next(game, THIS, Continuation::MapPerformAsyncTeleport(original));
+                return None;
+            }
+            finish_async_teleport(game, original);
         }
         AsyncOp::CloneMapEvent {
             map_id,
@@ -351,28 +401,47 @@ fn on_async_suspend(
             target,
             name,
         } => {
-            map::clone_map_event(game, map_id, source, x, y, target, &name);
-            // M6: only if it worked
-            spriteset_map::refresh(game);
+            map::clone_map_event(game, (map_id, source), (x, y), target, &name);
         }
-        AsyncOp::DestroyMapEvent { target } => {
-            map::destroy_map_event(game, target);
-            spriteset_map::refresh(game);
+        AsyncOp::DestroyMapEvent { target } => map::destroy_map_event(game, target),
+        AsyncOp::Save { slot, result_var } => {
+            let is_saved = save::save(game, slot);
+            if result_var > 0 {
+                game.variables.op(result_var, Op::Set, is_saved.into());
+                game.map.set_need_refresh(true);
+            }
         }
-        AsyncOp::Save { .. } | AsyncOp::Load { .. } => todo!("M6: saving without a menu"),
+        AsyncOp::Load { slot } => {
+            game.scenes.map.loads_in_frame += 1;
+            if game.scenes.map.loads_in_frame > MAX_LOADS_IN_FRAME {
+                game.error(format_args!("A saved game loads itself without end."));
+                return None;
+            }
+            let name = savegame_name(slot);
+            let name = game.files.save.find(&name).unwrap_or(name);
+            load::load_savegame(game, &name, slot);
+        }
         AsyncOp::Yield | AsyncOp::YieldRepeat => {}
         // Done by `check_scene_exit`, or only in battles
         AsyncOp::ExitGame | AsyncOp::ToTitle | AsyncOp::TerminateBattle { .. } => {}
     }
-    async_next(game, THIS, then);
+    if scene::is_async_pending(game) {
+        async_next(game, THIS, then(at));
+        return None;
+    }
+    at.filter(|_| game.report.error.is_none())
 }
 
 /// `PerformAsyncTeleport`
 pub fn perform_async_teleport(game: &mut Game, original: Option<TeleportTarget>) {
+    finish_async_teleport(game, original);
+    go_on(game);
+}
+
+fn finish_async_teleport(game: &mut Game, original: Option<TeleportTarget>) {
     player::perform_teleport(game);
     game.player.teleport_target = original;
     spriteset_map::refresh(game);
-    go_on(game);
 }
 
 fn go_on(game: &mut Game) {
@@ -396,13 +465,9 @@ fn finish_inn(game: &mut Game) {
     transition::init_show(game, Type::FadeIn, None);
     let music = game.scenes.map.music_before_inn.clone();
     system::bgm_play(game, &music);
-    let Game {
-        party, actors, env, ..
-    } = game;
-    for actor_id in party.actor_ids() {
-        if let Some(actor) = actors.get_mut(actor_id) {
-            actor.full_heal(env);
-        }
+    let ids: Vec<i32> = game.party.actor_ids().collect();
+    for actor_id in ids {
+        actors::full_heal(game, actor_id);
     }
     game.scenes.map.activate_inn = false;
     game.scenes.map.inn_start = None;
@@ -422,9 +487,10 @@ fn update_inn(game: &mut Game) {
         return;
     };
     // Until the music has ended once, but not longer than 10 seconds
+    let passed = f64::from(game.time.wrapping_sub(start)) * game.system.options.frame_length();
     if game.audio.is_music_playing()
         && !game.audio.has_music_played_once(game.frames)
-        && game.time.wrapping_sub(start) <= 10 * FPS
+        && passed <= f64::from(10 * FPS)
     {
         return;
     }

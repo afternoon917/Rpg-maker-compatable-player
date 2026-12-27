@@ -5,13 +5,15 @@ use super::battle_animation::BattleAnimation;
 use super::battler::{self, Battler, BattlerId, BattlerMut, Side, Weapon};
 use super::enemy::Enemy;
 use super::env::Env;
-use super::game::Game;
+use super::game::{Game, InterpreterId};
 use super::interpreter::battle::BattleInterpreter;
+use super::interpreter::commands_maniac_battle::{self, Hook};
 use super::player::{TeleportTarget, TeleportType};
+use super::runtime_patches::Scaling;
 use super::view::battle_animation::AnimationSprite;
 use super::view::list::Id;
 use super::view::spriteset_battle;
-use super::{output, pictures};
+use super::{actors, dynrpg, output, pictures, runtime_patches};
 use crate::lcf::{self, BattleCommands, State, System};
 
 /// How a battle ended: `BattleResult`
@@ -39,9 +41,40 @@ pub struct Battle {
     pub formation: i32,
     /// `Scene_Battle::IsEscapeAllowed()`
     pub allow_escape: bool,
+    /// Which of the two scenes runs. It is chosen with the flags of the event that calls it, and
+    /// stays the same when an event of the battle changes them.
+    pub is_scene_of_2000: bool,
     pub interpreter: BattleInterpreter,
+    /// `maniac_interpreter`: runs the common events of [`Hook`], in the middle of whatever calls
+    /// them, while an event of the battle can wait
+    pub hook_interpreter: BattleInterpreter,
+    /// `maniac_hooks`: common event and first variable of each [`Hook`]. They stay after a battle.
+    pub maniac_hooks: [(i32, i32); 5],
+    /// Hooks that run inside of each other
+    pub hook_depth: u32,
+    /// An event has changed `System::easyrpg_battle_options`: the scene makes that window again.
+    pub options_changed: bool,
     /// Animations at the actors and at the enemies, by [`Side`]
     pub animations: [Option<BattleAnimation>; 2],
+}
+
+impl Battle {
+    /// The part of an interpreter that only battles have. Hooks know nothing of the action that
+    /// runs, and an escape that they force counts for nobody.
+    pub fn interpreter(&self, id: InterpreterId) -> &BattleInterpreter {
+        match id {
+            InterpreterId::BattleHook => &self.hook_interpreter,
+            _ => &self.interpreter,
+        }
+    }
+
+    /// As [`Battle::interpreter`]
+    pub fn interpreter_mut(&mut self, id: InterpreterId) -> &mut BattleInterpreter {
+        match id {
+            InterpreterId::BattleHook => &mut self.hook_interpreter,
+            _ => &mut self.interpreter,
+        }
+    }
 }
 
 /// `Init`: the battle begins, with the things that it shows (`view.battle`).
@@ -58,15 +91,15 @@ pub fn init(game: &mut Game, troop_id: i32) {
 
     let pages = troop.map_or(0, |troop| troop.pages.len());
     game.battle.interpreter = BattleInterpreter::new(pages);
+    game.battle.hook_interpreter = BattleInterpreter::default();
+    game.battle.options_changed = false;
     spriteset_battle::create(game);
     spriteset_battle::update(game);
     game.battle.animations = [None, None];
 
     let ids: Vec<i32> = game.party.actor_ids().collect();
     for id in ids {
-        if let Some(actor) = game.actors.get_mut(id) {
-            actor.reset_equipment_states(&game.env, true);
-        }
+        actors::reset_equipment_states(game, id, true);
     }
 }
 
@@ -80,7 +113,8 @@ pub(super) fn reset_enemies(game: &mut Game, troop_id: i32) {
 
     let mut non_hidden = troop.members.len();
     for member in &troop.members {
-        let enemy = Enemy::new(&game.env, &mut game.rand, member);
+        let scaling = Scaling::new(game, member.id);
+        let enemy = Enemy::with_scaling(&game.env, &mut game.rand, member, scaling);
         non_hidden -= usize::from(enemy.battle.hidden);
         game.battle.enemies.push(enemy);
     }
@@ -227,6 +261,12 @@ pub fn update_atb_gauges(game: &mut Game) {
     }
     sum_agi = sum_agi.wrapping_mul(100);
 
+    // `ApplyBattleSpeedSetting` of the DynRPG patch
+    let battle_speed = match game.env.is_patch_dynrpg() {
+        true => dynrpg::battle_speed(game),
+        false => 100,
+    };
+
     for &id in &all {
         let battler = game.battler(id);
         // Enemies also fill their gauge when they cannot act
@@ -245,7 +285,25 @@ pub fn update_atb_gauges(game: &mut Game) {
             let multiplier = (f64::from(left) / 55000.0).max(1.0);
             increment = (multiplier * f64::from(increment)).round_ties_even() as i32;
         }
+        if battle_speed != 100 {
+            increment = increment.wrapping_mul(battle_speed) / 100;
+        }
+        if game.env.is_patch_maniac() {
+            let gauge = game.battler_data(id).atb_gauge();
+            commands_maniac_battle::run_hook(game, Hook::AtbIncrement, id, &[gauge, increment]);
+        }
         game.battler_data_mut(id).increment_atb_gauge(increment);
+    }
+}
+
+/// Tells the Maniac patch the states that somebody has got (`AddState`). To be called behind
+/// everything that can add a state in a battle; it does nothing if there is no new one.
+pub fn run_state_hooks(game: &mut Game, id: BattlerId) {
+    if game.battler_data(id).new_states.is_empty() {
+        return;
+    }
+    for state_id in std::mem::take(&mut game.battler_data_mut(id).new_states) {
+        commands_maniac_battle::run_hook(game, Hook::SetState, id, &[state_id]);
     }
 }
 
@@ -601,34 +659,38 @@ pub fn visible_enemy_count(game: &Game) -> i32 {
 
 /// `GetExp`: of the dead ones
 pub fn exp(game: &Game) -> i32 {
-    sum_of_dead(game, |enemy| enemy.exp)
+    sum_of_dead(game, |enemy, db| {
+        runtime_patches::exp_gained(game, enemy, db.exp)
+    })
 }
 
 pub fn money(game: &Game) -> i32 {
-    sum_of_dead(game, |enemy| enemy.gold)
+    sum_of_dead(game, |enemy, db| {
+        runtime_patches::money_gained(game, enemy, db.gold)
+    })
 }
 
-fn sum_of_dead(game: &Game, value: impl Fn(&lcf::Enemy) -> i32) -> i32 {
+fn sum_of_dead(game: &Game, value: impl Fn(&Enemy, &lcf::Enemy) -> i32) -> i32 {
     let dead = game.battle.enemies.iter().filter(|enemy| enemy.hp == 0);
     dead.fold(0i32, |sum, enemy| {
-        sum.wrapping_add(value(enemy.db(&game.env)))
+        sum.wrapping_add(value(enemy, enemy.db(&game.env)))
     })
 }
 
 /// `GenerateDrops`: IDs of items. Takes random numbers.
 pub fn generate_drops(game: &mut Game) -> Vec<i32> {
+    // Only roll if there is something to drop
     let mut drops = Vec::new();
-    let Game {
-        battle, env, rand, ..
-    } = game;
-    for enemy in battle.enemies.iter().filter(|enemy| enemy.hp == 0) {
-        let db = enemy.db(env);
-        // Only roll if there is something to drop
-        if db.drop_id > 0 && rand.chance_of(db.drop_prob, 100) {
-            drops.push(db.drop_id);
+    for enemy in game.battle.enemies.iter().filter(|enemy| enemy.hp == 0) {
+        let db = enemy.db(&game.env);
+        let item_id = runtime_patches::item_gained(game, enemy, db.drop_id);
+        if item_id > 0 {
+            let rate = runtime_patches::item_drop_rate(game, enemy, db.drop_prob);
+            drops.push((item_id, rate));
         }
     }
-    drops
+    drops.retain(|(_, rate)| game.rand.chance_of(*rate, 100));
+    drops.into_iter().map(|(item_id, _)| item_id).collect()
 }
 
 // What only battles use of `Game_Party`

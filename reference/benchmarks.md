@@ -130,80 +130,92 @@ drawing library, has other code than for a PC.
 
 | Benchmark | original | port | faster |
 |---|---:|---:|---:|
-| VariableGet | 1.5 | 2.1 | 0.73x |
-| VariableSet | 2.1 | 2.3 | 0.92x |
-| VariableSetRange | 41.7 | 43.7 | 0.96x |
-| VariableAdd | 3.4 | 2.5 | 1.38x |
-| VariableAddRange | 554.2 | 372.4 | 1.49x |
-| VariableSub | 3.3 | 2.5 | 1.33x |
-| VariableSubRange | 370.8 | 371.8 | 1.00x |
-| VariableMult | 3.9 | 2.7 | 1.45x |
-| VariableMultRange | 935.2 | 687.7 | 1.36x |
-| VariableDiv | 3.4 | 2.6 | 1.29x |
-| VariableDivRange | 1673.1 | 1678.0 | 1.00x |
-| VariableMod | 3.4 | 2.6 | 1.30x |
-| VariableModRange | 1619.2 | 1608.9 | 1.01x |
-| VariableSetRangeVariable | 61.9 | 63.6 | 0.97x |
-| VariableSetRangeVariableIndirect | 1751.4 | 1275.8 | 1.37x |
-| VariableSetRangeRandom | 3985.9 | 3481.4 | 1.14x |
-| SwitchGetUsed | 1.7 | 2.2 | 0.75x |
-| SwitchSet | 2.9 | 3.8 | 0.78x |
-| SwitchFlip | 3.2 | 3.4 | 0.94x |
-| SwitchSetRange | 1340.0 | 7.3 | 182.31x |
-| SwitchFlipRange | 1493.6 | 19.8 | 75.36x |
-| ComputeImageOpacity | 12087.1 | 12731.4 | 0.95x |
-| ComputeImageOpacityChipset | 86704.6 | 36410.5 | 2.38x |
-| Create | 5054.5 | 5017.1 | 1.01x |
-| Blit | 11754.0 | 7237.6 | 1.62x |
-| BlitFast | 6404.7 | 6067.0 | 1.06x |
-| TiledBlit | 135.7 | 349.9 | 0.39x |
-| TiledBlitOffset | 2050.9 | 2124.0 | 0.97x |
-| StretchBlitRect | 41668.6 | 55301.7 | 0.75x |
-| FlipBlit | 40740.2 | 19520.3 | 2.09x |
-| WaverBlit | 77943.0 | 47307.6 | 1.65x |
-| HueChangeBlit | 418063.2 | 40128.7 | 10.42x |
-| ToneBlit | 53411.7 | 21177.6 | 2.52x |
-| BlendBlit | 168360.0 | 108774.6 | 1.55x |
-| Flip | 38810.6 | 10122.9 | 3.83x |
-| MaskedBlit | 207021.4 | 12018.5 | 17.23x |
-| MaskedColorBlit | 158049.1 | 13679.5 | 11.55x |
-| Blit2x | 26982.5 | 25956.6 | 1.04x |
-| Fill | 5023.3 | 4990.1 | 1.01x |
-| FillRectOpaque | 21644.4 | 5706.2 | 3.79x |
-| Clear | 4995.5 | 4980.9 | 1.00x |
-| ClearRect | 5021.9 | 5115.4 | 0.98x |
-| BlitMixed | 41799.0 | 46269.7 | 0.90x |
-| BlitMixedHalf | 59132.5 | 69210.5 | 0.85x |
-| BlitMixedSplit | 164298.8 | 50191.7 | 3.27x |
-| BlitSprite | 15127.6 | 8720.2 | 1.73x |
-| BlitSpriteHalf | 32371.2 | 27336.7 | 1.18x |
-| TiledBlitMixed | 59317.4 | 57839.5 | 1.03x |
-| BlitTiles | 27644.7 | 18873.5 | 1.46x |
-| BlitFastTiles | 20008.8 | 12705.6 | 1.57x |
-| ZoomMixed | 59560.1 | 73979.9 | 0.81x |
-| ZoomMixedHalf | 71638.0 | 100040.7 | 0.72x |
-| ZoomSprite | 35460.6 | 46496.9 | 0.76x |
-| RotateMixed | 122671.3 | 98219.4 | 1.25x |
-| RotateSpriteHalf | 164124.8 | 114690.3 | 1.43x |
-| WaverMixed | 51403.5 | 69062.4 | 0.74x |
-| FlipMixed | 60748.5 | 57794.9 | 1.05x |
-| ToneMixed | 264951.7 | 175508.7 | 1.51x |
-| ToneMixedGray | 643325.4 | 397026.6 | 1.62x |
-| ToneSprite | 231252.0 | 55886.6 | 4.14x |
-| ToneSpriteOnlyGray | 327145.8 | 246984.5 | 1.32x |
-| ToneScreen | 602427.0 | 350237.9 | 1.72x |
-| BlendMixed | 111369.3 | 146944.0 | 0.76x |
-| HueChangeMixed | 690078.0 | 802511.1 | 0.86x |
-| MaskedGlyphs | 91852.9 | 258393.9 | 0.36x |
-| FillRectHalf | 21567.6 | 25393.1 | 0.85x |
+| VariableGet | 1.8 | 2.2 | 0.82x |
+| VariableSet | 2.9 | 2.3 | 1.26x |
+| VariableSetRange | 45.6 | 44.2 | 1.03x |
+| VariableAdd | 4.5 | 2.5 | 1.82x |
+| VariableAddRange | 687.3 | 388.3 | 1.77x |
+| VariableSub | 3.5 | 2.5 | 1.41x |
+| VariableSubRange | 448.0 | 384.6 | 1.16x |
+| VariableMult | 4.5 | 2.8 | 1.60x |
+| VariableMultRange | 1015.4 | 701.3 | 1.45x |
+| VariableDiv | 4.9 | 2.7 | 1.79x |
+| VariableDivRange | 1707.1 | 1713.8 | 1.00x |
+| VariableMod | 4.8 | 2.8 | 1.74x |
+| VariableModRange | 1639.3 | 1668.8 | 0.98x |
+| VariableSetRangeVariable | 66.8 | 62.9 | 1.06x |
+| VariableSetRangeVariableIndirect | 1939.4 | 1404.7 | 1.38x |
+| VariableSetRangeRandom | 4032.0 | 3526.3 | 1.14x |
+| SwitchGetUsed | 1.9 | 2.2 | 0.85x |
+| SwitchSet | 3.5 | 3.8 | 0.91x |
+| SwitchFlip | 4.1 | 3.5 | 1.19x |
+| SwitchSetRange | 1360.0 | 10.5 | 129.28x |
+| SwitchFlipRange | 1514.6 | 20.7 | 73.10x |
+| ComputeImageOpacity | 11786.2 | 12954.1 | 0.91x |
+| ComputeImageOpacityChipset | 85751.6 | 40903.8 | 2.10x |
+| Create | 5019.5 | 5386.6 | 0.93x |
+| Blit | 11535.6 | 7325.7 | 1.57x |
+| BlitFast | 6351.1 | 6172.4 | 1.03x |
+| TiledBlit | 135.0 | 189.7 | 0.71x |
+| TiledBlitOffset | 2101.4 | 1431.1 | 1.47x |
+| StretchBlitRect | 41672.4 | 11204.5 | 3.72x |
+| ZoomOpacityBlit | 2761.9 | 1739.3 | 1.59x |
+| RotateZoomOpacityBlit | 2652.6 | 1792.3 | 1.48x |
+| FlipBlit | 40653.9 | 16234.7 | 2.50x |
+| WaverBlit | 77115.7 | 43870.8 | 1.76x |
+| HueChangeBlit | 424381.8 | 39753.3 | 10.68x |
+| EffectsBlit | 78430.8 | 44766.9 | 1.75x |
+| ToneBlit | 53990.2 | 21020.1 | 2.57x |
+| BlendBlit | 170239.2 | 17914.8 | 9.50x |
+| Flip | 38747.0 | 10029.4 | 3.86x |
+| MaskedBlit | 206679.5 | 4214.5 | 49.04x |
+| MaskedColorBlit | 156930.0 | 7588.2 | 20.68x |
+| Blit2x | 26948.4 | 13793.4 | 1.95x |
+| Fill | 4984.2 | 5129.7 | 0.97x |
+| FillRectOpaque | 24105.3 | 5095.3 | 4.73x |
+| Clear | 5099.4 | 4998.2 | 1.02x |
+| ClearRect | 5233.1 | 5476.7 | 0.96x |
+| BlitMixed | 46500.7 | 46101.4 | 1.01x |
+| BlitMixedHalf | 61032.0 | 68658.1 | 0.89x |
+| BlitMixedSplit | 184095.0 | 49969.3 | 3.68x |
+| BlitSprite | 20037.6 | 9241.2 | 2.17x |
+| BlitSpriteHalf | 42593.4 | 27569.7 | 1.54x |
+| TiledBlitMixed | 98379.6 | 57338.7 | 1.72x |
+| BlitTiles | 47412.4 | 19598.0 | 2.42x |
+| BlitFastTiles | 34408.4 | 16146.2 | 2.13x |
+| ZoomMixed | 103349.7 | 63979.2 | 1.62x |
+| ZoomMixedHalf | 116473.6 | 85316.6 | 1.37x |
+| ZoomSprite | 55710.5 | 46206.5 | 1.21x |
+| RotateMixed | 203961.2 | 97118.7 | 2.10x |
+| RotateSpriteHalf | 174635.9 | 115621.6 | 1.51x |
+| WaverMixed | 62161.1 | 63106.7 | 0.99x |
+| FlipMixed | 63103.9 | 56204.8 | 1.12x |
+| ToneMixed | 355928.5 | 206722.7 | 1.72x |
+| ToneMixedGray | 916395.7 | 518430.7 | 1.77x |
+| ToneSprite | 286740.3 | 55901.8 | 5.13x |
+| ToneSpriteOnlyGray | 329119.0 | 246804.1 | 1.33x |
+| ToneScreen | 662833.4 | 344177.9 | 1.93x |
+| BlendMixed | 115105.0 | 153800.0 | 0.75x |
+| HueChangeMixed | 943649.4 | 848918.6 | 1.11x |
+| MaskedGlyphs | 93658.1 | 139450.6 | 0.67x |
+| FillRectHalf | 23726.5 | 24829.0 | 0.96x |
+| FontSizeStr | 523.3 | 292.5 | 1.79x |
+| FontSizeChar | 8.5 | 8.5 | 1.00x |
+| Render | 1874.5 | 358.6 | 5.23x |
+| TextDrawCharSystem | 1971.7 | 320.7 | 6.15x |
+| TextDrawCharColor | 915.5 | 189.2 | 4.84x |
+| TextDrawStrSystem | 82699.0 | 11542.7 | 7.16x |
+| TextDrawStrColor | 39122.7 | 7046.1 | 5.55x |
 
 - Ranges of switches: the original stores each switch in one bit and changes them one by
   one, the port in one byte. Games rarely change many switches at once.
-- The rows from `ComputeImageOpacity` on are from a later run than those above, when all of
-  drawing was ported.
-- The port is slower mainly with single glyphs (`MaskedGlyphs`), one small tile (`TiledBlit`, some
-  hundred nanoseconds) and enlarged pictures (`Zoom...`). Whole texts, maps and frames
-  are faster, see below.
+- The port is slower with single glyphs through a mask (`MaskedGlyphs`), with one small tile (`TiledBlit`,
+  50 nanoseconds more), and by up to a quarter with some half transparent pictures (`Zoom...`,
+  `WaverMixed`, `BlendMixed`, `HueChangeMixed`). Reading a variable or a switch takes half a
+  nanosecond more. Texts are 5 to 7 times faster, and whole maps and frames are faster too, see below.
+- Of the benchmarks that are also in the first table above, the original as GCC builds it, these are
+  slower: `SwitchGet`, `SwitchSet`, `SwitchFlip` and `TiledBlit` by up to 50 nanoseconds, `ClearRect`,
+  `VariableDivRange` and `VariableMultRange` by 5 to 30 percent.
 
 Processor time of the whole `headless` program in milliseconds, median of 9 runs:
 
@@ -274,34 +286,50 @@ What the numbers do not say:
 
 Processor time of a frame in microseconds, update and picture (`headless play --timing`). The
 original is unchanged and built with clang 18 and `-O2`. Both programs played the same recorded
-walks in turn, three times; of each frame the fastest of the three counts. Only frames of the map.
+walks in turn, three times; of each frame the fastest of the three counts. The last columns are single
+frames: the one in the middle, and the one that only 1 of 100 is slower than (original / port).
 
-| Walks | frames | original | port | faster | median of the walks |
-|---|---:|---:|---:|---:|---:|
-| 46 of the set `maps` | 38145 | 267.1 | 90.3 | 2.96x | 1.31x |
-| 25 of the random games | 30059 | 784.3 | 474.8 | 1.65x | 1.49x |
-| 82 of the random games for drawing | 68547 | 214.0 | 132.9 | 1.61x | 1.45x |
+Frames of the map:
 
-- The port was faster on average in every walk, by 1.12x at least. The first row is high because of
-  one map whose events never wait: 25.3 milliseconds against 5.0. Look at the median.
-- Single frames can be a little slower: while a map without pictures fades in, 53 against 60.
+| Walks | frames | original | port | faster | median of the walks | median frame | 99 of 100 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 46 of the set `maps` | 46185 | 88.1 | 58.7 | 1.50x | 1.40x | 51 / 47 | 345 / 172 |
+| 25 of the random games | 23547 | 254.6 | 164.1 | 1.55x | 1.50x | 107 / 81 | 3127 / 1768 |
+| 60 of the random games for drawing | 47822 | 262.2 | 159.4 | 1.65x | 1.44x | 81 / 66 | 4270 / 2241 |
+| 30 games with the Maniac patch | 14633 | 245.0 | 155.0 | 1.58x | 1.45x | 105 / 84 | 1863 / 988 |
+| 20 games with DynRPG | 7103 | 307.9 | 217.0 | 1.42x | 1.27x | 164 / 144 | 3757 / 3039 |
+| 20 games with commands of EasyRPG | 10207 | 168.9 | 122.9 | 1.37x | 1.36x | 104 / 90 | 975 / 569 |
+
+Frames of battles. "Troops" are battle tests of the test games with their own pictures, the others games of
+`battle_games.py`:
+
+| Battles | frames | original | port | faster | median of the walks | median frame | 99 of 100 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 16 games of 2003 | 32554 | 375.7 | 224.0 | 1.68x | 1.42x | 94 / 67 | 5236 / 2798 |
+| 16 games of 2003, English | 29051 | 407.5 | 291.7 | 1.40x | 1.32x | 101 / 70 | 3207 / 2652 |
+| 16 games of 2000 | 26093 | 111.9 | 61.0 | 1.83x | 1.83x | 106 / 54 | 440 / 302 |
+| 13 troops of 2003 | 12176 | 160.0 | 76.7 | 2.09x | 2.04x | 204 / 82 | 458 / 242 |
+| 13 troops of 2000 | 15468 | 144.0 | 64.5 | 2.23x | 2.21x | 131 / 57 | 339 / 277 |
+| 20 games with the Maniac patch in 2000 and 2003 | 19056 | 313.3 | 186.9 | 1.68x | 1.74x | 138 / 73 | 2953 / 2071 |
+
+The generated games of "Updating a map", now with their pictures (seven turns):
+
+| Game | original | port | faster |
+|---|---:|---:|---:|
+| 2003, 6 events | 49.3 | 37.0 | 1.33x |
+| 2003, 156 events, 150 of them moving | 197.7 | 156.0 | 1.27x |
+| 2003, 156 events, new pages in every frame | 204.3 | 129.7 | 1.58x |
+| 2003, 20 parallel events, 17500 commands per frame | 474.7 | 382.4 | 1.24x |
+| 2003, 50 moving pictures | 1490.6 | 462.8 | 3.22x |
+| 2003, messages and choices | 57.9 | 44.4 | 1.30x |
+
+- The port was faster on average in every walk but one: a battle game took 86 microseconds against 84.
+  Measured three times again, it was 1.15x to 1.23x faster, so this was the machine. The next slowest
+  walk was 1.04x faster.
+- Single frames can be slower: while a map without pictures fades in, 53 against 60 microseconds, and
+  single frames that need a new picture or font by up to 2 milliseconds. A game has 16.7 milliseconds for
+  a frame.
 - A frame that loads a map takes 1 to 3 milliseconds, about half the time of the original.
 - Most of the time goes to blending rows of pixels: half transparent pictures, the tint of the whole
   screen, and flashes. An ordinary map takes 35 to 60 microseconds.
 - All of this is from a shared cloud machine (x86-64). The phone was not measured.
-
-The same for the frames of battles. "Troops" are battle tests of the test games with their own
-pictures, the others games of `battle_games.py`. The last columns are single frames: the one in the
-middle, and the one that only 1 of 100 is slower than (original / port).
-
-| Battles | frames | original | port | faster | median frame | 99 of 100 |
-|---|---:|---:|---:|---:|---:|---:|
-| 16 games of 2003 | 29134 | 168.4 | 114.5 | 1.47x | 111 / 68 | 987 / 806 |
-| 16 games of 2003, English | 25436 | 427.4 | 304.8 | 1.40x | 90 / 65 | 4323 / 3730 |
-| 16 games of 2000 | 28732 | 144.0 | 83.0 | 1.74x | 91 / 54 | 790 / 419 |
-| 13 troops of 2003 | 10023 | 137.5 | 80.9 | 1.70x | 109 / 90 | 518 / 327 |
-| 13 troops of 2000 | 15003 | 145.2 | 72.6 | 2.00x | 131 / 61 | 342 / 480 |
-
-- The last number is slower than the original: a battle animation that flashes the whole background.
-  Each such frame draws the color through the alpha channel of the picture, about 0.14 milliseconds
-  more than in the original (`Bitmap::blend_blit`). An opaque picture would not need that.

@@ -42,6 +42,8 @@ pub struct Sprite {
     pub dirty: bool,
     /// The last image with effects and what it was made with
     prepared: Option<Prepared>,
+    /// There is a new image since the last drawing, so `prepared` is out of date.
+    bitmap_changed: bool,
 }
 
 struct Prepared {
@@ -74,6 +76,7 @@ impl Default for Sprite {
             effects: Effects::default(),
             dirty: false,
             prepared: None,
+            bitmap_changed: false,
         }
     }
 }
@@ -102,7 +105,7 @@ impl Sprite {
         self.src_rect = rect.unwrap_or_default();
         self.sprite_rect = self.src_rect;
         self.bitmap = bitmap;
-        self.prepared = None;
+        self.bitmap_changed = true;
     }
 
     pub fn width(&self) -> i32 {
@@ -111,6 +114,11 @@ impl Sprite {
 
     pub fn height(&self) -> i32 {
         self.src_rect.height
+    }
+
+    /// `GetOpacity`, without that of the rows in a bush
+    pub fn opacity(&self) -> i32 {
+        self.opacity.0
     }
 
     /// For the rows in a bush it is the half.
@@ -122,27 +130,24 @@ impl Sprite {
         self.opacity = (top, bottom);
     }
 
-    fn has_prepared_effects(&self) -> bool {
+    /// `IsSpriteEffectActive`: whether [`Sprite::refresh_bitmap`] is another image.
+    pub fn has_prepared_effects(&self) -> bool {
         self.tone != Tone::default() || self.flash.alpha != 0 || self.flip_x || self.flip_y
     }
 
     pub fn draw(&mut self, game: &Game, dst: &mut Bitmap) {
         let (top, bottom) = self.opacity;
-        let Some(bitmap) = self.bitmap.clone() else {
-            return;
-        };
         if self.src_rect.is_empty() || (top <= 0 && bottom <= 0) || self.is_outside(game) {
             return;
         }
-        self.sprite_rect
-            .adjust_to_size(bitmap.width(), bitmap.height());
+        let Some(bitmap) = self.refresh_bitmap(game) else {
+            return;
+        };
+        self.bitmap_changed = false;
         let mut rect = self.sprite_rect.sub_rect(&self.src_rect);
-        let bitmap = if self.has_prepared_effects() {
-            let Some(prepared) = self.prepare(game, &bitmap) else {
-                return;
-            };
+        if self.has_prepared_effects() {
             // It has only the part `sprite_rect`
-            let (width, height) = (prepared.width(), prepared.height());
+            let (width, height) = (bitmap.width(), bitmap.height());
             if width <= 0 || height <= 0 {
                 return;
             }
@@ -154,11 +159,7 @@ impl Sprite {
             if self.flip_y {
                 rect.y = height - rect.y - rect.height;
             }
-            prepared
-        } else {
-            self.prepared = None;
-            bitmap
-        };
+        }
         let origin = (
             self.ox.wrapping_sub(self.render_ox),
             self.oy.wrapping_sub(self.render_oy),
@@ -187,21 +188,32 @@ impl Sprite {
         is_moved_only && place.is_out_of_bounds(&screen)
     }
 
-    /// The image with tone, flash and turned around (`RefreshBitmap`). It is kept as long as
-    /// nothing of this changes.
+    /// `RefreshBitmap`: the image with tone, flash and turned around, only the part
+    /// `sprite_rect`. Without any of these it is the whole image.
+    pub fn refresh_bitmap(&mut self, game: &Game) -> Option<Rc<Bitmap>> {
+        let bitmap = self.bitmap.clone()?;
+        self.sprite_rect
+            .adjust_to_size(bitmap.width(), bitmap.height());
+        if self.has_prepared_effects() {
+            return self.prepare(game, &bitmap);
+        }
+        self.prepared = None;
+        Some(bitmap)
+    }
+
+    /// The image with effects is kept as long as nothing of them changes.
     fn prepare(&mut self, game: &Game, bitmap: &Rc<Bitmap>) -> Option<Rc<Bitmap>> {
         let flip = (self.flip_x, self.flip_y);
         let is_valid = |prepared: &Prepared| {
             !self.dirty
+                && !self.bitmap_changed
                 && prepared.sprite_rect == self.sprite_rect
                 && prepared.tone == self.tone
                 && prepared.flash == self.flash
                 && prepared.flip == flip
         };
-        if let Some(prepared) = self.prepared.take_if(|prepared| !is_valid(prepared)) {
-            // The original looks into the cache when nobody has this one any more
-            drop(prepared);
-        }
+        // Gone before the cache is asked, which only knows images that somebody still has
+        drop(self.prepared.take_if(|prepared| !is_valid(prepared)));
         if self.prepared.is_none() {
             let (rect, tone, flash) = (self.sprite_rect, self.tone, self.flash);
             let bitmap = cache::sprite_effect(game, bitmap, &rect, flip, tone, flash, self.dirty)?;

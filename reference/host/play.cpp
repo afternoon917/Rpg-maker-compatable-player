@@ -18,6 +18,9 @@
  *   --dump-frame N     write FILE.N.xml (state) and FILE.N.ppm (screen); repeatable
  *   --save-frame N     write FILE.N.lsd, the saved game 1 as after this frame; repeatable
  *   --coverage FILE    event command codes that were executed, with counts
+ *   --keys FILE        keys and the mouse, which a replay log does not have. A line is
+ *                      "FRAME X,Y [KEY...]", keys with the names of config.ini, and holds from
+ *                      this frame on until that of the next line
  *   --timing FILE      CPU time per frame in microseconds (not deterministic)
  *   --log FILE         engine log
  *   --follow           one line per frame on standard output, written at once: what a program that
@@ -40,6 +43,7 @@
 #include "game_map.h"
 #include "game_party.h"
 #include "game_pictures.h"
+#include "sprite_picture.h"
 #include "game_player.h"
 #include "game_screen.h"
 #include "game_strings.h"
@@ -48,6 +52,7 @@
 #include "game_targets.h"
 #include "game_variables.h"
 #include "game_windows.h"
+#include "input.h"
 #include "main_data.h"
 #include "output.h"
 #include "player.h"
@@ -82,6 +87,8 @@ extern "C" time_t time(time_t* out) noexcept {
 
 // Set by reference/patches/0001-reference-hooks.patch
 extern void (*g_reference_command_hook)(int code);
+// Changes the keys and the mouse of a replay log, which has none
+extern void (*g_reference_input_hook)(Input::KeyStatus& keys, Point& mouse);
 // Samples in a second, see reference/patches/0004-sound.patch
 extern int g_reference_audio_rate;
 
@@ -144,6 +151,27 @@ lcf::EngineVersion Engine() {
 	return Player::IsRPG2k3() ? lcf::EngineVersion::e2k3 : lcf::EngineVersion::e2k;
 }
 
+// A picture that was changed (Maniac patch) has no image between loading and the start of the map,
+// and none later when the file is damaged. Saving it then would crash.
+std::vector<lcf::rpg::SavePicture> Pictures() {
+	auto& pictures = *Main_Data::game_pictures;
+	const auto canvas = lcf::rpg::SavePicture::EasyRpgType_canvas;
+	std::vector<int> changed;
+	for (int id = 1; id <= pictures.GetPictureCount(); ++id) {
+		auto* pic = pictures.GetPicturePtr(id);
+		if (pic->IsCanvas() && (!pic->sprite || !pic->sprite->GetBitmap())) {
+			pic->data.easyrpg_type = lcf::rpg::SavePicture::EasyRpgType_default;
+			changed.push_back(id);
+		}
+	}
+	auto data = pictures.GetSaveData();
+	for (int id : changed) {
+		pictures.GetPicturePtr(id)->data.easyrpg_type = canvas;
+		data[id - 1].easyrpg_type = canvas;
+	}
+	return data;
+}
+
 void FillAll(lcf::rpg::Save& s) {
 	s.party_location = Main_Data::game_player->GetSaveData();
 	Game_Map::PrepareSave(s);
@@ -155,7 +183,7 @@ void FillAll(lcf::rpg::Save& s) {
 	s.inventory = Main_Data::game_party->GetSaveData();
 	s.actors = Main_Data::game_actors->GetSaveData();
 	s.screen = Main_Data::game_screen->GetSaveData();
-	s.pictures = Main_Data::game_pictures->GetSaveData();
+	s.pictures = Pictures();
 	s.easyrpg_data.windows = Main_Data::game_windows->GetSaveData();
 }
 
@@ -324,6 +352,41 @@ void Follow(int frame) {
 	std::fflush(stdout);
 }
 
+// What --keys gives, by the frame from which on it holds
+struct RawInput {
+	Point mouse;
+	Input::KeyStatus keys;
+};
+std::map<int, RawInput> raw_input;
+int current_frame = 0;
+
+bool ReadKeys(const std::string& path) {
+	std::ifstream in(path);
+	if (!in) return false;
+	std::string line;
+	while (std::getline(in, line)) {
+		std::istringstream words(line);
+		int frame;
+		RawInput raw;
+		char comma;
+		if (!(words >> frame >> raw.mouse.x >> comma >> raw.mouse.y)) continue;
+		std::string name;
+		while (words >> name) {
+			Input::Keys::InputKey key;
+			if (Input::Keys::kInputKeyNames.etag(name.c_str(), key)) raw.keys[key] = true;
+		}
+		raw_input[frame] = raw;
+	}
+	g_reference_input_hook = [](Input::KeyStatus& keys, Point& mouse) {
+		auto next = raw_input.upper_bound(current_frame);
+		if (next == raw_input.begin()) return;
+		const RawInput& raw = std::prev(next)->second;
+		keys = raw.keys;
+		mouse = raw.mouse;
+	};
+	return true;
+}
+
 // Also runs when the engine ends the process itself after a fatal error.
 void Finish() {
 	trace.flush();
@@ -334,8 +397,10 @@ void Finish() {
 		std::ofstream out(coverage_path);
 		for (auto& [code, n] : coverage) out << code << ' ' << n << '\n';
 	}
-	// The player has made an empty configuration file there
-	unlink((std::string(config_dir) + "/config.ini").c_str());
+	// The player has made an empty configuration file and a log there
+	for (const char* name : {"/config.ini", "/EasyRPG-Player.log"}) {
+		unlink((std::string(config_dir) + name).c_str());
+	}
 	rmdir(config_dir);
 }
 
@@ -348,6 +413,7 @@ int Usage(const char* why) {
 int PlayMain(int argc, char** argv) {
 	int max_frames = 20000;
 	bool follow = false;
+	std::string keys_path;
 	std::set<int> dumps, saves;
 	std::vector<std::string> args{"easyrpg-player"};
 	for (int i = 0; i < argc; ++i) {
@@ -372,6 +438,7 @@ int PlayMain(int argc, char** argv) {
 		else if (a == "--log") log_out.open(value());
 		else if (a == "--sound-out") sound_out.open(value(), std::ios::binary);
 		else if (a == "--sound-rate") g_reference_audio_rate = std::atoi(value().c_str());
+		else if (a == "--keys") keys_path = value();
 		else if (a == "--follow") follow = true;
 		else args.push_back(a);
 	}
@@ -400,6 +467,7 @@ int PlayMain(int argc, char** argv) {
 	Output::SetLogCallback(Log);
 	Output::IgnorePause(true);
 	g_reference_command_hook = [](int code) { ++coverage[code]; };
+	if (!keys_path.empty() && !ReadKeys(keys_path)) return Usage("cannot read the file of --keys");
 
 	Player::Init(args);
 	Player::Run(); // returns at once on this target
@@ -413,6 +481,7 @@ int PlayMain(int argc, char** argv) {
 			break;
 		}
 		LibretroClock::time_in_microseconds += kFrameUsec;
+		current_frame = frame + 1;
 		auto begin = CpuUsec();
 		Player::MainLoop();
 		auto used = CpuUsec() - begin;

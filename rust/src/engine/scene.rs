@@ -15,7 +15,7 @@ use super::transition::{self, Type};
 use super::view::SceneSprite;
 use super::view::list::{self, Id, List};
 use super::view::window::Window;
-use super::{battle, missing_scene, output, program, scene_battle_2k3, scene_language};
+use super::{battle, output, program, scene_battle_2k3, scene_language, translation};
 
 /// `kReturnTitleDelayFrames` and `kStartGameDelayFrames`
 const RETURN_TITLE_DELAY: i32 = 20;
@@ -80,12 +80,6 @@ impl SceneKind {
             SceneKind::Settings => "Settings",
             SceneKind::Language => "Language",
         }
-    }
-
-    /// Later stages port the others. [`push`] notes one of them in `report.missing_scene`, and
-    /// the program ends after that frame.
-    pub fn is_ported(self) -> bool {
-        !matches!(self, SceneKind::Debug | SceneKind::GameBrowser)
     }
 }
 
@@ -227,8 +221,6 @@ pub struct SceneEntry {
     pub state: Option<SceneState>,
     /// Tells a logo from the next logo. The original compares pointers.
     pub number: u32,
-    /// Not [`SceneKind::is_ported`]
-    pub is_missing: bool,
     /// `Start` was called.
     pub initialized: bool,
     pub requested_scene: Option<SceneRequest>,
@@ -242,7 +234,8 @@ pub enum PushPopOperation {
     Popped,
 }
 
-/// The stack with the scenes in it. Only the settings can be there twice.
+/// The stack with the scenes in it. Only the settings and what the keys of the debug mode open can
+/// be there twice.
 #[derive(Default)]
 pub struct Scenes {
     /// The last one is `Scene::instance`.
@@ -276,6 +269,12 @@ impl Scenes {
         self.stack
             .last()
             .map_or(SceneKind::Null, |entry| entry.kind)
+    }
+
+    /// `Scene::Peek`: the one below it
+    pub fn previous(&self) -> SceneKind {
+        let below = self.stack.iter().rev().nth(1);
+        below.map_or(SceneKind::Null, |entry| entry.kind)
     }
 
     /// `Scene::Find`
@@ -339,10 +338,12 @@ pub fn push(game: &mut Game, request: SceneRequest) {
     let kind = request.kind();
     // The key of the settings works in every scene, which goes on in that frame and can start
     // another scene. And the settings can open the other two, also when they were opened there.
+    // The keys of the debug mode open two when a command loads a saved game in the same frame: the
+    // map asks for them when it starts and again at the end of the frame.
     // They do no harm below each other. In the original only a debug build has this error
     let is_harmless = {
-        use SceneKind::{End, Language, Settings};
-        matches!(kind, Settings | End | Language)
+        use SceneKind::{Debug, End, Language, Save, Settings};
+        matches!(kind, Settings | End | Language | Debug | Save)
     };
     if game.scenes.contains(kind) && !is_harmless {
         game.error(format_args!(
@@ -350,10 +351,6 @@ pub fn push(game: &mut Game, request: SceneRequest) {
             kind.name()
         ));
         return;
-    }
-    let is_missing = !kind.is_ported();
-    if is_missing && !game.start.skip_missing_scenes {
-        game.report.missing_scene.get_or_insert(kind.name());
     }
     let scenes = &mut game.scenes;
     match request {
@@ -373,7 +370,6 @@ pub fn push(game: &mut Game, request: SceneRequest) {
     scenes.stack.push(SceneEntry {
         kind,
         told: Some(request),
-        is_missing,
         number: scenes.last_number,
         delay_frames: if is_map { START_GAME_DELAY } else { 0 },
         ..Default::default()
@@ -407,44 +403,33 @@ pub fn pop_until(game: &mut Game, kind: SceneKind) {
 }
 
 /// What the scene has is still drawn until the next scene is shown. `list::change_scene`
-/// removes it then. A battle that another scene covers is not drawn, so it ends at once.
+/// removes it then.
 fn remove_top(game: &mut Game) {
     let scenes = &mut game.scenes;
-    let Some(entry) = scenes.stack.pop() else {
-        return;
-    };
-    let is_covered_battle = entry.kind == SceneKind::Battle && entry.number != scenes.shown_number;
-    scenes.ended.push(entry);
-    if is_covered_battle {
+    scenes.ended.extend(scenes.stack.pop());
+}
+
+/// `old_instances.clear()` at the end of a frame. A battle that another scene covers is not drawn,
+/// so it is over now. Until then it runs, and a saved game that was loaded in this frame notices it.
+pub fn end_covered_battle(game: &mut Game) {
+    let Scenes {
+        ended,
+        shown_number,
+        ..
+    } = &mut game.scenes;
+    let is_covered =
+        |entry: &mut SceneEntry| entry.kind == SceneKind::Battle && entry.number != *shown_number;
+    if ended.extract_if(.., is_covered).count() > 0 {
         game.message.leave_battle();
         battle::quit(game);
     }
 }
 
-/// `SelectLanguage` for `startup_language`. M6: loads the texts if they are there.
-fn warn_of_missing_language(game: &Game) {
-    let Some(language) = &game.start.language else {
-        return;
-    };
-    let env = &game.env;
-    if !env.has_language_folder {
-        output::warning(format_args!(
-            "Cannot load translation. 'Language' folder does not exist"
-        ));
-    } else if !env
-        .languages
-        .iter()
-        .any(|other| other.folder.eq_ignore_ascii_case(language))
-    {
-        output::warning(format_args!(
-            "Translation for '{language}' does not appear to exist"
-        ));
-    }
-}
-
 /// `PushTitleScene(true)`, from the logo.
 pub fn replace_with_title(game: &mut Game) {
-    warn_of_missing_language(game);
+    if let Some(language) = game.start.language.clone() {
+        translation::select_language(game, &language);
+    }
     // The choice of a language on the first start
     if scene_language::is_wanted_at_start(game) {
         replace(game, SceneRequest::Language);
@@ -549,7 +534,6 @@ fn start(game: &mut Game, number: u32) {
     let Some(entry) = game.scenes.find_mut(number) else {
         return;
     };
-    let is_missing = entry.is_missing;
     let Some(told) = entry.told.take() else {
         return;
     };
@@ -569,9 +553,7 @@ fn start(game: &mut Game, number: u32) {
     match kind {
         SceneKind::Logo => scene_logo::start(game),
         SceneKind::Map => scene_map::start(game),
-        // A battle without enemies has ended already
-        _ if !is_missing => {}
-        _ => missing_scene::start(kind),
+        _ => {}
     }
 }
 
@@ -609,8 +591,6 @@ pub fn update(game: &mut Game) {
     match kind {
         SceneKind::Logo => scene_logo::update(game),
         SceneKind::Map => scene_map::update(game),
-        // As if the player had left it at once
-        _ if entry.is_missing => pop(game),
         _ => {
             if game.input.is_triggered(Button::SettingsMenu)
                 && !game.scenes.contains(SceneKind::Settings)
@@ -665,6 +645,8 @@ pub fn default_transition_out(game: &mut Game) {
 /// same frame.
 pub fn main_function(game: &mut Game) {
     game.scenes.map.teleports_in_frame = 0;
+    game.scenes.map.loads_in_frame = 0;
+    game.scenes.map.operations_in_frame = 0;
     if is_async_pending(game) {
         program::update(game, false);
         return;

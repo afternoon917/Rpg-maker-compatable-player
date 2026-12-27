@@ -317,6 +317,37 @@ fn spoils() {
     }
 }
 
+/// Japanese games have particles between names and numbers.
+#[test]
+fn japanese_sentences() {
+    let mut database = V2000.database();
+    for (skill, number) in database.skills.iter_mut().zip(0..) {
+        skill.affect_sp = number % 2 == 0;
+        skill.affect_attack = number % 3 == 0;
+        skill.affect_defense = number % 3 == 1;
+        skill.affect_spirit = number % 3 == 2;
+        skill.affect_agility = number % 2 == 1;
+        skill.affect_attr_defence = true;
+        skill.absorb_damage = number % 3 == 1;
+        skill.hit = 90;
+    }
+    for (troop_id, keys) in [
+        (1, mash::<1> as Keys),
+        (2, mash::<2>),
+        (1, mash::<3>),
+        (2, fight),
+    ] {
+        let start = Start {
+            troop_id,
+            keys,
+            frames: 2500,
+            options: &["--encoding", "932"],
+            ..Default::default()
+        };
+        battle("japanese", &database, start);
+    }
+}
+
 #[test]
 fn defeat_by_choice() {
     for version in VERSIONS {
@@ -741,4 +772,27 @@ fn preemptive_weapons_come_first() {
     };
     assert_eq!(first(true), BattlerId::Actor(3));
     assert_eq!(first(false), BattlerId::Actor(1));
+}
+
+/// An event of a game of 2003 can choose the system of its battle. What an event of the battle
+/// sets later is only for what it does itself: the scene and its numbers for lost HP stay.
+#[test]
+fn events_choose_the_system() {
+    let flag = |value| {
+        let code = EventCommand::EASYRPG_SET_INTERPRETER_FLAG;
+        text_command(code, 0, "rpg2k-battle", &[0, value])
+    };
+    let mut database = battle_database(0);
+    database.system.ldb_id = 2003;
+    for (name, before, inside) in [("before", 1, 0), ("inside", 0, 1)] {
+        let hurt = command(EventCommand::CHANGE_MONSTER_HP, &[0, 1, 0, 3, 0]);
+        database.troops[0].pages = vec![page(1, vec![flag(inside), hurt])];
+        let start = Start {
+            commands: vec![flag(before)],
+            frames: 500,
+            options: &["--patch-easyrpg"],
+            ..Default::default()
+        };
+        battle(&format!("system-{name}"), &database, start);
+    }
 }

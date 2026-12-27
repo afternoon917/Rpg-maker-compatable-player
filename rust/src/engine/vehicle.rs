@@ -148,7 +148,7 @@ pub fn update_animation(game: &mut Game, which: VehicleType) {
         return;
     }
     let limit = if base.stop_count != 0 { 16 } else { 12 };
-    base.anim_count += 1;
+    base.anim_count = base.anim_count.wrapping_add(1);
     if base.anim_count >= limit {
         base.inc_anim_frame();
     }

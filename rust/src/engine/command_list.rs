@@ -13,7 +13,7 @@ use crate::lcf::EventCommand;
 #[derive(Clone, Default)]
 pub struct CommandList(Rc<Inner>);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Inner {
     commands: Vec<EventCommand>,
     /// First index for every label, sorted by the label. Made by the first jump.
@@ -26,6 +26,13 @@ impl CommandList {
             commands,
             labels: OnceCell::new(),
         }))
+    }
+
+    /// To change commands of this list alone. The first time it is copied.
+    pub fn edit(&mut self) -> &mut [EventCommand] {
+        let inner = Rc::make_mut(&mut self.0);
+        inner.labels.take();
+        &mut inner.commands
     }
 
     /// Index of the first `Label` command with this number.
@@ -75,5 +82,16 @@ mod tests {
         assert_eq!(list.find_label(7), Some(1));
         assert_eq!(list.find_label(2), Some(3));
         assert_eq!(list.find_label(0), None);
+
+        let mut other = list.clone();
+        other.edit()[1].parameters[0] = 2;
+        assert_eq!(
+            [2, 7].map(|label| other.find_label(label)),
+            [Some(1), Some(4)]
+        );
+        assert_eq!(
+            [2, 7].map(|label| list.find_label(label)),
+            [Some(3), Some(1)]
+        );
     }
 }

@@ -32,7 +32,7 @@ pub fn from_bytes(bytes: &[u8; BYTES]) -> [u32; BLOCK] {
 
 /// Whether the compiler finds better vector instructions for calculations with whole pixels
 /// than for those with bytes. For SSE2 it is the other way round.
-const WHOLE_PIXELS: bool = cfg!(target_arch = "aarch64");
+const WHOLE_PIXELS: bool = cfg!(any(target_arch = "aarch64", target_arch = "arm"));
 
 /// `src` over `dst`: `src + dst * (255 - alpha of src)`.
 #[inline(always)]
@@ -89,9 +89,9 @@ fn mul(a: &[u8; BYTES], b: &[u8; BYTES]) -> [u8; BYTES] {
 const TWO_PARTS: u32 = 0x00ff_00ff;
 
 #[inline(always)]
-fn over_pixels(dst: &[u32; BLOCK], src: &[u32; BLOCK]) -> [u32; BLOCK] {
-    let mut result = [0; BLOCK];
-    for i in 0..BLOCK {
+fn over_pixels<const N: usize>(dst: &[u32; N], src: &[u32; N]) -> [u32; N] {
+    let mut result = [0; N];
+    for i in 0..N {
         let factor = !src[i] >> 24;
         let over = |dst: u32, src: u32| {
             let sum = scale_two(dst & TWO_PARTS, factor) + (src & TWO_PARTS);
@@ -105,9 +105,9 @@ fn over_pixels(dst: &[u32; BLOCK], src: &[u32; BLOCK]) -> [u32; BLOCK] {
 }
 
 #[inline(always)]
-fn scale_pixels(pixels: &[u32; BLOCK], opacities: &[u8; BLOCK]) -> [u32; BLOCK] {
-    let mut result = [0; BLOCK];
-    for i in 0..BLOCK {
+fn scale_pixels<const N: usize>(pixels: &[u32; N], opacities: &[u8; N]) -> [u32; N] {
+    let mut result = [0; N];
+    for i in 0..N {
         let scale = |parts: u32| scale_two(parts & TWO_PARTS, opacities[i] as u32);
         result[i] = scale(pixels[i]) | scale(pixels[i] >> 8) << 8;
     }
@@ -245,19 +245,93 @@ pub fn over_color(dst: &mut [u32], color: u32) {
 /// [`over_with_opacity`].
 pub fn over_with_mask(dst: &mut [u32], src: &[u32], is_opaque: bool, mask: &[u8]) {
     let alpha = if is_opaque { ALPHA } else { 0 };
-    let blocks = dst.chunks_mut(BLOCK).zip(src.chunks(BLOCK));
-    for ((dst, src), mask) in blocks.zip(mask.chunks(BLOCK)) {
-        let mask = to_block(mask);
-        if mask == [0; BLOCK] {
-            continue;
-        }
-        let src = to_block(src).map(|pixel| pixel | alpha);
-        let result = over_block(&to_block(dst), &scale_block(&src, &mask));
-        match <&mut [u32; BLOCK]>::try_from(&mut *dst) {
-            Ok(dst) => *dst = result,
-            Err(_) => dst.iter_mut().zip(result).for_each(|(to, from)| *to = from),
+    let (dst, dst_rest) = dst.as_chunks_mut::<BLOCK>();
+    let (src, src_rest) = src.as_chunks::<BLOCK>();
+    let (mask, mask_rest) = mask.as_chunks::<BLOCK>();
+    for ((dst, src), mask) in dst.iter_mut().zip(src).zip(mask) {
+        if *mask != [0; BLOCK] {
+            let src = src.map(|pixel| pixel | alpha);
+            *dst = over_block(dst, &scale_block(&src, mask));
         }
     }
+    // The end of the row, which is often a part of a glyph
+    let (dst, dst_rest) = dst_rest.as_chunks_mut::<4>();
+    let (src, src_rest) = src_rest.as_chunks::<4>();
+    let (mask, mask_rest) = mask_rest.as_chunks::<4>();
+    for ((dst, src), mask) in dst.iter_mut().zip(src).zip(mask) {
+        if *mask != [0; 4] {
+            let src = src.map(|pixel| pixel | alpha);
+            *dst = over_pixels(dst, &scale_pixels(&src, mask));
+        }
+    }
+    for ((dst, src), mask) in dst_rest.iter_mut().zip(src_rest).zip(mask_rest) {
+        if *mask != 0 {
+            [*dst] = over_pixels(&[*dst], &scale_pixels(&[src | alpha], &[*mask]));
+        }
+    }
+}
+
+/// Adds `src` with an opacity for every pixel to `dst`.
+pub fn add_with_mask(dst: &mut [u32], src: &[u32], mask: &[u8]) {
+    mix_blocks(dst, src, mask, add_blocks);
+}
+
+/// Draws `src` with an opacity for every pixel where `dst` is transparent, and takes away from
+/// `dst` what `src` covers. `has_alpha` says whether the alpha channel of `dst` is used.
+pub fn xor_with_mask(dst: &mut [u32], src: &[u32], mask: &[u8], has_alpha: bool) {
+    let rest = |pixel: u32| (!pixel >> 24) as u8;
+    if has_alpha {
+        mix_blocks(
+            dst,
+            src,
+            mask,
+            #[inline(always)]
+            |dst, src| {
+                let src_part = scale_block(src, &dst.map(rest));
+                add_blocks(&scale_block(dst, &src.map(rest)), &src_part)
+            },
+        );
+    } else {
+        mix_blocks(
+            dst,
+            src,
+            mask,
+            #[inline(always)]
+            |dst, src| scale_block(dst, &src.map(rest)).map(|pixel| pixel & !ALPHA),
+        );
+    }
+}
+
+/// Runs `mix` for blocks of `dst` and `src`, which already has its opacities then.
+#[inline(always)]
+fn mix_blocks(
+    dst: &mut [u32],
+    src: &[u32],
+    mask: &[u8],
+    mix: impl Fn(&[u32; BLOCK], &[u32; BLOCK]) -> [u32; BLOCK],
+) {
+    let (dst, dst_rest) = dst.as_chunks_mut();
+    let (src, src_rest) = src.as_chunks();
+    let (mask, mask_rest) = mask.as_chunks();
+    for ((dst, src), mask) in dst.iter_mut().zip(src).zip(mask) {
+        *dst = match *mask == [255; BLOCK] {
+            true => mix(dst, src),
+            false => mix(dst, &scale_block(src, mask)),
+        };
+    }
+    let src = scale_block(&to_block(src_rest), &to_block(mask_rest));
+    let result = mix(&to_block(dst_rest), &src);
+    dst_rest.copy_from_slice(&result[..dst_rest.len()]);
+}
+
+/// The sums of all bytes, 255 if they are above it.
+#[inline(always)]
+fn add_blocks(a: &[u32; BLOCK], b: &[u32; BLOCK]) -> [u32; BLOCK] {
+    let mut result = to_bytes(a);
+    for (result, b) in result.iter_mut().zip(to_bytes(b)) {
+        *result = result.saturating_add(b);
+    }
+    from_bytes(&result)
 }
 
 /// Fills up the end of a row.
@@ -276,7 +350,15 @@ pub fn over_color_with_alpha(dst: &mut [u32], color: u32, mask: &[u32]) {
         dst,
         mask,
         #[inline(always)]
-        |dst, mask| Some(color_over_block(dst, color, mask)),
+        |dst, mask| {
+            if is_empty(mask) {
+                None
+            } else if is_full(mask) {
+                Some(over_block(dst, &[color; BLOCK]))
+            } else {
+                Some(color_over_block(dst, color, mask))
+            }
+        },
     );
 }
 
@@ -354,6 +436,32 @@ mod tests {
             assert_eq!(scale_pixels(&a, &opacities), scale_bytes(&a, &opacities));
         }
     }
+
+    /// Rows of every length, with masks that are often empty or full
+    #[test]
+    fn rows_with_a_mask() {
+        let mut rand = Rand::default();
+        for turn in 0..3000 {
+            let is_opaque = turn % 2 == 0;
+            let mut row = || -> Vec<u32> { (0..turn % 23).map(|_| rand.next_u32()).collect() };
+            let (mut dst, src, mask) = (row(), row(), row());
+            let mask = mask.iter().map(|value| match value >> 30 {
+                0 => 0,
+                1 => 255,
+                _ => *value as u8,
+            });
+            let mask: Vec<u8> = mask.collect();
+            let expected = dst.iter().zip(&src).zip(&mask).map(|((dst, src), mask)| {
+                let src = if is_opaque { src | ALPHA } else { *src };
+                let src = scale_bytes(&[src; BLOCK], &[*mask; BLOCK]);
+                over_bytes(&[*dst; BLOCK], &src)[0]
+            });
+            let expected: Vec<u32> = expected.collect();
+            over_with_mask(&mut dst, &src, is_opaque, &mask);
+            assert_eq!(dst, expected);
+        }
+    }
+
     /// All opacities with all values of a part of both pixels
     #[test]
     fn mixing_opaque_pixels() {

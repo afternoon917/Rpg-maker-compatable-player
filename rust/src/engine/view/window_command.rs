@@ -26,7 +26,10 @@ impl WindowCommand {
         rows: Option<usize>,
     ) -> Self {
         let font = Font::current(&game.env, &game.system.data);
-        let widths = commands.iter().map(|text| text_draw::size(&font, text));
+        let resolved = |text| text_draw::resolve_symbols(game, text);
+        let widths = commands
+            .iter()
+            .map(|text| text_draw::size(&font, &resolved(text)));
         let widest = || widths.map(|size| size.width).max().unwrap_or(0) + 16;
         let width = width.unwrap_or_else(widest);
         let rows = rows.unwrap_or(commands.len()) as i32;

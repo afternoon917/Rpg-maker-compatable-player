@@ -11,8 +11,11 @@ use crate::engine::output::{self, Level};
 use crate::engine::player_settings::ShowFps;
 use crate::engine::save;
 use crate::engine::scene::SceneKind;
-use crate::engine::testing::{self, Case, TestFolder, command, count_in, event, map_with};
+use crate::engine::testing::{
+    self, Case, TestFolder, command, count_in, event, map_with, text_command,
+};
 use crate::files::{PhoneForTests, View, zip_for_tests as zip};
+use crate::gfx::bitmap::Bitmap;
 use crate::gfx::image::Image;
 use crate::lcf::{self, Database, EventCommand, EventPage};
 use crate::probe::play;
@@ -204,6 +207,31 @@ fn title_map_and_back() {
     assert!(session.ends());
 }
 
+/// The global save of the Maniac patch is written when it is closed, and at the end.
+#[test]
+fn the_end_writes_the_global_save() {
+    let database = testing::database();
+    let commands = vec![
+        command(EventCommand::MANIAC_CONTROL_GLOBAL_SAVE, &[0; 6]),
+        erase_event(),
+    ];
+    let map = map_with(vec![event(
+        1,
+        8,
+        3,
+        EventPage::TRIGGER_AUTO_START,
+        commands,
+    )]);
+    let case = Case::new("app-global-save", &database, vec![map]);
+    let mut session = Session::new(&case, &["--new-game", "--patch-maniac"]);
+    session.until(SceneKind::Map);
+    session.pictures(10);
+    let file = session._folder.0.join("Save.lgs");
+    assert!(session.game().global_save.is_open && !file.exists());
+    session.app.request(Request::End);
+    assert!(session.ends() && file.exists());
+}
+
 #[test]
 fn frames_of_the_game_do_not_depend_on_the_display() {
     let database = testing::database();
@@ -241,6 +269,92 @@ fn frames_of_the_game_do_not_depend_on_the_display() {
     session.pictures(4);
     assert!(session.game().frames - before <= 4);
     assert_eq!(session.game().input.dir4, 0);
+}
+
+/// The Maniac patch can leave out pictures. The original counts all of the display, also those
+/// between two frames of the game.
+#[test]
+fn left_out_pictures() {
+    let database = testing::database();
+    let option = |kind, value| command(EventCommand::MANIAC_SET_GAME_OPTION, &[0, kind, value, 0]);
+    for (fps, rate, mode, percentage) in [
+        (60, 60, 0, 100),
+        (60, 60, 1, 20),
+        (60, 60, 2, 33),
+        (60, 120, 1, 20),
+        (60, 120, 2, 33),
+        (60, 120, 3, 50),
+        (60, 90, 1, 20),
+        (30, 60, 1, 20),
+    ] {
+        let commands = vec![option(1, fps), option(3, mode), erase_event()];
+        let trigger = EventPage::TRIGGER_AUTO_START;
+        let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+        let case = Case::new("app-left-out", &database, vec![map]);
+        let mut session = Session::new(&case, &["--new-game", "--patch-maniac"]);
+        session.until(SceneKind::Map);
+        session.rate = rate;
+        session.pictures(10);
+        let mut drawn = 0;
+        for _ in 0..rate {
+            // The next one that is drawn takes its place
+            session.app.picture = Bitmap::new(1, 1, false).unwrap();
+            session.pictures(1);
+            drawn += u32::from(session.app.picture.width() > 1);
+        }
+        let expected = rate * percentage / 100;
+        assert!(
+            drawn.abs_diff(expected) <= 1,
+            "{fps} {rate} {mode}: {drawn} and not {expected}"
+        );
+    }
+}
+
+/// The game sees where the screen was touched, also after the program was in the background.
+#[test]
+fn touched_place() {
+    let database = testing::database();
+    let mut session = Session::with_events("app-mouse", &database, vec![]);
+    session.pictures(3);
+    assert_eq!(session.game().input.mouse, (0, 0));
+    session.app.devices.mouse = (-7, 250);
+    session.pictures(3);
+    assert_eq!(session.game().input.mouse, (-7, 250));
+    session.app.resume();
+    session.pictures(3);
+    assert_eq!(session.game().input.mouse, (-7, 250));
+}
+
+/// With the KeyPatch letters are no directions any more, but the game still sees the keys.
+#[test]
+fn keys_that_a_patch_takes_away() {
+    let database = testing::database();
+    let script = b"[Execute]\nAction=EnableKeySupport\nEnable=true\n";
+    let sound = text_command(EventCommand::PLAY_SOUND, 0, "keys.script", &[100, 100, 50]);
+    let trigger = EventPage::TRIGGER_AUTO_START;
+    for (option, is_masked) in [("--no-patch", false), ("--patch-key-patch", true)] {
+        let commands = vec![sound.clone(), command(EventCommand::ERASE_EVENT, &[])];
+        let map = map_with(vec![event(1, 8, 3, trigger, commands)]);
+        let case = Case {
+            files: vec![("Sound/keys.script.wav", script.to_vec())],
+            ..Case::new("app-masked", &database, vec![map])
+        };
+        let mut session = Session::new(&case, &["--new-game", option]);
+        session.until(SceneKind::Map);
+        session.pictures(30);
+        for (key, dir4) in [(Key::W, 8), (Key::S, 2), (Key::A, 4), (Key::D, 6)] {
+            session.app.devices.keys.set(key, true);
+            session.pictures(3);
+            let input = &session.game().input;
+            assert!(input.raw_pressed.contains(key));
+            assert_eq!(input.dir4, if is_masked { 0 } else { dir4 }, "{key:?}");
+            session.app.devices.keys.set(key, false);
+            session.pictures(1);
+        }
+        session.app.devices.keys.set(Key::UP, true);
+        session.pictures(2);
+        assert_eq!(session.game().input.dir4, 8);
+    }
 }
 
 /// With 120 pictures in a second every second one has no frame of the game.
@@ -312,6 +426,23 @@ fn a_game_with_its_own_screen_size_keeps_it() {
     let mut session = Session::new(&case, &["--new-game", "--game-resolution", "widescreen"]);
     session.until(SceneKind::Map);
     assert_eq!(session.app.picture().width(), 320);
+}
+
+/// The original writes an empty file and goes on.
+#[test]
+fn a_screen_without_pixels_has_no_screenshots() {
+    let database = testing::database();
+    for size in [(0, 240), (320, 0), (0, 0)] {
+        let mut case = Case::new("app-no-pixels", &database, vec![map_with(vec![])]);
+        let ini = format!("[RPG_RT]\nWinW={}\nWinH={}\n", size.0, size.1);
+        case.files = vec![("RPG_RT.ini", ini.into_bytes())];
+        let mut session = Session::new(&case, &["--new-game"]);
+        session.until(SceneKind::Map);
+        let picture = session.app.picture();
+        assert_eq!((picture.width(), picture.height()), size);
+        session.hold(Key::F7, 20);
+        session.until(SceneKind::Map);
+    }
 }
 
 #[test]

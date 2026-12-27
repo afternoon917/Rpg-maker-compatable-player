@@ -16,15 +16,26 @@ name = "ops"
 harness = false
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 delharc = { version = "0.8", default-features = false, features = ["std", "lh1", "lhx", "lz", "pm"] }
 encoding_rs = "0.8"
 flate2 = "1.1"
+harfrust = "0.16.2"
 kodecs-opus = "0.3"
 nanomp3-core = { version = "0.2", default-features = false, features = ["layer12"] }
+skrifa = { version = "0.50.0", features = ["agl"] }
 unicode-normalization = "0.1"
 
 [profile.release]
 debug = 1
+
+# harfrust 0.16.2 compares the addresses of two equal constants (`planner.rs`), and only within one
+# unit the compiler gives them the same address. A test of `fontfile::shape` looks after it.
+[profile.release.package.harfrust]
+codegen-units = 1
+
+[profile.dev.package.harfrust]
+codegen-units = 1
 
 # The tests play and draw many small games; the checks for overflow stay on
 [profile.test]

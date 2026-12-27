@@ -27,14 +27,13 @@ use crate::engine::input_source::LogSource;
 use crate::engine::keys::KeySet;
 use crate::engine::output::{self, Level};
 use crate::engine::player_settings::{PlayerSettings, Ui};
-use crate::engine::program::{self, Frame, StartOptions};
+use crate::engine::program::{self, Frame};
 use crate::engine::{screenshot, text_draw, view};
 use crate::files::{Storages, Stream, View};
 use crate::gfx::bitmap::Bitmap;
 use crate::gfx::color::Color;
 use crate::setup::{self, Folders, command_line};
 use crate::sound::speaker::Speaker;
-use crate::text::Encoding;
 
 use clock::Clock;
 use devices::Devices;
@@ -79,6 +78,8 @@ pub struct App {
     clock: Clock,
     /// The next picture does not make up for the time before it.
     resets_clock: bool,
+    /// The game went on since the last picture was drawn. Usually that is drawn at once.
+    is_picture_old: bool,
     opens_settings: bool,
     fps_overlay: FpsOverlay,
     /// Of the automatic ones
@@ -115,6 +116,7 @@ impl App {
             stage: Stage::New,
             clock: Clock::new(Duration::ZERO),
             resets_clock: true,
+            is_picture_old: false,
             opens_settings: false,
             fps_overlay: FpsOverlay::default(),
             last_screenshot: Duration::ZERO,
@@ -190,7 +192,7 @@ impl App {
     /// count, and everything is up. The original only forgets the keys: a stick or a finger
     /// that was let go meanwhile counts for ever.
     pub fn resume(&mut self) {
-        self.devices = Devices::default();
+        self.devices.let_go();
         if let Stage::Playing(game) = &mut self.stage {
             game.input.reset();
             game.audio.pause_music(false);
@@ -201,6 +203,16 @@ impl App {
     fn buttons(&self, now: Duration) -> Vec<Button> {
         let input = &self.settings().input;
         input.mapping.buttons(&self.devices.pressed(now, input))
+    }
+
+    /// Those that the game sees. A patch can take keys away.
+    fn buttons_of(&self, pressed: &KeySet) -> Vec<Button> {
+        let masked = match &self.stage {
+            Stage::Playing(game) => game.ineluki.without_masked(pressed),
+            _ => None,
+        };
+        let mapping = &self.settings().input.mapping;
+        mapping.buttons(masked.as_ref().unwrap_or(pressed))
     }
 
     fn play(&mut self, now: Duration) -> Result<bool, String> {
@@ -227,7 +239,7 @@ impl App {
             }
             frames += 1;
             // A setting that binds keys sees a new mapping at once
-            let mut held = self.settings().input.mapping.buttons(&pressed);
+            let mut held = self.buttons_of(&pressed);
             if std::mem::take(&mut self.opens_settings) {
                 held.push(Button::SettingsMenu);
             }
@@ -235,7 +247,7 @@ impl App {
                 return Ok(false);
             }
         }
-        let held = self.settings().input.mapping.buttons(&pressed);
+        let held = self.buttons_of(&pressed);
         if frames == 0 {
             self.take_screenshot();
         }
@@ -247,9 +259,15 @@ impl App {
             program::update_input(game);
             game.input.held = held;
             game.input.update_system();
+        }
+        self.is_picture_old |= frames > 0;
+        // Also asked if nothing is new: the original counts every picture of the display
+        let is_wanted = game.system.options.draws_picture();
+        if !self.is_picture_old || !is_wanted {
             return Ok(true);
         }
 
+        self.is_picture_old = false;
         view::draw(game);
         self.fps_overlay.draw(game, self.clock.speed());
         if let Some(screen) = game.view.screen() {
@@ -298,11 +316,7 @@ impl App {
             let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
             time.map_or(1, |time| time.as_secs() as i32)
         });
-        let options = StartOptions {
-            skip_missing_scenes: true,
-            ..command_line.start
-        };
-        let mut game = program::start(setup, options, seed);
+        let mut game = program::start(setup, command_line.start, seed);
         game.input.source = replay;
         game.player_settings = self.settings.clone();
         game.audio.soundfonts.storages = self.storages.clone();
@@ -329,22 +343,25 @@ impl App {
         };
         game.input.held = held;
         game.input.keys.clone_from(keys);
+        game.input.mouse = self.devices.mouse;
         let scene = game.scenes.shown;
         match program::next_frame(game) {
             Frame::Error => return Err(game.report.error.take().unwrap_or_default()),
             Frame::Over => return Ok(false),
-            Frame::Done | Frame::MissingScene => {}
+            Frame::Done => {}
         }
-        // It has loaded its images. The original only does this for a new map scene
-        self.resets_clock |= game.scenes.shown != scene;
+        let target_fps = game.system.options.target_fps;
+        self.clock.set_target_fps(target_fps.unsigned_abs());
+        // It has loaded its images. The original only does this for a new map scene or a saved game
+        self.resets_clock |= std::mem::take(&mut game.resets_clock) || game.scenes.shown != scene;
         Ok(true)
     }
 
     /// `Output::ErrorStr`: a text over the last picture
     fn fail(&mut self, error: &str) {
         let font = match &self.stage {
-            Stage::Playing(game) => Font::current(&game.env, &game.system.data),
-            _ => Font::new(Encoding::BYTES, false),
+            Stage::Playing(game) => Font::built_in(&game.env, &game.system.data),
+            _ => Font::new(None, false),
         };
         self.settings = self.settings().clone();
         self.stage = Stage::Failed;
@@ -352,7 +369,7 @@ impl App {
             speaker.mixer().clear();
         }
         // Only what is pressed from now on counts
-        self.devices = Devices::default();
+        self.devices.let_go();
         if self.picture.width() < WIDTH || self.picture.height() < HEIGHT {
             self.picture = new_picture(WIDTH, HEIGHT).expect("it is small");
         }
@@ -396,7 +413,8 @@ fn too_long(font: &Font, line: &str, limit: i32) -> Option<usize> {
     let mut width = 0;
     let mut characters = line.trim_end().char_indices();
     let end = characters.find(|&(_, character)| {
-        width += font.width(character.into());
+        let mut bytes = [0; 4];
+        width += text_draw::size(font, character.encode_utf8(&mut bytes)).width;
         width > limit
     });
     // At least one character, so that it goes on

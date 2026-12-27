@@ -9,6 +9,7 @@ use std::rc::Rc;
 use super::command_list::CommandList;
 use super::constants::ConstantOverrides;
 use super::font::FontAssets;
+use super::game::InterpreterId;
 use crate::lcf::{self, Database, EasyRpgStateRuntimeFlags, TreeMap};
 use crate::text::Encoding;
 
@@ -126,8 +127,13 @@ pub struct Language {
     pub folder: String,
     pub name: String,
     pub description: String,
-    /// The word for "Language" in the title, empty for that one
+    /// The word for "Language" in the title, empty for the usual one
     pub term: String,
+    /// Such as `ja_JP`: chooses fonts, the letters for names and the form of some messages. Empty
+    /// if the encoding of the game has to do it.
+    pub code: String,
+    /// The language does without the fonts of the game.
+    pub has_built_in_font: bool,
 }
 
 impl Default for Language {
@@ -137,6 +143,8 @@ impl Default for Language {
             name: "Default Language".into(),
             description: "Play the game in its original language.".into(),
             term: String::new(),
+            code: String::new(),
+            has_built_in_font: false,
         }
     }
 }
@@ -145,7 +153,7 @@ impl Default for Language {
 pub struct Env {
     pub config: GameConfig,
     /// To hold an entry while the game changes, clone the `Rc`: `let db = game.env.db.clone();`.
-    /// Only a translation (later) and one setting of battles (M5) change it at run time.
+    /// Only `translation::select_language` and one setting of battles change it at run time.
     /// The command lists of common events are in `common_commands` instead.
     pub db: Rc<Database>,
     /// By ID, counting from 1; see [`Env::common_commands`].
@@ -154,12 +162,13 @@ pub struct Env {
     pub encoding: Encoding,
     /// Ending of the files of maps, `lmu` if the game has not renamed them
     pub map_extension: String,
-    /// Those of the folder `Language` (`Player::translation`). M6 reads the texts.
+    /// Those of the folder `Language` (`Player::translation`)
     pub languages: Vec<Language>,
     /// The language of the game itself
     pub default_language: Language,
-    /// There is a folder for them.
-    pub has_language_folder: bool,
+    /// `GetCurrentLanguage`: one of `languages`, `None` for that of the game itself.
+    /// `translation::select_language` sets it.
+    pub language: Option<Language>,
     /// Character before the letter of a command in texts: `\`, `¥` or `₩`
     pub escape_char: char,
     pub debug_flag: bool,
@@ -173,28 +182,26 @@ pub struct Env {
     pub menu_offset: (i32, i32),
     /// Copy of the flags of the interpreter that runs now (`Player::active_interpreter_flags`).
     pub active_flags: EasyRpgStateRuntimeFlags,
+    /// Whose flags these are. An interpreter that runs in the middle of another one leaves
+    /// nothing for the rest of the other one.
+    pub active_flags_of: Option<InterpreterId>,
     pub constants: ConstantOverrides,
     /// The extra font of the game
     pub fonts: Rc<FontAssets>,
 }
 
 impl Env {
-    pub fn new(config: GameConfig, mut db: Database, tree: TreeMap, encoding: Encoding) -> Self {
-        let common_commands = db
-            .commonevents
-            .iter_mut()
-            .map(|event| CommandList::new(std::mem::take(&mut event.event_commands)))
-            .collect();
-        Self {
+    pub fn new(config: GameConfig, db: Database, tree: TreeMap, encoding: Encoding) -> Self {
+        let mut env = Self {
             config,
-            db: Rc::new(db),
-            common_commands,
+            db: Rc::default(),
+            common_commands: Rc::default(),
             tree: Rc::new(tree),
             encoding,
             map_extension: "lmu".into(),
             languages: Vec::new(),
             default_language: Language::default(),
-            has_language_folder: false,
+            language: None,
             escape_char: '\\',
             debug_flag: false,
             is_battle_running: false,
@@ -203,8 +210,34 @@ impl Env {
             has_custom_resolution: false,
             menu_offset: (0, 0),
             active_flags: Default::default(),
+            active_flags_of: None,
             constants: Default::default(),
             fonts: Rc::default(),
+        };
+        env.set_database(db);
+        env
+    }
+
+    /// Another database, such as that of another language. What runs keeps its commands.
+    pub fn set_database(&mut self, mut db: Database) {
+        let events = db.commonevents.iter_mut();
+        let commands = events.map(|event| std::mem::take(&mut event.event_commands));
+        self.common_commands = commands.map(CommandList::new).collect();
+        self.db = Rc::new(db);
+    }
+
+    /// `IsCP932` and the others: the Windows code page whose letters the texts are written in.
+    /// The language says it, else the encoding of the game.
+    pub fn code_page(&self) -> Option<u32> {
+        let code = self.language.as_ref().map_or("", |language| &language.code);
+        match code {
+            "" => self.encoding.code_page(),
+            "ja_JP" => Some(932),
+            "ko_KR" => Some(949),
+            "zh_TW" => Some(950),
+            "zh_CN" => Some(936),
+            "ru_RU" => Some(1251),
+            _ => None,
         }
     }
 

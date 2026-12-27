@@ -71,6 +71,10 @@ impl WindowInputSettings {
         self.list.item_max = names.len() as i32;
         for (index, name) in (0..).zip(names) {
             let rect = self.list.item_rect(&self.window, index);
+            // What a font that is higher than a row drew into this one goes away
+            if let Some(contents) = &mut self.window.contents {
+                contents.clear_rect(&rect);
+            }
             let at = (rect.x, rect.y);
             (self.window).draw_text(game, at, system_color::DEFAULT, name, Align::Left);
         }

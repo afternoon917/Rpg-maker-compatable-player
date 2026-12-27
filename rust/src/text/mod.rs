@@ -15,5 +15,5 @@ mod strings;
 pub use encoding::{Encoding, encoding_name};
 pub use ini::Ini;
 pub use normalize::normalize;
-pub(crate) use strings::atoi;
-pub use strings::{read_line, read_utf8, replace_placeholders};
+pub(crate) use strings::{atoi, trim};
+pub use strings::{decode_utf8, read_line, read_utf8, replace_placeholders};

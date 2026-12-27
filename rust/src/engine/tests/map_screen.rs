@@ -672,9 +672,7 @@ fn encounters() {
                 ..Case::new("encounters", &database, vec![map])
             });
             let is_last = number + 1 == changes.len();
-            let has_battle = game.is_battle_running()
-                || game.party.data.battles > 0
-                || game.report.missing_scene.is_some();
+            let has_battle = game.is_battle_running() || game.party.data.battles > 0;
             assert_eq!(has_battle, !is_last, "{ldb_id} {number}");
         }
     }

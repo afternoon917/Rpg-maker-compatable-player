@@ -12,6 +12,11 @@ EasyRPG's TestGame has no recorded inputs, so this script writes them. The sets:
   menus         walks through menus, shops, name inputs, saved games and the title screen
                 (menu_walks.py writes their buttons into menu_walks.json), and the walks of
                 "maps" that end where one of these opens, without this end
+  patches       the test games of the patches (PATCH_GAMES), played with their patches:
+                for every map a walk next to an event, a field walk and a long walk, walks
+                through the title screen and the menu, and battles. Each walk also has a
+                position of the mouse and raw keys (--keys), which change at random. No
+                walk ends before its last frame (SLOW_WALKS shortens one). State and pixels are traced
 
   scenarios.py list     --data XML_DIR [--set NAME]
   scenarios.py run      --data XML_DIR [--set NAME] --games TESTGAME_DIR --engine HEADLESS --out DIR
@@ -49,6 +54,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -70,7 +76,7 @@ PARTS = {
 }
 HEADER = "H EasyRPG Player Recording\nV 2 0.8.1\n"
 DIRECTIONS = ["UP", "RIGHT", "DOWN", "LEFT"]
-SETS = ["all", "maps", "menus"]
+SETS = ["all", "maps", "menus", "patches"]
 ENDS = Path(__file__).resolve().with_name("scenario_ends.json")
 MENU_WALKS = Path(__file__).resolve().with_name("menu_walks.json")
 # Scenes that an engine with menus runs. In the set "menus" only other scenes end a walk.
@@ -86,9 +92,28 @@ SLOW_WALKS = {
     "2003-walk0021-1": 233,  # a second for a frame: picture 50001 is shown, so the engine makes 50001 pictures
     # 40 ms for a frame: many events without a wait, each runs until the limit of commands is reached
     "2000-walk0068-1": 150, "2000-walk0069-0": 150, "2000-walk0069-1": 150, "2000-walk0069-long": 200,
+    # Set "patches": a minute and more, an event sets a variable with a huge number, so every state is large
+    "PowerMode2003-menu0001": 900,
 }
 KEY_INPUT = re.compile(r"<code>11610</code>")
 PLAIN = ["--no-patch", "--no-patch-easyrpg", "--language", "none"]
+# The set "patches". Their patches come from the EasyRPG.ini of each game. EasyRPG has one
+# translation, which only changes a chipset and some texts: no more is reached with it.
+PATCH_GAMES = ["Maniac", "EasyRPG", "PowerMode2003"]
+PATCHED = ["--language", "none", "--layers", "state,pixels"]
+# What the other walks do not reach: every event with it gets a walk of its own. Commands (save,
+# load, end of loading, wait for a single movement) and kinds of conditions (hero, started by the
+# decision key, variable through a variable)
+PATCH_WANTED = {"3002", "3003", "3004", "2051"}
+PATCH_WANTED_CONDITIONS = {"5", "8", "14"}
+PATCH_TROOPS = 6  # battles of each game beside those of all troops with event commands
+# Raw keys that --keys gives (names of config.ini)
+RAW_KEYS = ["LSHIFT", "RSHIFT", "LCTRL", "RCTRL", "SHIFT", "CTRL", "ALT", "SPACE", "RETURN", "ESCAPE", "TAB", "BACKSPACE",
+            "UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDN", "HOME", "ENDS", "INSERT", "DEL",
+            *"ABCDEFGHIJKLMNOPQRSTUVWXYZ", *(f"N{i}" for i in range(10)), *(f"KP{i}" for i in range(10)),
+            *(f"F{i}" for i in range(1, 13)), "KP_ADD", "KP_SUBTRACT", "COMMA", "PERIOD", "SLASH"]
+# Event commands of the patches that the original knows (lcf::rpg::EventCommand::Code)
+PATCH_CODES = [2002, 2003, *range(2050, 2054), *range(2055, 2059), *range(3001, 3022), *range(3025, 3030), 3032]
 
 
 class Lcg:
@@ -255,7 +280,124 @@ def menu_walks(data):
     return result
 
 
+def raw_input(seed, last):
+    """The file of --keys: where the mouse is, also a bit outside the screen, and which keys are held."""
+    rng = Lcg(seed)
+    lines = []
+    frame = 1
+    while frame < last:
+        x, y = rng.below(360) - 20, rng.below(280) - 20
+        count = (0, 0, 0, 1, 1, 1, 2, 3)[rng.below(8)]
+        keys = dict.fromkeys(RAW_KEYS[rng.below(len(RAW_KEYS))] for _ in range(count))
+        lines.append(" ".join([str(frame), f"{x},{y}", *keys]) + "\n")
+        frame += 5 + rng.below(36)
+    return "".join(lines)
+
+
+def menu_presses(seed, first, last, direction_share):
+    """Single presses, as menus and battles take them: directions, DECISION, now and then CANCEL."""
+    rng = Lcg(seed)
+    presses = {}
+    frame = first
+    while frame < last - 10:
+        action = rng.below(10)
+        if action < direction_share:
+            presses[frame] = [DIRECTIONS[rng.below(4)]]
+        else:
+            presses[frame] = ["CANCEL" if action == 9 else "DECISION"]
+        frame += 6 + rng.below(16)
+    return presses
+
+
+def wanted_events(path):
+    """The events of a map with something of PATCH_WANTED: (id, position next to it, button towards it)."""
+    root = ET.parse(path).getroot()
+    events = list(root.iter("Event"))
+    taken = {(int(e.findtext("x")), int(e.findtext("y"))) for e in events}
+    width = int(root.findtext(".//width", "20"))
+    height = int(root.findtext(".//height", "15"))
+    for event in events:
+        def wanted(command):
+            code = command.findtext("code")
+            return code in PATCH_WANTED or (
+                code == "12010" and not PATCH_WANTED_CONDITIONS.isdisjoint(command.findtext("parameters", "").split()[:1]))
+        if not any(map(wanted, event.iter("EventCommand"))):
+            continue
+        x, y = int(event.findtext("x")), int(event.findtext("y"))
+        for dx, dy, button in ((0, 1, "UP"), (1, 0, "LEFT"), (-1, 0, "RIGHT"), (0, -1, "DOWN")):
+            spot = (x + dx, y + dy)
+            if 0 <= spot[0] < width and 0 <= spot[1] < height and spot not in taken:
+                yield int(event.get("id")), spot, button
+                break
+
+
+def patch_walks(data):
+    result = []
+
+    def add(name, game, args, presses, last, menu=False):
+        seed = zlib.crc32(name.encode())
+        last = min(last, SLOW_WALKS.get(name, last))
+        presses = {frame: buttons for frame, buttons in presses.items() if frame < last}
+        result.append({"name": name, "game": game, "args": [*args, *PATCHED],
+                       "log": input_log(presses, last, menu),
+                       # The keys go by the frames of the driver, which also count transitions
+                       "keys": raw_input(seed, last + SPARE_FRAMES)})
+
+    for game in PATCH_GAMES:
+        folder = Path(data) / game
+        maps = []
+        for path in sorted(folder.glob("Map*.emu")):
+            number = re.fullmatch(r"Map(\d+)", path.stem)
+            if number:
+                maps.append((int(number.group(1)), path))
+        for map_id, path in maps:
+            def at(spot):
+                return ["--new-game", "--start-map-id", str(map_id), "--start-position", str(spot[0]), str(spot[1])]
+            starts = map_starts(path)
+            fields, events = field_starts(path, 7)
+            seed = map_id * 100
+            add(f"{game}-map{map_id:04}", game, at(starts[0]), walk(seed, FRAMES), FRAMES)
+            for kind, spot, last, share, extra in (
+                    ("field", fields[len(fields) // 2], WALK_FRAMES, 3, []),
+                    ("long", fields[-1], LONG_WALK_FRAMES, 5, ["CANCEL"])):
+                seed += 1
+                add(f"{game}-{kind}{map_id:04}", game, at(spot),
+                    field_walk(seed, last, spot[2], share, extra), last)
+        for map_id, path in maps:
+            for event, spot, toward in wanted_events(path):
+                presses = {5: ["DECISION"], **{frame: [toward] for frame in range(20, 26)},
+                           **buttons_every("DECISION", 32, 23, LONG_WALK_FRAMES)}
+                add(f"{game}-event{map_id:04}-{event:04}", game,
+                    ["--new-game", "--start-map-id", str(map_id), "--start-position", str(spot[0]), str(spot[1])],
+                    presses, LONG_WALK_FRAMES)
+        # The menu, opened on some of the maps, and the title screen
+        for i in range(min(4, len(maps))):
+            map_id, path = maps[i * (len(maps) - 1) // 3 if len(maps) >= 4 else i]
+            spot = map_starts(path)[-1]
+            presses = {40: ["CANCEL"], **menu_presses(map_id * 100 + 50, 70, 1500, 5)}
+            add(f"{game}-menu{map_id:04}", game,
+                ["--new-game", "--start-map-id", str(map_id), "--start-position", str(spot[0]), str(spot[1])],
+                presses, 1500)
+        add(f"{game}-newgame", game, ["--new-game"], field_walk(7, LONG_WALK_FRAMES, "UP", 5, ["CANCEL"]),
+            LONG_WALK_FRAMES)
+        add(f"{game}-title", game, [], menu_presses(len(game), 60, 1500, 4), 1500)
+        # Battles
+        database = ET.parse(folder / "RPG_RT.edb").getroot()
+        troops = [t for t in database.iter("Troop") if t.find("members") is not None and len(t.find("members"))]
+        # Codes 0 and 10 end a list of commands
+        scripted = {int(t.get("id")) for t in troops
+                    if any(c.text not in ("0", "10") for c in t.findall(".//EventCommand/code"))}
+        spread = {int(troops[i * (len(troops) - 1) // (PATCH_TROOPS - 1)].get("id"))
+                  for i in range(PATCH_TROOPS)} if len(troops) >= PATCH_TROOPS else {int(t.get("id")) for t in troops}
+        for troop_id in sorted(scripted | spread):
+            add(f"{game}-troop{troop_id:04}", game, ["--battle-test", str(troop_id)],
+                menu_presses(troop_id, 30, BATTLE_FRAMES, 3), BATTLE_FRAMES)
+    return result
+
+
 def scenarios(data, name="all"):
+    if name == "patches":
+        return patch_walks(data)
     if name == "maps":
         return map_walks(data, known_ends("maps"))
     if name == "menus":
@@ -305,10 +447,14 @@ def run_one(engine, games, out, scenario, extra):
     save.mkdir(parents=True)
     log = folder / "input.log"
     log.write_text(scenario["log"])
+    keys = []
+    if "keys" in scenario:
+        (folder / "keys.txt").write_text(scenario["keys"])
+        keys = ["--keys", str(folder / "keys.txt")]
     encoding = scenario.get("encoding", "1252")
     command = [
         str(engine), "play", "--trace", str(folder / "trace.txt"), "--coverage", str(folder / "coverage.txt"),
-        "--log", scenario.get("engine_log", str(folder / "engine.log")), "--max-frames", "6000", *extra,
+        "--log", scenario.get("engine_log", str(folder / "engine.log")), "--max-frames", "6000", *keys, *extra,
         "--project-path", str(Path(games) / scenario.get("folder", f"TestGame-{scenario['game']}")),
         "--save-path", str(save), *(["--encoding", encoding] if encoding else []),
         "--seed", scenario.get("seed", "1"), *scenario["args"], "--replay-input", str(log),
@@ -362,6 +508,35 @@ def compared_files(folder):
     }
 
 
+def png_pixels(path):
+    """(size and format, bytes) of a picture that a game has written: 8 bits in every channel and not interlaced"""
+    data = path.read_bytes()
+    head, packed_lines, at = b"", b"", 8
+    while at + 8 <= len(data):
+        size, name = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8]
+        if name == b"IHDR":
+            head = data[at + 8:at + 8 + size]
+        elif name == b"IDAT":
+            packed_lines += data[at + 8:at + 8 + size]
+        at += 12 + size
+    width, step = int.from_bytes(head[:4], "big"), {2: 3, 6: 4}[head[9]]
+    lines, row, result = zlib.decompress(packed_lines), bytes(width * step), []
+    for start in range(0, len(lines), width * step + 1):
+        above, row = row, bytearray(lines[start + 1:start + 1 + width * step])
+        for i in range(len(row) if lines[start] else 0):
+            left, up, corner = row[i - step] if i >= step else 0, above[i], above[i - step] if i >= step else 0
+            guess = left + up - corner
+            paeth = min((left, up, corner), key=lambda value: abs(guess - value))
+            row[i] = (row[i] + (left, up, (left + up) // 2, paeth)[lines[start] - 1]) & 255
+        result.append(bytes(row))
+    return head, b"".join(result)
+
+
+def is_same_file(a, b):
+    """Every engine packs the pictures that a game writes in its own way, so only their pixels count."""
+    return filecmp.cmp(a, b, shallow=False) or (a.endswith(".png") and png_pixels(Path(a)) == png_pixels(Path(b)))
+
+
 def compare(options):
     a, b = options.a, options.b
     files_a, files_b = compared_files(a), compared_files(b)
@@ -377,10 +552,10 @@ def compare(options):
             return 2
     different = sorted(
         (files_a ^ files_b)
-        | {f for f in files_a & files_b if not filecmp.cmp(os.path.join(a, f), os.path.join(b, f), shallow=False)}
+        | {f for f in files_a & files_b if not is_same_file(os.path.join(a, f), os.path.join(b, f))}
     )
-    saves = sum(1 for f in files_a if f.endswith(".lsd"))
-    print(f"{len(files_a | files_b)} files ({saves} saved games), {len(different)} different")
+    saves, pictures = (sum(1 for f in files_a if f.endswith(end)) for end in (".lsd", ".png"))
+    print(f"{len(files_a | files_b)} files ({saves} saved games, {pictures} pictures), {len(different)} different")
     first_parts = collections.Counter()
     for i, name in enumerate(different):
         found = None
@@ -518,6 +693,11 @@ def coverage(options):
     missing = sorted(set(used) - set(ran))
     print(f"{len(used)} command kinds in the data, {len(set(used) & set(ran))} executed")
     print("not executed (uses):", ", ".join(f"{c} ({used[c]})" for c in missing) or "none")
+    patch = set(PATCH_CODES) | {c for c in used if 2000 <= c < 4000}
+    print("commands of the patches, executed (times):",
+          ", ".join(f"{c} ({ran[c]})" for c in sorted(patch) if ran[c]) or "none")
+    print("commands of the patches, never executed (uses in the data):",
+          ", ".join(f"{c} ({used[c]})" for c in sorted(patch) if not ran[c]) or "none")
     return 0
 
 

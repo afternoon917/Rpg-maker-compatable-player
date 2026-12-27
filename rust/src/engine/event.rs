@@ -15,6 +15,7 @@ use crate::lcf::{self, EventPage, MoveRoute, SaveMapEvent};
 
 /// An event as the file of the map has it. Shared, so that a command can look at it while
 /// the game changes.
+#[derive(Clone)]
 pub struct EventData {
     pub id: i32,
     pub name: String,
@@ -23,6 +24,7 @@ pub struct EventData {
     pub pages: Vec<Page>,
 }
 
+#[derive(Clone)]
 pub struct Page {
     /// `event_commands` is empty here, see `commands`.
     pub data: EventPage,
@@ -411,7 +413,7 @@ fn give_up_move(game: &mut Game, index: usize, old_direction: i32) {
     if !character.is_stopping() {
         return;
     }
-    if data.waiting_execution || character.stop_count >= character.max_stop_count + 60 {
+    if data.waiting_execution || character.stop_count >= character.max_stop_count.wrapping_add(60) {
         character.stop_count = 0;
     } else {
         character.direction = old_direction;
@@ -458,7 +460,8 @@ fn move_type_cycle(game: &mut Game, index: usize, default_direction: i32) {
     character::move_(game, id, direction);
 
     let character = game.character(id);
-    if character.is_stopping() && character.stop_count >= character.max_stop_count + 20 {
+    if character.is_stopping() && character.stop_count >= character.max_stop_count.wrapping_add(20)
+    {
         character::move_(game, id, reverse_dir(direction));
     }
     give_up_move(game, index, old_direction);

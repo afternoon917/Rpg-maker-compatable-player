@@ -173,9 +173,19 @@ pub struct Input {
     pub dir8: i32,
     /// The buttons that the player holds down. The app sets them before each frame.
     pub held: Vec<Button>,
-    /// The keys behind them (`GetAllRawPressed`), for the settings that bind keys. A replay
-    /// has none.
+    /// The keys behind them. A replay log has none.
     pub keys: KeySet,
+    /// Where the screen was touched last, in pixels of the game
+    pub mouse: (i32, i32),
+    /// `GetMousePosition`: the same as of the last `Update`. The first frame of a scene has none.
+    pub mouse_position: (i32, i32),
+    /// The keys of this frame (`GetAllRawPressed`), for the settings that bind keys and for
+    /// patches
+    pub raw_pressed: KeySet,
+    /// Those that were not down in the frame before (`GetAllRawTriggered`)
+    pub raw_triggered: KeySet,
+    /// Those that were let go since then (`GetAllRawReleased`)
+    pub raw_released: KeySet,
     /// The replay log, in the place of `held`
     pub source: Option<LogSource>,
 }
@@ -189,6 +199,11 @@ impl Default for Input {
             dir8: 0,
             held: Vec::new(),
             keys: KeySet::default(),
+            mouse: (0, 0),
+            mouse_position: (0, 0),
+            raw_pressed: KeySet::default(),
+            raw_triggered: KeySet::default(),
+            raw_released: KeySet::default(),
             source: None,
         }
     }
@@ -211,6 +226,7 @@ pub fn update(game: &mut Game) {
 impl Input {
     /// One frame with these buttons down (`Input::Update` after the source).
     pub fn update(&mut self, pressed: &[Button]) {
+        self.update_raw_keys();
         self.triggers_reset = false;
         for button in Button::ALL {
             self.update_button(button, pressed.contains(&button));
@@ -237,6 +253,13 @@ impl Input {
             (_, true, true, _) => 1,
             _ => self.dir4,
         };
+    }
+
+    fn update_raw_keys(&mut self) {
+        self.raw_triggered = self.keys.without(&self.raw_pressed);
+        self.raw_released = self.raw_pressed.without(&self.keys);
+        self.raw_pressed.clone_from(&self.keys);
+        self.mouse_position = self.mouse;
     }
 
     fn update_button(&mut self, button: Button, is_pressed: bool) {

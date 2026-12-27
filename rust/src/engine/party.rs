@@ -377,7 +377,7 @@ pub fn remove_actor(game: &mut Game, actor_id: i32) {
 /// `OnPartyChanged` of a battle, also with another scene above it. Only the one of 2003 does
 /// something.
 fn on_party_changed(game: &mut Game, actor_id: i32, added: bool) {
-    if game.scenes.contains(SceneKind::Battle) && !game.env.has_rpg2k_battle_system() {
+    if game.scenes.contains(SceneKind::Battle) && !game.battle.is_scene_of_2000 {
         scene_battle_2k3::on_party_changed(game, actor_id, added);
     }
 }
@@ -432,7 +432,8 @@ pub fn fatigue(game: &Game) -> i32 {
 }
 
 pub fn inc_steps(game: &mut Game) {
-    game.party.data.steps += 1;
+    let steps = &mut game.party.data.steps;
+    *steps = steps.wrapping_add(1);
 }
 
 /// Hurts the party by its states after a step; true if the screen flashes.

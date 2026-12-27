@@ -1,9 +1,9 @@
 # State of the port
 
-This crate is the engine of EasyRPG Player in Rust. It is not finished: most patches are
-missing. Maps, events, messages, pictures, menus, shops, battles, saved games, music and sounds
-work. The `headless` program runs a game without a window, so that its state and its pictures can
-be compared with the original frame by frame.
+This crate is the engine of EasyRPG Player in Rust. Maps, events, messages, pictures, menus, shops,
+battles, patches, translations, saved games, music and sounds work. The `headless` program runs a
+game without a window, so that its state and its pictures can be compared with the original frame
+by frame.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes how it is built.
 
 | part | state |
@@ -11,17 +11,19 @@ be compared with the original frame by frame.
 | Game files (database, maps, map tree, saved games) | read and written |
 | Text encodings, INI files, folders, ZIP, LZH and TAR archives | done |
 | Start of a game: encoding, engine version, patches, options, `RPG_RT.exe` | done |
-| Logo, title and language choice | done, but a chosen translation has no effect yet |
-| Maps, events, event commands, movement, vehicles, messages and choices | done. The commands of the Maniac patch and of EasyRPG itself are skipped with a warning |
+| Logo, title and language choice | done |
+| Translations of a game (folder `Language`) | done, see section 18 of [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Maps, events, event commands, movement, vehicles, messages and choices | done |
 | Party, items, levels, timers, pictures, screen effects, transitions, weather, battle animations on the map | done |
-| Images (PNG, BMP, XYZ), texts with the built-in fonts and ExFont | done. Fonts in the folder of a game are not used |
+| Images (PNG, BMP, XYZ), texts with the built-in fonts and ExFont | done |
+| Fonts of a game (TTF, OTF, TTC, WOFF, FON, FNT, BDF) | done. A few glyphs of damaged fonts look different, see section 17 of [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Run Time Package (RTP) | found with `--rtp-path` or in `RPG2K_RTP_PATH`, `RPG2K3_RTP_PATH` and `RPG_RTP_PATH`, also under the names of another language. The app uses the `rtp` folder of its settings |
-| Music and sounds: WAV, MP3, Ogg Vorbis, Opus, MIDI with the built-in synthesizer or a soundfont | done. Tracker modules (MOD, XM and others) and MIDI with GUS patches are missing |
+| Music and sounds: WAV, MP3, Ogg Vorbis, Opus, tracker modules (MOD, XM, S3M, IT), MIDI with the built-in synthesizer, a soundfont or GUS patches | done |
 | Saving and loading, with the lists of saved games | done |
 | Menus, settings, shop, inn, name input, game over | done |
-| Debug menu | missing. `headless` ends when a game opens it, the app leaves it at once |
+| Debug menu | done |
 | Battles of RPG Maker 2000 and 2003, and games of 2003 with the system of 2000 | done |
-| Patches (Maniac, DynRPG, Destiny, KeyPatch, ...) | recognized, but only small parts have an effect |
+| Patches (Maniac, DynRPG with the plugins that EasyRPG has built in, KeyPatch, PowerMode 2003, ...) and the commands of EasyRPG itself | done. Some differences are on purpose, see section 16 of [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Projects of the EasyRPG editor (XML) | refused with a message |
 | The app (time, keys, touches, settings, log, error screen) | starts a game of its list, from a folder of the phone or an archive in it, or the one game in its APK, and saves there, see the [README](../README.md) of the repository. Tried in an emulator with Android 9 (choice of the folder, list, map, menu, battles of 2000 and 2003, saving, loading after the app was stopped, settings, turning the phone, music and sound effects with their volumes, a soundfont, silence in the background), not on a phone yet. The emulator was too slow to play a soundfont without gaps |
 
@@ -157,6 +159,49 @@ battles. A game that opens the settings can differ in the log, which has the tim
 `scenarios.py run` without `--set`, with `--only troop`, fights against every troop of the test games. `check_rules.py`
 fights the same troops without a scene and compares what each action does.
 
+### Patches
+
+`patch_games.py` makes random games with the commands of the patches. Each step of a game tries one
+command and shows what came of it, so the first frame that differs leads to the step in `steps.txt`.
+Besides state and pixels, `compare` looks at the warnings of both programs:
+
+```sh
+export LCF2XML=WORK_DIR/build/liblcf/lcf2xml
+walk() { # program, folder for the traces
+    (ulimit -v 9000000
+     python3 reference/patch_games.py run --count 150 --games WORK_DIR/patches --engine "$1" --out "$2" --jobs 2)
+}
+walk $CPP WORK_DIR/patches-cpp
+walk $RUST WORK_DIR/patches-rust
+python3 reference/patch_games.py compare WORK_DIR/patches-cpp WORK_DIR/patches-rust
+```
+
+Two of these 1350 games differ, `maniac0051` and `maniac0085`: they have strings with bytes that are
+not UTF-8. The set `patches` of `scenarios.py` has 229 walks through the test games of the patches.
+
+### Fonts, tracker and GUS music, debug menu, languages
+
+`extra_games.py` makes games for them, 112, 96, 80 and 108 of the `--kind` `fonts`, `music`, `debug` and
+`translations`. It needs a folder with free fonts, which are not in the repository; the docstring of the
+script names them.
+
+```sh
+walk() { # program, folder for the traces, kind
+    (ulimit -v 9000000
+     python3 reference/extra_games.py run --kind "$3" --games WORK_DIR/extra --engine "$1" --out "$2" --jobs 2 \
+         --lcf2xml $LCF2XML --fonts WORK_DIR/free-fonts --testgames WORK_DIR/testgame)
+}
+walk $CPP WORK_DIR/fonts-cpp fonts
+walk $RUST WORK_DIR/fonts-rust fonts
+python3 reference/extra_games.py compare WORK_DIR/fonts-cpp WORK_DIR/fonts-rust
+```
+
+`mixed_games.py` uses the steps of `patch_games.py` and `extra_games.py` for games that have many of these
+features at once, with battles, menus, saved games and resets between them. It takes the same options,
+without `--kind` and `--testgames`; `--first 1000` begins with other games. Apart from
+crashes of the original (exit code -11 in `problems.json` of its folder) two rare differences are left, see
+the beginning of the script.
+
 ### Sound
 
 `sound_cases.py` writes lists of sound commands with files of all kinds, and `compare_sound.sh` runs
@@ -190,6 +235,6 @@ python3 reference/check_setup.py "$@"    # everything decided at the start of a 
 
 ### Without building the original
 
-`app-cases` has 505 recorded results of the original. `rust/app-cases/check.sh` compares the port
+`app-cases` has 509 recorded results of the original. `rust/app-cases/check.sh` compares the port
 with them in a few seconds. This covers less than the scripts and walks. See
 [app-cases/README.md](app-cases/README.md).

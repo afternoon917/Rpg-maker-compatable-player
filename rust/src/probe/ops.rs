@@ -4,6 +4,7 @@
 //! described in `reference/check_ops.py`.
 
 use std::io::Read;
+use std::rc::Rc;
 
 use super::{Failure, Outcome, fnv1a};
 use crate::engine::output::{self, Level};
@@ -11,6 +12,7 @@ use crate::engine::rand::Rand;
 use crate::engine::switches::Switches;
 use crate::engine::variables::{Op, Variables};
 use crate::gfx::bitmap::{Bitmap, Flags};
+use crate::gfx::blend_mode::BlendMode;
 use crate::gfx::color::{Color, Tone};
 use crate::gfx::mask::AlphaMask;
 use crate::gfx::opacity::Opacity;
@@ -235,7 +237,7 @@ fn variables(script: &str) -> Outcome {
             }
             "warnings" => v.set_warnings(line.int()?),
             "hook" => {
-                let hook = line.flag()?.then_some(variable_hook as _);
+                let hook = line.flag()?.then(|| Rc::new(variable_hook) as _);
                 v.set_write_hook(hook);
             }
             "get" => result = v.get(line.int()?),
@@ -552,7 +554,7 @@ fn change(name: &str, dst: &mut Bitmap, line: &mut Line, bitmaps: &Slots) -> Out
                 dst.masked_blit(&dst_rect, &mask, mask_pos, src, line.point()?);
             }
         }
-        "zoom" | "rotate" | "effects" => {
+        "zoom" | "rotate" | "effects" | "mixed" => {
             let (pos, origin) = (line.point()?, line.point()?);
             let (src, rect) = (source(bitmaps, line)?, line.rect()?);
             let (opacity, zoom) = (line.opacity()?, line.doubles()?);
@@ -571,6 +573,10 @@ fn change(name: &str, dst: &mut Bitmap, line: &mut Line, bitmaps: &Slots) -> Out
                 angle,
                 waver_depth: line.int()?,
                 waver_phase: line.double()?,
+                blend_mode: match name {
+                    "mixed" => BlendMode::from_number(line.int()?),
+                    _ => BlendMode::Default,
+                },
             };
             dst.effects_blit(pos, origin, src, &rect, opacity, &effects);
         }

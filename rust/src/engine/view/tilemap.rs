@@ -99,6 +99,17 @@ impl Tilemap {
         self.on_substitute(map, 1);
     }
 
+    /// `SetMapData`: other tiles in `map.data`
+    pub fn on_tiles_changed(&mut self, map: &Map, layer: usize) {
+        if layer == 0
+            && let Some(images) = &mut self.images
+        {
+            let chipset = images.chipset.image();
+            (images.water, images.ground) = autotile::generate(chipset, &map.data.lower_layer);
+        }
+        self.on_substitute(map, layer);
+    }
+
     /// `OnSubstituteDown` and `OnSubstituteUp`: other tiles in `map.info`
     pub fn on_substitute(&mut self, map: &Map, layer: usize) {
         self.cells[layer] = match layer {

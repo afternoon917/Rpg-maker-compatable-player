@@ -2,6 +2,7 @@
 
 use super::command::Command;
 use super::shared::{command_string_or_variable_bitfield, value_or_variable_bitfield};
+use super::{choices, command_option_generic, resolve_command};
 use crate::engine::async_op::AsyncOp;
 use crate::engine::game::{Game, InterpreterId};
 use crate::engine::message;
@@ -116,13 +117,13 @@ fn new_event_message(game: &Game, id: InterpreterId) -> Option<PendingMessage> {
 /// `CommandStay`
 pub fn command_stay(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = [EventCommand::NO_STAY, EventCommand::END_INN];
-    (game.interpreter_mut(id)).command_option_generic(com.indent, OPTION_INN_STAY.into(), &next)
+    command_option_generic(game, id, com.indent, OPTION_INN_STAY.into(), &next)
 }
 
 /// `CommandNoStay`
 pub fn command_no_stay(game: &mut Game, id: InterpreterId, com: &Command) -> bool {
     let next = [EventCommand::END_INN];
-    (game.interpreter_mut(id)).command_option_generic(com.indent, OPTION_INN_NO_STAY.into(), &next)
+    command_option_generic(game, id, com.indent, OPTION_INN_NO_STAY.into(), &next)
 }
 
 /// `CommandEndInn`
@@ -142,9 +143,14 @@ pub fn command_show_message(game: &mut Game, id: InterpreterId, com: &Command) -
     };
     let mut index = game.interpreter(id).index() + 1;
     let command_at = |index: i32| commands.get(usize::try_from(index).ok()?);
-    while let Some(next) = command_at(index)
-        && next.code == EventCommand::SHOW_MESSAGE_2
-    {
+    while let Some(next) = command_at(index) {
+        let next = match resolve_command(game, id, next) {
+            true => &game.interpreter(id).resolved_command,
+            false => next,
+        };
+        if next.code != EventCommand::SHOW_MESSAGE_2 {
+            break;
+        }
         pending.push_line(game, &next.string);
         index += 1;
     }
@@ -152,9 +158,14 @@ pub fn command_show_message(game: &mut Game, id: InterpreterId, com: &Command) -
     game.interpreter_mut(id).set_index(index);
     let lines = pending.texts.len();
     if let Some(next) = command_at(index) {
-        let next = Command::new(next, 2);
+        let resolved =
+            resolve_command(game, id, next).then(|| game.interpreter(id).resolved_command.clone());
+        let next = match &resolved {
+            Some(resolved) => Command::resolved(resolved, 0),
+            None => Command::new(next, 2),
+        };
         if next.code == EventCommand::SHOW_CHOICE {
-            let choices = game.interpreter(id).choices(MAX_LINES as i32);
+            let choices = choices(game, id, MAX_LINES as i32);
             if lines + choices.len() <= MAX_LINES {
                 setup_choices(game, id, &next, &choices, &mut pending);
                 index += 1;
@@ -177,11 +188,13 @@ fn setup_choices(
     choices: &[String],
     pending: &mut PendingMessage,
 ) {
-    pending.choice_cancel_type = com.param(0);
+    let now = com.reread(game, id);
+    pending.choice_cancel_type = now.param(0);
+    let indent = now.indent;
     for choice in choices.iter().take(MAX_LINES) {
         pending.push_choice(game, choice, true);
     }
-    expect_answer(game, id, com.indent, ChoiceKind::Choice, pending);
+    expect_answer(game, id, indent, ChoiceKind::Choice, pending);
 }
 
 /// `CommandMessageOptions`
@@ -217,7 +230,7 @@ pub fn command_show_choices(game: &mut Game, id: InterpreterId, com: &Command) -
     let Some(mut pending) = new_event_message(game, id) else {
         return false;
     };
-    let choices = game.interpreter(id).choices(MAX_LINES as i32);
+    let choices = choices(game, id, MAX_LINES as i32);
     setup_choices(game, id, com, &choices, &mut pending);
     show(game, id, pending);
     // The event goes on with the options in the next frame, also without a window
@@ -231,7 +244,7 @@ pub fn command_show_choice_option(game: &mut Game, id: InterpreterId, com: &Comm
         EventCommand::SHOW_CHOICE_OPTION,
         EventCommand::SHOW_CHOICE_END,
     ];
-    (game.interpreter_mut(id)).command_option_generic(com.indent, com.param(0), &next)
+    command_option_generic(game, id, com.indent, com.param(0), &next)
 }
 
 /// `CommandShowChoiceEnd`

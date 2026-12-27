@@ -7,6 +7,7 @@ use std::ops::Range;
 use super::area::{Area, Mask, intersect};
 use super::bitmap::Bitmap;
 use super::blend;
+use super::blend_mode::{BlendMode, Channels};
 use super::matrix::{Matrix, ONE, columns_inside, to_int};
 use super::opacity::Opacity;
 use super::rect::Rect;
@@ -22,6 +23,7 @@ pub struct Effects {
     pub waver_depth: i32,
     /// Position of the waves in radians
     pub waver_phase: f64,
+    pub blend_mode: BlendMode,
 }
 
 impl Default for Effects {
@@ -32,6 +34,7 @@ impl Default for Effects {
             angle: 0.0,
             waver_depth: 0,
             waver_phase: 0.0,
+            blend_mode: BlendMode::Default,
         }
     }
 }
@@ -44,6 +47,17 @@ impl Bitmap {
         src: &Bitmap,
         src_rect: &Rect,
         opacity: Opacity,
+    ) {
+        self.stretch(dst_rect, src, src_rect, opacity, BlendMode::Default);
+    }
+
+    fn stretch(
+        &mut self,
+        dst_rect: &Rect,
+        src: &Bitmap,
+        src_rect: &Rect,
+        opacity: Opacity,
+        mode: BlendMode,
     ) {
         if opacity.is_transparent() {
             return;
@@ -60,9 +74,10 @@ impl Bitmap {
             ),
             mask: Mask::new(src_rect, opacity, Some(&matrix)),
             mask_pos: (0, 0),
-            replace: opacity.is_opaque() && src.is_opaque(),
+            replace: replaces(mode, src, opacity),
+            mode,
         };
-        image.draw(self, dst_rect);
+        image.draw(self, dst_rect, &mut Vec::new());
     }
 
     /// Draws the part `src_rect` of an image scaled, with its point `origin` at `pos`.
@@ -75,6 +90,28 @@ impl Bitmap {
         zoom: (f64, f64),
         opacity: Opacity,
     ) {
+        self.zoom(
+            pos,
+            origin,
+            src,
+            src_rect,
+            zoom,
+            opacity,
+            BlendMode::Default,
+        );
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the same as in the original")]
+    fn zoom(
+        &mut self,
+        pos: (i32, i32),
+        origin: (i32, i32),
+        src: &Bitmap,
+        src_rect: &Rect,
+        zoom: (f64, f64),
+        opacity: Opacity,
+        mode: BlendMode,
+    ) {
         let scale = |size: i32, zoom: f64| to_int((size as f64 * zoom).floor());
         let dst_rect = Rect {
             x: pos.0.wrapping_sub(scale(origin.0, zoom.0)),
@@ -82,7 +119,7 @@ impl Bitmap {
             width: scale(src_rect.width, zoom.0),
             height: scale(src_rect.height, zoom.1),
         };
-        self.stretch_blit(&dst_rect, src, src_rect, opacity);
+        self.stretch(&dst_rect, src, src_rect, opacity, mode);
     }
 
     /// Draws the part `src_rect` of an image scaled and then rotated around its point `origin`,
@@ -97,6 +134,22 @@ impl Bitmap {
         angle: f64,
         zoom: (f64, f64),
         opacity: Opacity,
+    ) {
+        let mode = BlendMode::Default;
+        self.rotate(pos, origin, src, src_rect, angle, zoom, opacity, mode);
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the same as in the original")]
+    fn rotate(
+        &mut self,
+        pos: (i32, i32),
+        origin: (i32, i32),
+        src: &Bitmap,
+        src_rect: &Rect,
+        angle: f64,
+        zoom: (f64, f64),
+        opacity: Opacity,
+        mode: BlendMode,
     ) {
         if opacity.is_transparent() {
             return;
@@ -133,9 +186,10 @@ impl Bitmap {
             pos: (dst_rect.x, dst_rect.y),
             mask: Mask::new(src_rect, opacity, Some(&matrix)),
             mask_pos: (dst_rect.x, dst_rect.y),
-            replace: false,
+            replace: mode == BlendMode::NormalWithoutAlpha && opacity.is_opaque(),
+            mode,
         };
-        image.draw(self, &dst_rect);
+        image.draw(self, &dst_rect, &mut Vec::new());
     }
 
     /// Draws the part `src_rect` of an image scaled at `pos`, every row moved by a sine wave.
@@ -151,6 +205,21 @@ impl Bitmap {
         phase: f64,
         opacity: Opacity,
     ) {
+        let mode = BlendMode::Default;
+        self.waver(pos, zoom, src, src_rect, (depth, phase), opacity, mode);
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the same as in the original")]
+    fn waver(
+        &mut self,
+        pos: (i32, i32),
+        zoom: (f64, f64),
+        src: &Bitmap,
+        src_rect: &Rect,
+        (depth, phase): (i32, f64),
+        opacity: Opacity,
+        mode: BlendMode,
+    ) {
         if opacity.is_transparent() {
             return;
         }
@@ -161,7 +230,8 @@ impl Bitmap {
             pos: (0, 0),
             mask: Mask::new(src_rect, opacity, Some(&matrix)),
             mask_pos: (0, 0),
-            replace: opacity.is_opaque() && src.is_opaque(),
+            replace: replaces(mode, src, opacity),
+            mode,
         };
         let (x, y) = pos;
         let width = to_int((src_rect.width as f64 * zoom.0).floor());
@@ -169,13 +239,15 @@ impl Bitmap {
         let (src_x, src_y) = (src_rect.x as f64 * zoom.0, src_rect.y as f64 * zoom.1);
         let first = y.min(0).saturating_neg();
         let end = height.min(self.height().saturating_sub(y));
+        let mut buffer = Vec::new();
         for row in first..end {
             // Sic: the wave begins at the top of the screen, also when the image begins above
             let position = (row - first) as f64 * (2.0 * PI) / (32.0 * zoom.1);
             let offset = to_int(2.0 * zoom.0 * depth as f64 * (phase + position).sin());
             image.pos = (to_int(src_x), to_int(src_y + row as f64));
             image.mask_pos = (0, row);
-            image.draw(self, &Rect::new(x.wrapping_add(offset), y + row, width, 1));
+            let dst_rect = Rect::new(x.wrapping_add(offset), y + row, width, 1);
+            image.draw(self, &dst_rect, &mut buffer);
         }
     }
 
@@ -191,9 +263,10 @@ impl Bitmap {
         effects: &Effects,
     ) {
         let zoom = (effects.zoom_x, effects.zoom_y);
+        let mode = effects.blend_mode;
         if effects.waver_depth != 0 {
             let scaled = |pos: i32, origin: i32, zoom| to_int(pos as f64 - origin as f64 * zoom);
-            self.waver_blit(
+            self.waver(
                 (
                     scaled(pos.0, origin.0, zoom.0),
                     scaled(pos.1, origin.1, zoom.1),
@@ -201,18 +274,47 @@ impl Bitmap {
                 zoom,
                 src,
                 src_rect,
-                effects.waver_depth,
-                effects.waver_phase,
+                (effects.waver_depth, effects.waver_phase),
                 opacity,
+                mode,
             );
         } else if effects.angle != 0.0 {
-            self.rotate_zoom_opacity_blit(pos, origin, src, src_rect, effects.angle, zoom, opacity);
+            let angle = effects.angle;
+            self.rotate(pos, origin, src, src_rect, angle, zoom, opacity, mode);
         } else if zoom != (1.0, 1.0) {
-            self.zoom_opacity_blit(pos, origin, src, src_rect, zoom, opacity);
+            self.zoom(pos, origin, src, src_rect, zoom, opacity, mode);
         } else {
             let (x, y) = (pos.0.wrapping_sub(origin.0), pos.1.wrapping_sub(origin.1));
-            self.blit(x, y, src, src_rect, opacity);
+            self.mode_blit(x, y, src, src_rect, opacity, mode);
         }
+    }
+
+    /// [`Bitmap::blit`] with another way to mix the pixels
+    pub fn mode_blit(
+        &mut self,
+        x: i32,
+        y: i32,
+        src: &Bitmap,
+        src_rect: &Rect,
+        opacity: Opacity,
+        mode: BlendMode,
+    ) {
+        if mode == BlendMode::Default {
+            return self.blit(x, y, src, src_rect, opacity);
+        }
+        if opacity.is_transparent() {
+            return;
+        }
+        let image = Transformed {
+            src,
+            matrix: Matrix::IDENTITY,
+            pos: (src_rect.x, src_rect.y),
+            mask: Mask::new(src_rect, opacity, None),
+            mask_pos: (0, 0),
+            replace: replaces(mode, src, opacity),
+            mode,
+        };
+        image.draw(self, &Rect { x, y, ..*src_rect }, &mut Vec::new());
     }
 
     /// Draws the part `src_rect` of an image at `x`, `y`, `horizontal` with left and right
@@ -251,8 +353,9 @@ impl Bitmap {
             mask: Mask::new(src_rect, opacity, None),
             mask_pos: (0, 0),
             replace: opacity.is_opaque() && src.is_opaque(),
+            mode: BlendMode::Default,
         };
-        image.draw(self, &Rect { x, y, ..*src_rect });
+        image.draw(self, &Rect { x, y, ..*src_rect }, &mut Vec::new());
     }
 
     /// Flips this image.
@@ -283,9 +386,19 @@ impl Bitmap {
             mask: Mask::Uniform(255),
             mask_pos: (0, 0),
             replace: true,
+            mode: BlendMode::Default,
         };
-        image.draw(self, dst_rect);
+        image.draw(self, dst_rect, &mut Vec::new());
     }
+}
+
+/// `GetOperator`: whether the old pixels are overwritten.
+fn replaces(mode: BlendMode, src: &Bitmap, opacity: Opacity) -> bool {
+    let has_no_alpha = match mode {
+        BlendMode::Default => src.is_opaque(),
+        mode => mode == BlendMode::NormalWithoutAlpha,
+    };
+    has_no_alpha && opacity.is_opaque()
 }
 
 /// A drawing operation of pixman with an image that has a transformation.
@@ -298,13 +411,15 @@ struct Transformed<'a> {
     mask_pos: (i32, i32),
     /// Overwrites the old pixels, also with the nothing around the image
     replace: bool,
+    mode: BlendMode,
 }
 
 impl Transformed<'_> {
     /// Number of pixels that are taken from the image before they are drawn.
     const PIECE: usize = 256;
 
-    fn draw(&self, dst: &mut Bitmap, dst_rect: &Rect) {
+    /// `buffer` is only a place for pixels, so that not every row of a wave needs a new one.
+    fn draw(&self, dst: &mut Bitmap, dst_rect: &Rect, buffer: &mut Vec<u32>) {
         let Some(area) = Area::new(dst, dst_rect) else {
             return;
         };
@@ -318,16 +433,29 @@ impl Transformed<'_> {
             return;
         }
         let is_opaque = covers && self.mask.is_opaque() && !self.src.is_transparent();
-        let replace = self.replace || is_opaque;
+        let is_special = self.mode.is_special() && !self.replace;
+        let replace = self.replace || is_opaque && !is_special;
         let set = if replace && !dst.is_transparent() && self.keeps_unused_byte(covers) {
             0
         } else {
             self.src.unused_alpha()
         };
 
+        // Pixels and opacities of a row
+        let mut special = is_special.then(|| (vec![0; area.width], vec![0; area.width]));
+        let channels = Channels {
+            has_alpha: dst.is_transparent(),
+            is_opaque,
+            opacity_unit: match self.mask {
+                Mask::Uniform(255) | Mask::Split { .. } => Channels::BYTE,
+                Mask::Uniform(_) => Channels::UPPER_BYTE,
+            },
+        };
         let [step_x, step_y] = self.matrix.step();
         let is_scale = self.matrix.is_scale();
         let mut inside = 0..0;
+        // The row of the image that was drawn last, if it can be the same again
+        let mut last_row = None;
         for row in 0..area.height {
             let [x, y] = self.matrix.center(first.0, first.1 + row as i32);
             // Without rotation the columns are the same in all rows
@@ -335,7 +463,6 @@ impl Transformed<'_> {
                 inside = columns_inside(x, step_x, width, area.width);
             }
             let columns = intersect(&inside, &columns_inside(y, step_y, height, area.width));
-            let to = area.row_mut(dst, row);
             // A position on the border belongs to the pixel before it
             let samples = Samples {
                 src: self.src,
@@ -343,6 +470,14 @@ impl Transformed<'_> {
                 step: [step_x, step_y],
                 set,
             };
+            let source_row = is_scale.then_some(samples.position[1] >> 16);
+            let is_same = source_row.is_some() && source_row == last_row;
+            last_row = source_row;
+            if replace && is_same {
+                area.repeat_row(dst, row);
+                continue;
+            }
+            let to = area.row_mut(dst, row);
             if replace {
                 to[..columns.start].fill(0);
                 to[columns.end..].fill(0);
@@ -351,9 +486,49 @@ impl Transformed<'_> {
             }
             let mask_x = self.mask_pos.0.wrapping_add(area.skip_x as i32);
             let mask_y = self.mask_pos.1.wrapping_add((area.skip_y + row) as i32);
-            for (part, opacity) in self.mask.parts(mask_x, mask_y, area.width) {
-                let columns = intersect(&columns, &part);
-                samples.draw(columns.clone(), &mut to[columns], opacity);
+            let parts = self.mask.parts(mask_x, mask_y, area.width);
+            if let Some((pixels, opacities)) = &mut special {
+                // Also what is outside of the image counts
+                pixels.fill(0);
+                samples.read(columns.start, &mut pixels[columns]);
+                opacities.fill(0);
+                for (part, opacity) in parts {
+                    opacities[part].fill(opacity);
+                }
+                self.mode.draw(to, pixels, opacities, channels);
+                continue;
+            }
+            if !is_scale {
+                for (part, opacity) in parts {
+                    let columns = intersect(&columns, &part);
+                    samples.draw(columns.clone(), &mut to[columns], opacity);
+                }
+                continue;
+            }
+            if columns.is_empty() {
+                continue;
+            }
+            // Pixels for the columns
+            let (from, is_opaque) = match samples.unchanged(&columns) {
+                Some(pixels) => (pixels, set != 0),
+                None => {
+                    if !is_same {
+                        buffer.resize(columns.len(), 0);
+                        samples.read(columns.start, buffer);
+                    }
+                    (&buffer[..], false)
+                }
+            };
+            for (part, opacity) in parts {
+                let part = intersect(&columns, &part);
+                let from = &from[part.start - columns.start..][..part.len()];
+                let to = &mut to[part];
+                match (opacity, is_opaque) {
+                    (0, _) => {}
+                    (255, false) => blend::over(to, from),
+                    (255, true) => blend::copy(to, from, set),
+                    _ => blend::over_with_opacity(to, from, is_opaque, opacity),
+                }
             }
         }
     }
@@ -412,6 +587,16 @@ impl Samples<'_> {
             _ if self.set == 0 => pick(to, row, x, step_x, |pixel| pixel),
             _ => pick(to, row, x, step_x, |pixel| pixel | self.set),
         }
+    }
+
+    /// The pixels for columns that have the same distance in the image, without `set`.
+    fn unchanged(&self, columns: &Range<usize>) -> Option<&[u32]> {
+        if self.step != [ONE, 0] {
+            return None;
+        }
+        let first = (self.position[0] >> 16) + columns.start as i32;
+        let row = self.src.row((self.position[1] >> 16) as usize);
+        Some(&row[first as usize..][..columns.len()])
     }
 
     fn draw(&self, columns: Range<usize>, to: &mut [u32], opacity: u8) {

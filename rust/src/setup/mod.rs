@@ -137,7 +137,7 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
     };
 
     let encoding = find_encoding(&folder, &extensions, &command_line.encoding)?;
-    let languages = find_languages(&folder, folders.language);
+    let languages = folders.language.or_else(|| language_folder(&folder));
     let save = match folders.save {
         Some(folder) if folder.archive().is_some() => {
             let path = folder.full_path();
@@ -172,10 +172,8 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
 
     let mut env = Env::new(config, db, tree, encoding);
     env.map_extension = map_extension.unwrap_or(env.map_extension);
-    if let Some((default_language, languages)) = languages {
-        env.has_language_folder = true;
-        env.languages = languages;
-        env.default_language = default_language;
+    if let Some(root) = &languages {
+        (env.default_language, env.languages) = find_languages(root);
     }
     env.constants = constants;
     // `¥` or `₩` in some encodings
@@ -194,6 +192,8 @@ pub fn load(folders: Folders, command_line: &CommandLine) -> Result<GameSetup, S
 
     let mut files = GameFiles::new(folder);
     files.save = save;
+    files.extensions = extensions;
+    files.languages = languages;
     let exfont = find_exfont(&files, &env.config.engine_path);
     if let Some(rtp) = find_rtp(command_line, folders.rtp, &ini, env.is_rpg2k()) {
         files.set_rtp(rtp);
@@ -372,18 +372,21 @@ fn detect_encoding(folder: &View, extensions: &Extensions) -> Option<(&'static s
     first
 }
 
-/// `Translation::InitTranslations`: the language of the game itself and its translations.
-/// `None` if there is no folder for them.
-fn find_languages(
-    folder: &View,
-    language_folder: Option<View>,
-) -> Option<(Language, Vec<Language>)> {
-    let root = language_folder.or_else(|| folder.subfolder("Language"))?;
+/// The folder `Language` with its real name, because its files are opened by their exact paths.
+fn language_folder(folder: &View) -> Option<View> {
+    let entries = folder.list("")?;
+    let (_, entry) = entries.iter().find(|(key, _)| key == "language")?;
+    folder.subfolder(&entry.name)
+}
+
+/// `Translation::InitTranslations`: the language of the game itself and its translations, each
+/// in its own folder.
+fn find_languages(root: &View) -> (Language, Vec<Language>) {
     let mut default_language = Language::default();
     let mut languages = Vec::new();
     // Like the original this takes files for languages too
     for (_, Entry { name: folder, .. }) in root.list("").unwrap_or_default().iter() {
-        let ini = read_ini(&root, &format!("{folder}/Meta.ini"));
+        let ini = read_ini(root, &format!("{folder}/Meta.ini"));
         let value = |name| {
             let value = ini.as_ref()?.get_string("Language", name)?;
             Some(String::from_utf8_lossy(value).into_owned())
@@ -393,6 +396,9 @@ fn find_languages(
             name: value("Name").unwrap_or_else(|| folder.clone()),
             description: value("Description").unwrap_or_default(),
             term: value("Term").unwrap_or_default(),
+            code: value("Code").unwrap_or_default(),
+            has_built_in_font: value("Font")
+                .is_some_and(|font| font.eq_ignore_ascii_case("builtin")),
         };
         if folder != "default" || ini.is_none() {
             languages.push(language);
@@ -404,11 +410,11 @@ fn find_languages(
             default_language.description = language.description;
         }
     }
-    Some((default_language, languages))
+    (default_language, languages)
 }
 
-/// `LoadDatabase`
-fn load_database(
+/// `LoadDatabase`, for another language once more
+pub fn load_database(
     folder: &View,
     extensions: &Extensions,
     encoding: Encoding,
@@ -498,7 +504,12 @@ fn detect_patches(config: &mut GameConfig, folder: &View) {
     let has = |name| folder.find(name, &[]).is_some();
     if !config.patch_override {
         config.patch_key_patch |= has("harmony.dll");
-        config.patch_dynrpg |= has("dynloader.dll");
+        if has("dynloader.dll") {
+            config.patch_dynrpg = true;
+            output::debug(format_args!(
+                "This game uses DynRPG. Depending on the plugins used it will not run properly."
+            ));
+        }
         if has("accord.dll") && config.patch_maniac <= 0 {
             config.patch_maniac = 1;
         }

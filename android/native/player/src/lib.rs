@@ -58,9 +58,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let start = Instant::now();
     loop {
         let now = start.elapsed();
-        if !handle_events(&mut app, &mut screen, now) {
-            return Ok(());
-        }
+        handle_events(&mut app, &mut screen, now);
         take_requests().for_each(|request| app.request(request));
         if !app.next_picture(start.elapsed()) {
             return Ok(());
@@ -112,18 +110,21 @@ fn rtp_folder() -> Option<String> {
     folder.ok().filter(|folder| !folder.is_empty())
 }
 
-/// False if the program has to end.
-fn handle_events(app: &mut App, screen: &mut Screen, now: Duration) -> bool {
+/// When the system ends the program the game does it: it saves the settings and the global save.
+fn handle_events(app: &mut App, screen: &mut Screen, now: Duration) {
     while let Some(event) = screen.poll(&mut app.devices, now) {
         match event {
-            Event::Quit => return false,
+            Event::Quit => app.request(Request::End),
             Event::ToggleFullscreen => app.settings_mut().toggle_fullscreen(),
             Event::EnterForeground => app.resume(),
             Event::FocusLost if app.settings().video.pause_when_focus_lost => {
                 app.pause();
                 loop {
                     match screen.wait() {
-                        Event::Quit => return false,
+                        Event::Quit => {
+                            app.request(Request::End);
+                            break;
+                        }
                         Event::FocusGained => break,
                         _ => {}
                     }
@@ -133,7 +134,6 @@ fn handle_events(app: &mut App, screen: &mut Screen, now: Duration) -> bool {
             Event::FocusLost | Event::FocusGained | Event::Other => {}
         }
     }
-    true
 }
 
 /// To the log file and, if it is important, to that of the system
